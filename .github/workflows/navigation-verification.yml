@@ -7,6 +7,14 @@ permissions:
   actions: read
 jobs:
   check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 26
+            abi: x86
+          - api: 29
+            abi: x86_64
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -94,15 +102,15 @@ jobs:
           mkdir dex
           d8 --lib "$android" --min-api 26 --output dex probe.jar lite.jar
           (cd dex && zip -q ../probe.zip classes*.dex)
-          sdkmanager --install 'emulator' 'system-images;android-30;default;x86_64' > sdk.log || { tail sdk.log; exit 1; }
+          sdkmanager --install 'emulator' 'system-images;android-${{ matrix.api }};default;${{ matrix.abi }}' > sdk.log || { tail sdk.log; exit 1; }
           export ANDROID_USER_HOME="$HOME/.android"
           export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
           mkdir -p "$ANDROID_AVD_HOME"
-          echo no | avdmanager create avd -p "$ANDROID_AVD_HOME/navigation.avd" -n navigation -k 'system-images;android-30;default;x86_64'
+          echo no | avdmanager create avd -p "$ANDROID_AVD_HOME/navigation.avd" -n navigation -k 'system-images;android-${{ matrix.api }};default;${{ matrix.abi }}'
           avdmanager list avd
           if ! test -f "$ANDROID_AVD_HOME/navigation.ini"; then
             test -f "$ANDROID_AVD_HOME/navigation.avd/config.ini"
-            printf 'avd.ini.encoding=UTF-8\npath=%s/navigation.avd\ntarget=android-30\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/navigation.ini"
+            printf 'avd.ini.encoding=UTF-8\npath=%s/navigation.avd\ntarget=android-${{ matrix.api }}\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/navigation.ini"
           fi
           emulator -list-avds | grep navigation
           sudo chown "$USER" /dev/kvm
@@ -121,6 +129,7 @@ jobs:
           done
           timeout 120 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
           adb shell getprop ro.build.version.release
+          adb shell getprop ro.build.version.sdk | grep -x "${{ matrix.api }}"
           adb push probe.zip /data/local/tmp/probe.zip
           adb shell 'chmod 444 /data/local/tmp/probe.zip && dalvikvm -cp /data/local/tmp/probe.zip Probe' | tee art.txt
           test "$(grep -c 'round trips passed' art.txt)" = 3
