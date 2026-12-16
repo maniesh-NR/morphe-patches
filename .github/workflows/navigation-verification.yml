@@ -1,0 +1,88 @@
+name: Navigation verification
+on:
+  push:
+    branches: [sandbox/6538-navigation-tests]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ec4ff68a511180e3ba030e595c99afb9df0996ff
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Exercise the two real renderer builders
+        run: |
+          set -euo pipefail
+          root=extensions/shared-youtube/library/src/main/proto
+          pkg=app/morphe/extension/shared/innertube
+          base=https://repo.maven.apache.org/maven2/com/google/protobuf
+          v=$(awk -F'"' '/^protoc = "/{print $2}' gradle/libs.versions.toml)
+          curl -fsSL "$base/protoc/$v/protoc-$v-linux-x86_64.exe" -o protoc
+          curl -fsSL "$base/protobuf-javalite/$v/protobuf-javalite-$v.jar" -o lite.jar
+          chmod +x protoc
+          ./protoc -I "$root" --java_out=lite:. "$pkg/icon.proto" "$pkg/guide_response.proto"
+          cat > Probe.java <<'JAVA'
+          import app.morphe.extension.shared.innertube.GuideResponseOuterClass.*;
+          import app.morphe.extension.shared.innertube.IconOuterClass.*;
+          import com.google.protobuf.InvalidProtocolBufferException;
+          import com.google.protobuf.ByteString;
+          class Probe {
+            static byte[] buildPivotBarItem(byte[] data){return data;}
+            static void check(boolean v){if(!v) throw new AssertionError();}
+          JAVA
+          sed -n '/private static Object createBrowseButton(/,/^    }/p' extensions/youtube/src/main/java/app/morphe/extension/youtube/patches/NavigationBarPatch.java >> Probe.java
+          cat >> Probe.java <<'JAVA'
+            public static void main(String[] args)throws Exception{
+              var garbage=ByteString.copyFromUtf8("home");
+              var raw=PivotBarItemRendererBytes.newBuilder().setTrackingParams(garbage).setThumbnail(garbage).setTargetId("home").build();
+              var home=PivotBarItemRenderer.parseFrom(raw.toByteArray());
+              var compact=PivotBarIconOnlyItemRendererBytes.newBuilder().setTrackingParams(garbage).setThumbnail(garbage).setTargetId("home").build();
+              for(var row:new String[][]{{"morphe_downloads","FEdownloads","Downloads","OFFLINE_DOWNLOAD"},{"morphe_history","FEhistory","History","WATCH_HISTORY"},{"morphe_watch_later","VLWL","Watch later","WATCH_LATER"}}){
+                var icon=YTIconType.valueOf(row[3]);
+                var wrapped=PivotBarItemBytes.parseFrom((byte[])createBrowseButton(home,row[0],row[1],row[2],icon));
+                var bytes=wrapped.getPivotBarItemRenderer();
+                var item=PivotBarItemRenderer.parseFrom(bytes);
+                var meta=PivotBarItemRendererBytes.parseFrom(bytes);
+                check(item.getPivotIdentifier().equals(row[0]) && item.getNavigationEndpoint().getBrowseEndpoint().getBrowseId().equals(row[1]));
+                check(item.getAccessibility().getAccessibilityData().getLabel().equals(row[2]) && item.getTitle().getRuns().getText().equals(row[2]));
+                check(item.getIcon().getYtIconType()==icon && item.getTargetId().isEmpty() && meta.getNavigationType()==1 && meta.getTrackingParams().isEmpty() && meta.getThumbnail().isEmpty());
+                var small=PivotBarIconOnlyItemRendererBytes.parseFrom(PivotBarItemBytes.parseFrom((byte[])createBrowseButton(compact,row[0],row[1],row[2],icon)).getPivotBarIconOnlyItemRenderer());
+                check(small.getPivotIdentifier().equals(row[0]) && NavigationEndpoint.parseFrom(small.getNavigationEndpoint()).getBrowseEndpoint().getBrowseId().equals(row[1]));
+                check(small.getAccessibility().getRuns().getText().equals(row[2]) && Icon.parseFrom(small.getIcon()).getYtIconType()==icon);
+                check(small.getTargetId().isEmpty() && small.getNavigationType()==1 && small.getTrackingParams().isEmpty() && small.getThumbnail().isEmpty());
+                System.out.println(row[1]+" labeled and icon-only round trips passed");
+              }
+            }
+          }
+          JAVA
+          javac -cp lite.jar Probe.java "$pkg"/*.java
+          java -cp .:lite.jar Probe
+      - name: Check Android runner and stock APK availability
+        if: always()
+        run: |
+          set -eu
+          ls -l /dev/kvm || true
+          export PATH="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1):$PATH"
+          for entry in 20.26.46:1555445184 21.35.448:1561295329 21.49.128:1561319616; do
+            version=${entry%:*}
+            code=${entry#*:}
+            echo "Testing $version"
+            curl --proto '=https' --proto-redir '=https' -fsSL --max-time 120 "https://d.apkpure.com/b/APK/com.google.android.youtube?versionCode=$code" -o input.tmp || continue
+            file input.tmp
+            apksigner verify --print-certs input.tmp > cert.txt || continue
+            grep -Ei '^Signer #1 certificate SHA-256 digest: (5aad2bee6db95d17e05a08d7d1e64c10a1511879154483916b6ae6c7fd9cb0c6|3d7a1223019aa39d9ea0e3436ab7c0896bfb4fb679f4de5fe7c23f326c8f994a)$' cert.txt || continue
+            aapt2 dump badging input.tmp > info.txt
+            head -1 info.txt
+            grep -F "package: name='com.google.android.youtube' versionCode='$code' versionName='$version'" info.txt || continue
+            mv input.tmp "$version.apk"
+            sha256sum "$version.apk"
+          done
+          test -f 20.26.46.apk && test -f 21.35.448.apk && test -f 21.49.128.apk || exit 1
