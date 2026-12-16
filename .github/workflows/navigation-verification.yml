@@ -75,7 +75,18 @@ jobs:
             version=${entry%:*}
             code=${entry#*:}
             echo "Testing $version"
-            curl --proto '=https' --proto-redir '=https' -fsSL --max-time 120 "https://d.apkpure.com/b/APK/com.google.android.youtube?versionCode=$code" -o input.tmp || continue
+            python - "$version" <<'PY' || continue
+          import sys,html,re,urllib.request as u,urllib.parse as p,shutil
+          v=sys.argv[1].replace('.','-')
+          url=f"https://www.apkmirror.com/apk/google-inc/youtube/youtube-{v}-release/youtube-{v}-android-apk-download/"
+          for pattern in (r'/download/\?',r'download\.php\?'):
+              with u.urlopen(url,timeout=35) as f: page=f.read().decode()
+              links=[html.unescape(x) for x in re.findall(r'''href=["']([^"']+)["']''',page) if re.search(pattern,x)]
+              if not links: sys.exit('No public download link')
+              url=p.urljoin(url,links[0])
+              assert p.urlparse(url).hostname in ('www.apkmirror.com','apkmirror.com')
+          with u.urlopen(url,timeout=120) as f, open("input.tmp","wb") as out: shutil.copyfileobj(f,out)
+          PY
             file input.tmp
             apksigner verify --print-certs input.tmp > cert.txt || continue
             grep -Ei '^Signer #1 certificate SHA-256 digest: (5aad2bee6db95d17e05a08d7d1e64c10a1511879154483916b6ae6c7fd9cb0c6|3d7a1223019aa39d9ea0e3436ab7c0896bfb4fb679f4de5fe7c23f326c8f994a)$' cert.txt || continue
