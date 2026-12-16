@@ -65,35 +65,35 @@ jobs:
           JAVA
           javac -cp lite.jar Probe.java "$pkg"/*.java
           java -cp .:lite.jar Probe
-      - name: Check Android runner and stock APK availability
+      - name: Load the verified PR artifact with Morphe Desktop
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/maniesh-NR/morphe-patches/actions/artifacts/17008077013/zip > test.mpp
+          echo "7c6e5ee50c6ec1d0057557fc1a78d7368b343624a6e19cf9ac183cc9efa74c2f  test.mpp" | sha256sum -c
+          gh api repos/MorpheApp/morphe-desktop/releases/latest > release.json
+          jq -r '.tag_name' release.json
+          url=$(jq -er '.assets[] | select(.name | endswith("-all.jar")) | .browser_download_url' release.json)
+          digest=$(jq -er '.assets[] | select(.name | endswith("-all.jar")) | .digest' release.json)
+          curl -fsSL "$url" -o cli.jar
+          echo "${digest#sha256:}  cli.jar" | sha256sum -c
+          unset GH_TOKEN
+          java -jar cli.jar list-versions --patches test.mpp -f com.google.android.youtube -x | tee versions.txt
+          java -jar cli.jar list-patches --patches test.mpp --filter-package-name com.google.android.youtube > patches.txt
+          grep -i "Navigation bar" patches.txt | head -5
+          for v in 20.26.46 21.35.448 21.49.128; do grep -F "$v" versions.txt; done
+      - name: Locate exact public test versions
         if: always()
         run: |
-          set -eu
-          ls -l /dev/kvm || true
-          export PATH="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1):$PATH"
-          for entry in 20.26.46:1555445184 21.35.448:1561295329 21.49.128:1561319616; do
-            version=${entry%:*}
-            code=${entry#*:}
-            echo "Testing $version"
-            python - "$version" <<'PY' || continue
-          import sys,html,re,urllib.request as u,urllib.parse as p,shutil
-          v=sys.argv[1].replace('.','-')
-          url=f"https://www.apkmirror.com/apk/google-inc/youtube/youtube-{v}-release/youtube-{v}-android-apk-download/"
-          for pattern in (r'/download/\?',r'download\.php\?'):
-              with u.urlopen(url,timeout=35) as f: page=f.read().decode()
-              links=[html.unescape(x) for x in re.findall(r'''href=["']([^"']+)["']''',page) if re.search(pattern,x)]
-              if not links: sys.exit('No public download link')
-              url=p.urljoin(url,links[0])
-              assert p.urlparse(url).hostname in ('www.apkmirror.com','apkmirror.com')
-          with u.urlopen(url,timeout=120) as f, open("input.tmp","wb") as out: shutil.copyfileobj(f,out)
+          python - <<'PY'
+          import urllib.request as u,urllib.parse as p,re,json
+          for url in ['https://youtube.en.uptodown.com/android/versions','https://archive.org/advancedsearch.php?'+p.urlencode({'q':'(title:youtube AND (title:21.35.448 OR title:21.49.128 OR title:20.26.46))','output':'json','fl[]':'identifier'})]:
+            try:
+              page=u.urlopen(url,timeout=30).read().decode()
+              if 'uptodown' in url:
+                print('Available versions',re.findall(r'>\s*(2[01]\.\d+\.\d+)\s*<',page)[:30])
+                print('Target results',re.findall(r'.{0,80}(?:21\.35\.448|21\.49\.128|20\.26\.46).{0,80}',page)[:8])
+              else: print(json.loads(page)['response']['docs'][:10])
+            except Exception as e: print(type(e).__name__,str(e))
           PY
-            file input.tmp
-            apksigner verify --print-certs input.tmp > cert.txt || continue
-            grep -Ei '^Signer #1 certificate SHA-256 digest: (5aad2bee6db95d17e05a08d7d1e64c10a1511879154483916b6ae6c7fd9cb0c6|3d7a1223019aa39d9ea0e3436ab7c0896bfb4fb679f4de5fe7c23f326c8f994a)$' cert.txt || continue
-            aapt2 dump badging input.tmp > info.txt
-            head -1 info.txt
-            grep -F "package: name='com.google.android.youtube' versionCode='$code' versionName='$version'" info.txt || continue
-            mv input.tmp "$version.apk"
-            sha256sum "$version.apk"
-          done
-          test -f 20.26.46.apk && test -f 21.35.448.apk && test -f 21.49.128.apk || exit 1
