@@ -23,10 +23,10 @@ jobs:
           set -euo pipefail
           root=extensions/shared-youtube/library/src/main/proto
           pkg=app/morphe/extension/shared/innertube
-          base=https://repo.maven.apache.org/maven2/com/google/protobuf
+          base=https://maven-central.storage-download.googleapis.com/maven2/com/google/protobuf
           v=$(awk -F'"' '/^protoc = "/{print $2}' gradle/libs.versions.toml)
-          curl -fsSL "$base/protoc/$v/protoc-$v-linux-x86_64.exe" -o protoc
-          curl -fsSL "$base/protobuf-javalite/$v/protobuf-javalite-$v.jar" -o lite.jar
+          curl --retry 3 -fsSL "$base/protoc/$v/protoc-$v-linux-x86_64.exe" -o protoc
+          curl --retry 3 -fsSL "$base/protobuf-javalite/$v/protobuf-javalite-$v.jar" -o lite.jar
           chmod +x protoc
           ./protoc -I "$root" --java_out=lite:. "$pkg/icon.proto" "$pkg/guide_response.proto"
           cat > Probe.java <<'JAVA'
@@ -76,7 +76,7 @@ jobs:
           jq -r '.tag_name' release.json
           url=$(jq -er '.assets[] | select(.name | endswith("-all.jar")) | .browser_download_url' release.json)
           digest=$(jq -er '.assets[] | select(.name | endswith("-all.jar")) | .digest' release.json)
-          curl -fsSL "$url" -o cli.jar
+          curl --retry 3 -fsSL "$url" -o cli.jar
           echo "${digest#sha256:}  cli.jar" | sha256sum -c
           unset GH_TOKEN
           java -jar cli.jar list-versions --patches test.mpp -f com.google.android.youtube -x | tee versions.txt
@@ -119,7 +119,7 @@ jobs:
             tail -3 emulator.log
             if timeout 6 adb shell 'test -x /system/bin/dalvikvm && test -w /data/local/tmp'; then break; fi
           done
-          timeout 10 adb shell getprop sys.boot_completed
+          timeout 120 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
           adb shell getprop ro.build.version.release
           adb push probe.zip /data/local/tmp/probe.zip
           adb shell 'chmod 444 /data/local/tmp/probe.zip && dalvikvm -cp /data/local/tmp/probe.zip Probe' | tee art.txt
