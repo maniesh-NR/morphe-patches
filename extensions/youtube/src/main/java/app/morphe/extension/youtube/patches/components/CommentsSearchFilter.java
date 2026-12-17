@@ -70,8 +70,7 @@ public final class CommentsSearchFilter extends Filter {
     /**
      * Start of the ids of the comments panels of videos, posts and Shorts. Newer app versions use
      * the first id for videos, and the id of the panel of a post ends with the id of the post.
-     * Other panels with "comment" in their id are not searched, such as the replies of a comment,
-     * which open in a panel of their own.
+     * The separate replies panel can also be opened from a comment notification.
      */
     private static final String[] COMMENTS_PANEL_ID_PREFIXES = {
             "comment-item-section",
@@ -79,6 +78,19 @@ public final class CommentsSearchFilter extends Filter {
             "post-comments-",
             "shorts-comments-panel"
     };
+
+    private static final String[] THREAD_PANEL_ID_PREFIXES = {
+            "comment-replies-item-section",
+            "engagement-panel-comment-replies",
+            "highlighted-comment",
+            "comment-highlight",
+            "engagement-panel-comments-highlight",
+            "engagement-panel-highlighted-comment"
+    };
+
+    private static boolean isThreadPanel(@Nullable String id) {
+        return id != null && Utils.startsWithAny(id, THREAD_PANEL_ID_PREFIXES);
+    }
 
     private static final int ID_CLOSE_BUTTON =
             ResourceUtils.getIdentifier(ResourceType.ID, "close_button");
@@ -93,6 +105,9 @@ public final class CommentsSearchFilter extends Filter {
      */
     private static volatile String searchVideoId = "";
 
+    @Nullable
+    private static volatile String searchThreadPanelId;
+    private static final String COMMENT_PATH = "comment.e";
     private static final String COMMENT_THREAD_PATH = "comment_thread.e";
 
     /**
@@ -217,7 +232,7 @@ public final class CommentsSearchFilter extends Filter {
     public CommentsSearchFilter() {
         StringFilterGroup commentThread = new StringFilterGroup(
                 Settings.COMMENT_SEARCH,
-                COMMENT_THREAD_PATH
+                COMMENT_THREAD_PATH, "|" + COMMENT_PATH, "comment.e|"
         );
         addPathCallbacks(commentThread, commentReplies);
     }
@@ -235,6 +250,15 @@ public final class CommentsSearchFilter extends Filter {
         List<String> terms = searchTerms;
         if (terms.isEmpty() || !isSearchForCurrentVideo()) {
             return false;
+        }
+
+        // Replies can be standalone comments. Never filter an inner comment a second time,
+        // or mistake its controls for a separate replies button.
+        if (!Utils.contains(path, COMMENT_THREAD_PATH) && Utils.contains(path, COMMENT_PATH)) {
+            if (searchThreadPanelId == null || matchedGroup == commentReplies
+                    || !COMMENT_PATH.equals(identifier)) {
+                return false;
+            }
         }
 
         CommentDecision last = lastComment.get();
@@ -431,7 +455,11 @@ public final class CommentsSearchFilter extends Filter {
     }
 
     private static boolean isSearchForCurrentVideo() {
-        return searchVideoId.equals(VideoInformation.getVideoId());
+        if (!searchVideoId.equals(VideoInformation.getVideoId())) return false;
+
+        String panelId = EngagementPanel.getLastOpenedPanelId();
+        String threadId = searchThreadPanelId;
+        return threadId == null ? !isThreadPanel(panelId) : threadId.equals(panelId);
     }
 
     private static boolean isSearching() {
@@ -442,7 +470,10 @@ public final class CommentsSearchFilter extends Filter {
         text = text.trim();
         List<String> terms = parseSearch(text);
 
-        // Set the video first, so a filter thread does not apply the terms to another video.
+        // Suspend filtering while switching the video or thread.
+        searchTerms = Collections.emptyList();
+        String panelId = EngagementPanel.getLastOpenedPanelId();
+        searchThreadPanelId = isThreadPanel(panelId) ? panelId : null;
         searchVideoId = VideoInformation.getVideoId();
         searchText = text;
         searchTerms = Collections.unmodifiableList(terms);
@@ -581,7 +612,9 @@ public final class CommentsSearchFilter extends Filter {
             }
         }
 
-        final boolean isCommentsPanel = Utils.startsWithAny(EngagementPanel.getLastOpenedPanelId(), COMMENTS_PANEL_ID_PREFIXES);
+        String panelId = EngagementPanel.getLastOpenedPanelId();
+        final boolean isCommentsPanel = Utils.startsWithAny(panelId, COMMENTS_PANEL_ID_PREFIXES)
+                || isThreadPanel(panelId);
         searchButton.setVisibility(isCommentsPanel ? View.VISIBLE : View.GONE);
         if (isCommentsPanel) {
             updateSearchButtonIcon(searchButton);
