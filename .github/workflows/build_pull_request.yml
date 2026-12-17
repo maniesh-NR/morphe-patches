@@ -1,8 +1,8 @@
-name: Verify miniplayer and comments
+name: Build all three PRs
 
 on:
   push:
-    branches: [sandbox/mini-comments-check]
+    branches: [sandbox/all-three-footer-fix]
 
 jobs:
   release:
@@ -18,6 +18,8 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Apply navigation PR to test checkout
+        run: git apply sandbox/nav.diff
       - name: Setup Java
         uses: actions/setup-java@v6
         with:
