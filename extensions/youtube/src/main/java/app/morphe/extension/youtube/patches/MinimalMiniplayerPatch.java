@@ -482,18 +482,20 @@ public final class MinimalMiniplayerPatch {
             }
 
             if (FOOTER) {
-                controlsLayout.setBackgroundColor(Color.BLACK);
-                final int padding = controlsLayout.getPaddingTop();
+                final int start = controlsLayout.getPaddingStart();
+                final int top = controlsLayout.getPaddingTop();
+                final int end = controlsLayout.getPaddingEnd();
+                final int bottom = controlsLayout.getPaddingBottom();
                 ViewGroup.LayoutParams params = controlsLayout.getLayoutParams();
                 params.height = ViewGroup.LayoutParams.MATCH_PARENT;
                 controlsLayout.setLayoutParams(params);
                 controlsLayout.addOnLayoutChangeListener((view, l, t, r, b, ol, ot, or, ob) -> {
                     final int videoHeight = Math.max(0, b - t - BAR_HEIGHT);
-                    if (b - t == ob - ot && view.getPaddingTop() == padding + videoHeight) return;
-                    view.setPadding(view.getPaddingLeft(), padding + videoHeight,
-                            view.getPaddingRight(), view.getPaddingBottom());
+                    if (b - t == ob - ot && view.getPaddingTop() == top + videoHeight) return;
+                    // InsetDrawable replaces the view padding, so restore it after the background.
                     view.setBackground(new InsetDrawable(
                             new ColorDrawable(Color.BLACK), 0, videoHeight, 0, 0));
+                    view.setPaddingRelative(start, top + videoHeight, end, bottom);
                 });
             }
 
