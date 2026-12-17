@@ -1,0 +1,119 @@
+name: Android runtime checks
+on:
+  push:
+    branches: [sandbox/runtime-three-v6]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Generate temporary receiver
+        run: |
+          umask 077
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out /tmp/private.pem 2>/dev/null
+          openssl pkey -in /tmp/private.pem -pubout -out public.pem
+      - uses: actions/upload-artifact@v4
+        with:
+          name: receiver
+          path: public.pem
+          retention-days: 1
+      - name: Prepare tools
+        run: |
+          python3 -m pip install --quiet playwright
+          google-chrome --version
+      - name: Receive encrypted input
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eo pipefail
+          umask 077
+          for i in {1..80}; do
+            if gh api "repos/$GITHUB_REPOSITORY/contents/sandbox/input.enc?ref=sandbox/runtime-input-$GITHUB_RUN_ID" --jq .content 2>/dev/null | base64 -d | base64 -d | openssl pkeyutl -decrypt -inkey /tmp/private.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -out /tmp/link 2>/dev/null; then break; fi
+            sleep 7
+          done
+          rm /tmp/private.pem
+          test -s /tmp/link
+      - name: Verify transfer
+        run: timeout 480 python3 -u sandbox/receive.py 2>/dev/null
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify patch tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/17118346338/zip > all.mpp
+          gh api repos/MorpheApp/morphe-desktop/releases/latest > release.json
+          url=$(jq -er '.assets[] | select(.name | endswith("-all.jar")) | .browser_download_url' release.json)
+          curl -fsSL "$url" -o cli.jar
+          echo '61ad026552f7f143afdbb10cd9317e791e4a8a23ff1da84178d1eb14688652c7  all.mpp' | sha256sum -c -
+          echo '7d6a28a58bd772f80646f6c4aa3bf5fae7836ded0702705750a5bd5d6144b583  cli.jar' | sha256sum -c -
+      - name: Boot and exercise verified APKs
+        run: |
+          set -eo pipefail
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1):$PATH"
+          sdkmanager --install 'emulator' 'system-images;android-35;default;x86_64' > sdk.log || { tail sdk.log; exit 1; }
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -p "$ANDROID_AVD_HOME/navigation.avd" -n navigation -k 'system-images;android-35;default;x86_64'
+          avdmanager list avd
+          if ! test -f "$ANDROID_AVD_HOME/navigation.ini"; then
+            test -f "$ANDROID_AVD_HOME/navigation.avd/config.ini"
+            printf 'avd.ini.encoding=UTF-8\npath=%s/navigation.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/navigation.ini"
+          fi
+          emulator -list-avds | grep navigation
+          sudo chown "$USER" /dev/kvm
+          emulator -accel-check
+          df -h .
+          adb start-server
+          emulator -avd navigation -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -accel on -memory 2048 -cores 2 -port 5554 >emulator.log 2>&1 &
+          pid=$!
+          trap 'tail -35 emulator.log; kill "$pid" || true' EXIT
+          for attempt in {1..36}; do
+            kill -0 "$pid" || exit 1
+            sleep 5
+            adb devices
+            tail -3 emulator.log
+            if timeout 6 adb shell 'getprop sys.boot_completed | grep -q 1'; then break; fi
+          done
+          timeout 300 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
+          adb root
+          adb wait-for-device
+          adb shell wm dismiss-keyguard
+          keytool -genkeypair -keystore tmp.jks -keyalg RSA -alias test -storepass android -dname "CN=Test"
+          curl --retry 3 -fsSL https://github.com/MorpheApp/MicroG-RE/releases/download/7.6.2/microg-7.6.2.apk -o core.apk
+          test "$(stat -c %s core.apk)" = 113704551
+          apksigner verify core.apk > core.log
+          adb install core.apk
+          core=$(aapt dump badging core.apk | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p")
+          echo "$core"
+          adb shell dumpsys deviceidle whitelist +"$core"
+          adb shell pm grant "$core" android.permission.POST_NOTIFICATIONS || true
+          count=0
+          for apk in 21.49.128.apk 21.28.208.apk 20.26.46.apk; do
+            test -f "$apk" || continue
+            force=
+            if [[ "$apk" = 21.49* ]]; then force=-f; fi
+            echo "Testing $apk"
+            rm -f test.apk report.json
+            java -Xmx5g -XX:ActiveProcessorCount=4 -jar cli.jar patch -p all.mpp --validate --exclusive -e 'Navigation bar' -e 'Comment search' -e 'Miniplayer' -e 'GmsCore support' --unsigned $force -o test.apk -r report.json "$apk" > patch.log 2>&1 || { tail -10 patch.log; continue; }
+            apksigner sign --ks tmp.jks --ks-pass pass:android test.apk
+            adb install --no-streaming test.apk || continue
+            pkg=$(aapt dump badging test.apk | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p")
+            echo "$pkg"
+            adb shell pm grant "$pkg" android.permission.POST_NOTIFICATIONS || true
+            adb shell wm size 1080x1920
+            adb shell wm density 400
+            if python3 -u sandbox/check.py "$pkg" "$apk"; then count=$((count+1)); fi
+            adb uninstall "$pkg"
+          done
+          echo "Launch passes $count/3"
+          test "$count" = 3
