@@ -1,13 +1,8 @@
-name: Build pull request
+name: Verify miniplayer and comments
 
 on:
-  workflow_dispatch:
   push:
-    branches:
-      - dev
-  pull_request:
-    branches:
-      - dev
+    branches: [sandbox/mini-comments-check]
 
 jobs:
   release:
@@ -50,5 +45,6 @@ jobs:
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
+          retention-days: 1
           archive: false
           path: patches/build/libs
