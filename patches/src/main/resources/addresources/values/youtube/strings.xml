@@ -1900,6 +1900,10 @@ To show the \'Audio Track\' menu, change \'Spoof video streams\' to any client e
     <string name="morphe_miniplayer_glass_title">Glass miniplayer</string>
     <string name="morphe_miniplayer_glass_summary">Shows the miniplayer as translucent glass with rounded corners, like the glass navigation bar. Requires the glass navigation bar</string>
     <string name="morphe_miniplayer_hide_overlay_buttons_title">Hide overlay buttons</string>
+    <string name="morphe_miniplayer_footer_title">Show controls below video</string>
+    <string name="morphe_miniplayer_footer_summary">Show the title, channel and playback controls in a bar below the video in Minimal 2</string>
+    <string name="morphe_miniplayer_footer_width_title">Starting width</string>
+    <string name="morphe_miniplayer_footer_width_summary">Set the width in dp for Minimal 2 with controls below the video. The width adjusts to fit the window</string>
     <string name="morphe_miniplayer_hide_title_title">Hide title and channel</string>
     <string name="morphe_miniplayer_not_available_title">Additional miniplayers</string>
     <string name="morphe_miniplayer_not_available_summary">YouTube removed all additional miniplayers. To restore more miniplayer types, then patch YouTube 21.28.208 or older</string>
