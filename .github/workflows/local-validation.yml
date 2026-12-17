@@ -1,0 +1,25 @@
+name: Prepare offline validation
+on:
+  push:
+    branches: [sandbox/6538-local-validation]
+permissions:
+  contents: read
+jobs:
+  tools:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/MorpheApp/morphe-desktop/releases/latest > release.json
+          url=$(jq -er '.assets[] | select(.name | endswith("-all.jar")) | .browser_download_url' release.json)
+          digest=$(jq -er '.assets[] | select(.name | endswith("-all.jar")) | .digest' release.json)
+          curl --retry 2 -fsSL "$url" -o cli.jar
+          echo "${digest#sha256:}  cli.jar" | sha256sum -c
+          sha256sum cli.jar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli
+          path: cli.jar
+          retention-days: 1
+          compression-level: 0
