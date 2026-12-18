@@ -1,0 +1,24 @@
+name: Prepare validation tools
+on:
+  push:
+    branches: [sandbox/stock-validator-2149128]
+permissions:
+  contents: read
+jobs:
+  tools:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify official release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/MorpheApp/morphe-desktop/releases/latest > release.json
+          url=$(jq -er '.assets[] | select(.name | endswith("-all.jar")) | .browser_download_url' release.json)
+          curl -fsSL "$url" -o cli.jar
+          echo '7d6a28a58bd772f80646f6c4aa3bf5fae7836ded0702705750a5bd5d6144b583  cli.jar' | sha256sum -c -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli
+          path: cli.jar
+          archive: false
+          retention-days: 1
