@@ -391,12 +391,38 @@ public final class MinimalMiniplayerPatch {
     @Nullable
     private static String shownTitle;
 
+    // RelativeLayout centers against its full height even when the video is
+    // reserved by top padding. Move the direct child, including any button wrapper.
+    private static void alignFooterButton(ViewGroup controls, @Nullable View button) {
+        if (button == null) return;
+        View child = button;
+        while (child.getParent() instanceof View parent && parent != controls) {
+            child = parent;
+        }
+        if (child.getParent() != controls) return;
+        if (child.getLayoutParams() instanceof android.widget.RelativeLayout.LayoutParams params) {
+            params.removeRule(android.widget.RelativeLayout.CENTER_VERTICAL);
+            params.addRule(android.widget.RelativeLayout.ALIGN_PARENT_BOTTOM);
+            params.bottomMargin = Dim.dp(4);
+            child.setLayoutParams(params);
+        }
+    }
+
     /**
      * Injection point.
      * <p>
      * The legacy bar layout, looked up by YouTube itself and then left unused.
      */
     @SuppressLint("ClickableViewAccessibility")
+    private static String measureProbe(View v) {
+        if (v == null) return "none";
+        android.graphics.Rect rect = new android.graphics.Rect();
+        boolean visible = v.isShown() && v.getGlobalVisibleRect(rect);
+        float alpha = v.getAlpha();
+        for (android.view.ViewParent p=v.getParent(); p instanceof View parent; p=parent.getParent()) alpha*=parent.getAlpha();
+        return (visible && alpha > .1f ? "on" : "off") + "," + rect.left + "," + rect.top + "," + rect.right + "," + rect.bottom + "," + (v instanceof TextView tv && tv.length()>0);
+    }
+
     public static void setLegacyControls(ViewGroup controlsLayout) {
         if (!ENABLED) return;
 
@@ -482,6 +508,16 @@ public final class MinimalMiniplayerPatch {
             }
 
             if (FOOTER) {
+                controlsLayout.postDelayed(new Runnable() {
+                    int count;
+                    public void run() {
+                        if (controlsRef.get()!=controlsLayout || ++count > 320) return;
+                        android.util.Log.i("MorpheTest", "player min="+isPlayerMinimized()+" time="+VideoInformation.getVideoTime()+" playing="+playing+" bar="+measureProbe(controlsLayout)+" title="+measureProbe(title)+" channel="+measureProbe(subtitle)+" toggle="+measureProbe(playPause)+" close="+measureProbe(close)+" target="+(modernActionButtonRef.get()!=null));
+                        controlsLayout.postDelayed(this,1000);
+                    }
+                },1000);
+                alignFooterButton(controlsLayout, playPause);
+                alignFooterButton(controlsLayout, close);
                 final int start = controlsLayout.getPaddingStart();
                 final int top = controlsLayout.getPaddingTop();
                 final int end = controlsLayout.getPaddingEnd();
@@ -496,6 +532,7 @@ public final class MinimalMiniplayerPatch {
                     view.setBackground(new InsetDrawable(
                             new ColorDrawable(Color.BLACK), 0, videoHeight, 0, 0));
                     view.setPaddingRelative(start, top + videoHeight, end, bottom);
+                    view.post(view::requestLayout);
                 });
             }
 
