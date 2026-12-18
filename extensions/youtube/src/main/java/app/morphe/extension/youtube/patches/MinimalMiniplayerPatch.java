@@ -27,6 +27,7 @@ import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.AnimatedVectorDrawable;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
@@ -37,6 +38,7 @@ import android.graphics.drawable.shapes.OvalShape;
 import android.os.Build;
 import android.view.DisplayCutout;
 import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -107,6 +109,9 @@ public final class MinimalMiniplayerPatch {
     // this and the type the rest of the class reads disagreeing.
     private static final boolean ENABLED = getCurrentMiniplayerType() == MINIMAL_BAR
             || getCurrentMiniplayerType() == MINIMAL_BAR_2;
+    private static final boolean FOOTER = getCurrentMiniplayerType() == MINIMAL_BAR_2
+            && Settings.MINIPLAYER_FOOTER.get();
+    private static int resizedWidth;
     private static final boolean HIDE_TITLE =
             getCurrentMiniplayerType() == MINIMAL_BAR_2
                     && Settings.MINIPLAYER_HIDE_TITLE.get();
@@ -116,7 +121,7 @@ public final class MinimalMiniplayerPatch {
     /**
      * Drawn as translucent glass with rounded corners, like the glass navigation bar.
      */
-    private static final boolean GLASS = ENABLED && Settings.MINIPLAYER_GLASS.get()
+    private static final boolean GLASS = ENABLED && !FOOTER && Settings.MINIPLAYER_GLASS.get()
             && YouTubeGlassNavigationBar.isEnabled();
 
     /**
@@ -386,6 +391,23 @@ public final class MinimalMiniplayerPatch {
     @Nullable
     private static String shownTitle;
 
+    // RelativeLayout centers against its full height even when the video is
+    // reserved by top padding. Move the direct child, including any button wrapper.
+    private static void alignFooterButton(ViewGroup controls, @Nullable View button) {
+        if (button == null) return;
+        View child = button;
+        while (child.getParent() instanceof View parent && parent != controls) {
+            child = parent;
+        }
+        if (child.getParent() != controls) return;
+        if (child.getLayoutParams() instanceof android.widget.RelativeLayout.LayoutParams params) {
+            params.removeRule(android.widget.RelativeLayout.CENTER_VERTICAL);
+            params.addRule(android.widget.RelativeLayout.ALIGN_PARENT_BOTTOM);
+            params.bottomMargin = Dim.dp(4);
+            child.setLayoutParams(params);
+        }
+    }
+
     /**
      * Injection point.
      * <p>
@@ -476,6 +498,27 @@ public final class MinimalMiniplayerPatch {
                 setIconColor(close);
             }
 
+            if (FOOTER) {
+                alignFooterButton(controlsLayout, playPause);
+                alignFooterButton(controlsLayout, close);
+                final int start = controlsLayout.getPaddingStart();
+                final int top = controlsLayout.getPaddingTop();
+                final int end = controlsLayout.getPaddingEnd();
+                final int bottom = controlsLayout.getPaddingBottom();
+                ViewGroup.LayoutParams params = controlsLayout.getLayoutParams();
+                params.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                controlsLayout.setLayoutParams(params);
+                controlsLayout.addOnLayoutChangeListener((view, l, t, r, b, ol, ot, or, ob) -> {
+                    final int videoHeight = Math.max(0, b - t - BAR_HEIGHT);
+                    if (b - t == ob - ot && view.getPaddingTop() == top + videoHeight) return;
+                    // InsetDrawable replaces the view padding, so restore it after the background.
+                    view.setBackground(new InsetDrawable(
+                            new ColorDrawable(Color.BLACK), 0, videoHeight, 0, 0));
+                    view.setPaddingRelative(start, top + videoHeight, end, bottom);
+                    view.post(view::requestLayout);
+                });
+            }
+
             // Nothing drives this anymore and it would only draw an empty track.
             View progressBar = Utils.getChildViewByResourceName(controlsLayout, "progress_bar");
             if (progressBar != null) {
@@ -498,6 +541,17 @@ public final class MinimalMiniplayerPatch {
                 }
             });
 
+            final ScaleGestureDetector scale = FOOTER ? new ScaleGestureDetector(controlsLayout.getContext(),
+                    new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                        @Override
+                        public boolean onScale(ScaleGestureDetector detector) {
+                            if (!morphing && isPlayerMinimized()) {
+                                resizedWidth = Math.round(currentBounds.width() * detector.getScaleFactor());
+                                reapplyBarBounds();
+                            }
+                            return true;
+                        }
+                    }) : null;
             controlsLayout.setOnTouchListener(new View.OnTouchListener() {
                 float downX;
                 float downY;
@@ -505,6 +559,10 @@ public final class MinimalMiniplayerPatch {
 
                 @Override
                 public boolean onTouch(View view, MotionEvent event) {
+                    if (scale != null) {
+                        scale.onTouchEvent(event);
+                        if (event.getPointerCount() > 1) ignoreGesture = true;
+                    }
                     switch (event.getActionMasked()) {
                         case MotionEvent.ACTION_DOWN:
                             keepTouchFromParent(view);
@@ -603,6 +661,7 @@ public final class MinimalMiniplayerPatch {
                         // on its own.
                         if (type != PlayerType.getCurrent()) return;
 
+                        if (FOOTER && type.isMaximizedOrFullscreen()) resizedWidth = 0;
                         startTicking(minimized);
 
                         if (minimized) {
@@ -962,7 +1021,16 @@ public final class MinimalMiniplayerPatch {
         barBounds.set(barSpan.left + BAR_MARGIN, bottom - BAR_HEIGHT,
                 barSpan.right - BAR_MARGIN, bottom);
 
-        if (GLASS && !DOCKED) {
+        if (FOOTER) {
+            final int available = bottom - barSpan.top - BAR_MARGIN - BAR_HEIGHT;
+            final int requested = resizedWidth > 0 ? resizedWidth
+                    : Dim.dp(Math.min(4096, Math.max(0, Settings.MINIPLAYER_FOOTER_WIDTH.get())));
+            final int width = Math.min(barBounds.width(), Math.max(Dim.dp(192), requested));
+            final int videoHeight = Math.max(0, Math.min(available, Math.round(width * 9f / 16)));
+            barBounds.left += (barBounds.width() - width) / 2;
+            barBounds.right = barBounds.left + width;
+            barBounds.top -= videoHeight;
+        } else if (GLASS && !DOCKED) {
             fitLandscapeWidth(playerLayout);
         }
 
@@ -1080,6 +1148,19 @@ public final class MinimalMiniplayerPatch {
     public static void applyVideoRect(Rect videoRect) {
         try {
             if (!ENABLED) {
+                return;
+            }
+
+            if (FOOTER && currentBounds.height() > BAR_HEIGHT && currentBounds.width() > 0) {
+                // Fit the whole video above the controls, including portrait and square uploads.
+                final float ratio = videoFormatWidth > 0 && videoFormatHeight > 0
+                        ? (float) videoFormatWidth / videoFormatHeight : 16f / 9;
+                final int height = currentBounds.height() - BAR_HEIGHT;
+                final int w = Math.min(currentBounds.width(), Math.max(1, Math.round(height * ratio)));
+                final int h = Math.min(height, Math.max(1, Math.round(w / ratio)));
+                final int x = currentBounds.left + (currentBounds.width() - w) / 2;
+                final int y = currentBounds.top + (height - h) / 2;
+                videoRect.set(x, y, x + w, y + h);
                 return;
             }
 
@@ -2037,7 +2118,7 @@ public final class MinimalMiniplayerPatch {
                 expandedPlayerHeight = height;
             }
 
-            updateSlideContent(watchPlayer, sliding);
+            updateSlideContent(watchPlayer, sliding && !FOOTER);
             if (slideContentShown && sliding) {
                 // The corners of the video follow the corners of the glass, which round as it fades in.
                 clipBounds.set(0, 0, width, height);
