@@ -2,7 +2,7 @@ name: Build all three PRs
 
 on:
   push:
-    branches: [sandbox/footer-probe-dec19b]
+    branches: [sandbox/comments-page-dec19]
 
 jobs:
   release:
