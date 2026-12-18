@@ -1,0 +1,78 @@
+name: Android component checks
+on:
+  push:
+    branches: [sandbox/android-ui-probes-dec18c]
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 26
+            abi: x86
+          - api: 29
+            abi: x86_64
+          - api: 35
+            abi: x86_64
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Launch isolated Android activity
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1):$PATH"
+          android=$(ls -d "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)
+          mkdir classes dex
+          javac --release 17 -cp "$android" -d classes sandbox/Probe.java
+          jar cf probe.jar -C classes .
+          d8 --lib "$android" --min-api 26 --output dex probe.jar
+          echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="test.morphe"><uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/><application android:debuggable="true" android:supportsRtl="true"><activity android:name=".Probe" android:exported="true"/></application></manifest>' > AndroidManifest.xml
+          aapt2 link -I "$android" --manifest AndroidManifest.xml -o test.apk
+          zip -j test.apk dex/classes.dex
+          keytool -genkeypair -keystore tmp.jks -keyalg RSA -alias test -storepass android -dname "CN=Test"
+          apksigner sign --ks tmp.jks --ks-pass pass:android test.apk
+          sdkmanager --install 'emulator' 'system-images;android-${{ matrix.api }};default;${{ matrix.abi }}' > sdk.log || { tail sdk.log; exit 1; }
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -p "$ANDROID_AVD_HOME/navigation.avd" -n navigation -k 'system-images;android-${{ matrix.api }};default;${{ matrix.abi }}'
+          avdmanager list avd
+          if ! test -f "$ANDROID_AVD_HOME/navigation.ini"; then
+            test -f "$ANDROID_AVD_HOME/navigation.avd/config.ini"
+            printf 'avd.ini.encoding=UTF-8\npath=%s/navigation.avd\ntarget=android-${{ matrix.api }}\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/navigation.ini"
+          fi
+          emulator -list-avds | grep navigation
+          sudo chown "$USER" /dev/kvm
+          emulator -accel-check
+          df -h .
+          adb start-server
+          emulator -avd navigation -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -accel on -memory 2048 -cores 2 -port 5554 >emulator.log 2>&1 &
+          pid=$!
+          trap 'tail -35 emulator.log; kill "$pid" || true' EXIT
+          for attempt in {1..36}; do
+            kill -0 "$pid" || exit 1
+            sleep 5
+            adb devices
+            tail -3 emulator.log
+            if timeout 6 adb shell 'getprop sys.boot_completed | grep -q 1'; then break; fi
+          done
+          timeout 300 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
+          adb shell getprop ro.build.version.release
+          adb shell getprop ro.build.version.sdk | grep -x "${{ matrix.api }}"
+          adb install test.apk
+          for phase in false true; do
+            adb shell am force-stop test.morphe
+            adb shell am start -W -n test.morphe/.Probe --ez read "$phase"
+            sleep 6
+            adb logcat -d -s Checks System.out AndroidRuntime | tee result
+            grep "PASS $phase" result
+          done
