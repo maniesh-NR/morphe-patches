@@ -2,7 +2,7 @@ name: Build all three PRs
 
 on:
   push:
-    branches: [sandbox/all-three-footer-fix]
+    branches: [sandbox/verified-dec19]
 
 jobs:
   release:
