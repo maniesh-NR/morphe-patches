@@ -583,6 +583,7 @@ public final class CommentsSearchFilter extends Filter {
      * @param panel The layout of the panel, which holds its header.
      */
     public static void onPanelHeaderSetUp(View panel) {
+        android.util.Log.i("MorpheTest","setup enabled="+Settings.COMMENT_SEARCH.get()+" closeId="+(ID_CLOSE_BUTTON!=0));
         if (panel == null || !Settings.COMMENT_SEARCH.get() || ID_CLOSE_BUTTON == 0) {
             return;
         }
@@ -615,6 +616,13 @@ public final class CommentsSearchFilter extends Filter {
         String panelId = EngagementPanel.getLastOpenedPanelId();
         final boolean isCommentsPanel = Utils.startsWithAny(panelId, COMMENTS_PANEL_ID_PREFIXES)
                 || isThreadPanel(panelId);
+        final View probe = searchButton;
+        for (int delay : new int[]{500,3000,10000}) panel.postDelayed(() -> {
+            android.graphics.Rect rect = new android.graphics.Rect();
+            boolean visible = probe.isShown() && probe.getGlobalVisibleRect(rect);
+            String id = String.valueOf(EngagementPanel.getLastOpenedPanelId());
+            android.util.Log.i("MorpheTest","panel="+id.replaceFirst("[^a-z_-].*$","")+" thread="+isThreadPanel(id)+" enabled="+isCommentsPanel+" search="+(visible?"on":"off")+","+rect.left+","+rect.top+","+rect.right+","+rect.bottom);
+        },delay);
         searchButton.setVisibility(isCommentsPanel ? View.VISIBLE : View.GONE);
         if (isCommentsPanel) {
             updateSearchButtonIcon(searchButton);
