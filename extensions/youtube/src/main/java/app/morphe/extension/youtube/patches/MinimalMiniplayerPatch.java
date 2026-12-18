@@ -391,6 +391,23 @@ public final class MinimalMiniplayerPatch {
     @Nullable
     private static String shownTitle;
 
+    // RelativeLayout centers against its full height even when the video is
+    // reserved by top padding. Move the direct child, including any button wrapper.
+    private static void alignFooterButton(ViewGroup controls, @Nullable View button) {
+        if (button == null) return;
+        View child = button;
+        while (child.getParent() instanceof View parent && parent != controls) {
+            child = parent;
+        }
+        if (child.getParent() != controls) return;
+        if (child.getLayoutParams() instanceof android.widget.RelativeLayout.LayoutParams params) {
+            params.removeRule(android.widget.RelativeLayout.CENTER_VERTICAL);
+            params.addRule(android.widget.RelativeLayout.ALIGN_PARENT_BOTTOM);
+            params.bottomMargin = Dim.dp(4);
+            child.setLayoutParams(params);
+        }
+    }
+
     /**
      * Injection point.
      * <p>
@@ -482,6 +499,8 @@ public final class MinimalMiniplayerPatch {
             }
 
             if (FOOTER) {
+                alignFooterButton(controlsLayout, playPause);
+                alignFooterButton(controlsLayout, close);
                 final int start = controlsLayout.getPaddingStart();
                 final int top = controlsLayout.getPaddingTop();
                 final int end = controlsLayout.getPaddingEnd();
@@ -496,6 +515,7 @@ public final class MinimalMiniplayerPatch {
                     view.setBackground(new InsetDrawable(
                             new ColorDrawable(Color.BLACK), 0, videoHeight, 0, 0));
                     view.setPaddingRelative(start, top + videoHeight, end, bottom);
+                    view.post(view::requestLayout);
                 });
             }
 
