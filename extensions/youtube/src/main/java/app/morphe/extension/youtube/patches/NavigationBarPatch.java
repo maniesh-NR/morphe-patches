@@ -2218,6 +2218,7 @@ public final class NavigationBarPatch {
      * when the Watch later button is selected.
      */
     public static <E extends Enum<E>> void setWatchLaterSelectedIcon(EnumMap<E, Integer> icons, E watchLaterIcon) {
+        for (E key : watchLaterIcon.getDeclaringClass().getEnumConstants()) { if (key.name().contains("HISTORY") || key.name().contains("DOWNLOAD") || key.name().equals("WATCH_LATER")) android.util.Log.i("NavCheck","MAP "+key.name()+" "+icons.get(key)); }
         if (SHOW_WATCH_LATER_BUTTON) {
             icons.put(watchLaterIcon, ResourceUtils.getIdentifier(
                     ResourceType.DRAWABLE, "morphe_watch_later_selected"));

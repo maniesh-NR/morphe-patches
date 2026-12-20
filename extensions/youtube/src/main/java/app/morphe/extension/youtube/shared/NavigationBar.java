@@ -100,6 +100,7 @@ public final class NavigationBar {
     }
 
     private static void notifyNavigationButtonChangedListeners(@Nullable NavigationButton button) {
+        android.util.Log.i("NavCheck","NOTIFY "+(button==null?"unknown":button.name()));
         for (OnNavigationButtonChangedListener listener : onNavigationButtonChangedListeners) {
             listener.onNavigationButtonChanged(button);
         }
@@ -615,6 +616,7 @@ public final class NavigationBar {
     public static void setLastAppNavigationEnum(@Nullable Enum<?> ytNavigationEnumName) {
         if (ytNavigationEnumName != null) {
             lastYTNavigationEnumName = ytNavigationEnumName.name();
+            android.util.Log.i("NavCheck","ENUM "+lastYTNavigationEnumName);
         }
     }
 
@@ -638,6 +640,7 @@ public final class NavigationBar {
                 if (buttonType.ytEnumNames.contains(lastEnumName)) {
                     Logger.printDebug(() -> "navigationTabLoaded: " + lastEnumName);
                     viewToButtonMap.put(navigationButtonGroup, buttonType);
+                    android.util.Log.i("NavCheck","BOUND "+lastEnumName+" "+buttonType.name());
                     navigationTabCreatedCallback(buttonType, navigationButtonGroup);
                     return;
                 }
@@ -693,6 +696,7 @@ public final class NavigationBar {
             }
 
             NavigationButton.selectedNavigationButton = button;
+            android.util.Log.i("NavCheck","ACTIVE "+button.name());
 
             // Release any threads waiting for the selected nav button.
             releaseNavButtonLatch();
