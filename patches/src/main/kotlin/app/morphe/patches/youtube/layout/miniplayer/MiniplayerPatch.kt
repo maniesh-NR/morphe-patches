@@ -115,6 +115,8 @@ val miniplayerPatch = patch(
                     entriesKey = "morphe_miniplayer_type_21_29_entries",
                     entryValuesKey = "morphe_miniplayer_type_21_29_entry_values"
                 )
+                preferences += SwitchPreference("morphe_miniplayer_footer", summary = true)
+                preferences += TextPreference("morphe_miniplayer_footer_width", inputType = InputType.NUMBER)
                 // TODO: Eventually remove this.
                 //       Tell stable users upgrading from 21.23 where the other miniplayers went.
                 if (!is_21_31_or_greater) {

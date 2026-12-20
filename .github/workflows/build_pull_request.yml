@@ -1,13 +1,8 @@
-name: Build pull request
+name: Verify three YouTube patches on dev
 
 on:
-  workflow_dispatch:
   push:
-    branches:
-      - dev
-  pull_request:
-    branches:
-      - dev
+    branches: [sandbox/three-review-dec20]
 
 jobs:
   release:
@@ -47,8 +42,4 @@ jobs:
       - name: Build Android bundle
         run: ./gradlew :patches:buildAndroid -PpatchesName="Morphe Test Build" --no-daemon
 
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          archive: false
-          path: patches/build/libs
+      - run: sha256sum patches/build/libs/*.mpp
