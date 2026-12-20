@@ -1,13 +1,8 @@
-name: Build pull request
+name: Check PR 6538 selected icons
 
 on:
-  workflow_dispatch:
   push:
-    branches:
-      - dev
-  pull_request:
-    branches:
-      - dev
+    branches: [sandbox/clean-icons-v3]
 
 jobs:
   release:
@@ -47,8 +42,10 @@ jobs:
       - name: Build Android bundle
         run: ./gradlew :patches:buildAndroid -PpatchesName="Morphe Test Build" --no-daemon
 
+      - run: sha256sum patches/build/libs/*.mpp
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
-          archive: false
-          path: patches/build/libs
+          retention-days: 1
+          name: nav-icons
+          path: patches/build/libs/*.mpp
