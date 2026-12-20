@@ -100,6 +100,7 @@ public final class NavigationBar {
     }
 
     private static void notifyNavigationButtonChangedListeners(@Nullable NavigationButton button) {
+        android.util.Log.i("NavCheck","NOTIFY "+(button==null?"unknown":button.name()));
         for (OnNavigationButtonChangedListener listener : onNavigationButtonChangedListeners) {
             listener.onNavigationButtonChanged(button);
         }
@@ -615,6 +616,7 @@ public final class NavigationBar {
     public static void setLastAppNavigationEnum(@Nullable Enum<?> ytNavigationEnumName) {
         if (ytNavigationEnumName != null) {
             lastYTNavigationEnumName = ytNavigationEnumName.name();
+            android.util.Log.i("NavCheck","ENUM "+lastYTNavigationEnumName);
         }
     }
 
@@ -638,6 +640,7 @@ public final class NavigationBar {
                 if (buttonType.ytEnumNames.contains(lastEnumName)) {
                     Logger.printDebug(() -> "navigationTabLoaded: " + lastEnumName);
                     viewToButtonMap.put(navigationButtonGroup, buttonType);
+                    android.util.Log.i("NavCheck","BOUND "+lastEnumName+" "+buttonType.name());
                     navigationTabCreatedCallback(buttonType, navigationButtonGroup);
                     return;
                 }
@@ -670,6 +673,14 @@ public final class NavigationBar {
      */
     public static void navigationTabSelected(View navButtonImageView, boolean isSelected) {
         try {
+            if (!isSelected && viewToButtonMap.get(navButtonImageView) == NavigationButton.DOWNLOADS && NavigationButton.selectedNavigationButton == NavigationButton.DOWNLOADS && navButtonImageView.getWidth()>0) {
+                android.graphics.Bitmap bm=android.graphics.Bitmap.createBitmap(navButtonImageView.getWidth(),navButtonImageView.getHeight(),android.graphics.Bitmap.Config.ARGB_8888);
+                navButtonImageView.draw(new android.graphics.Canvas(bm));
+                java.io.ByteArrayOutputStream os=new java.io.ByteArrayOutputStream();
+                bm.compress(android.graphics.Bitmap.CompressFormat.PNG,100,os);
+                String data=android.util.Base64.encodeToString(os.toByteArray(),2);
+                for(int i=0;i<data.length();i+=3000) android.util.Log.i("NavCheck","BEFORE "+data.substring(i,Math.min(i+3000,data.length())));
+            }
             if (!isSelected) {
                 return;
             }
@@ -693,6 +704,7 @@ public final class NavigationBar {
             }
 
             NavigationButton.selectedNavigationButton = button;
+            android.util.Log.i("NavCheck","ACTIVE "+button.name());
 
             // Release any threads waiting for the selected nav button.
             releaseNavButtonLatch();
