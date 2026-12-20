@@ -2214,13 +2214,31 @@ public final class NavigationBarPatch {
 
     /**
      * Injection point.
-     * The app has no selected icon for the Watch later icon, so the outline icon is shown
-     * when the Watch later button is selected.
+     * Supply the filled icons missing from YouTube's selected navigation icon map.
      */
-    public static <E extends Enum<E>> void setWatchLaterSelectedIcon(EnumMap<E, Integer> icons, E watchLaterIcon) {
+    public static <E extends Enum<E>> void setSelectedNavigationIcons(EnumMap<E, Integer> icons, E watchLaterIcon) {
+        for (E key : watchLaterIcon.getDeclaringClass().getEnumConstants()) { if (key.name().contains("HISTORY") || key.name().contains("DOWNLOAD") || key.name().equals("WATCH_LATER")) android.util.Log.i("NavCheck","MAP "+key.name()+" "+icons.get(key)); }
         if (SHOW_WATCH_LATER_BUTTON) {
             icons.put(watchLaterIcon, ResourceUtils.getIdentifier(
                     ResourceType.DRAWABLE, "morphe_watch_later_selected"));
+        }
+        if (SHOW_DOWNLOADS_BUTTON) {
+            addSelectedIcon(icons, watchLaterIcon.getDeclaringClass(), YTIconType.OFFLINE_DOWNLOAD,
+                    "morphe_downloads_selected");
+        }
+        if (SHOW_HISTORY_BUTTON) {
+            addSelectedIcon(icons, watchLaterIcon.getDeclaringClass(), YTIconType.WATCH_HISTORY,
+                    "morphe_history_selected");
+        }
+    }
+
+    private static <E extends Enum<E>> void addSelectedIcon(EnumMap<E, Integer> icons, Class<E> iconType,
+                                                           YTIconType icon, String drawable) {
+        try {
+            E key = Enum.valueOf(iconType, icon.name());
+            n=n.replace(\n            android.util.Log.i("NavCheck","ADDED "+key.name()+" "+icons.get(key));
+        } catch (IllegalArgumentException ex) {
+            Logger.printException(() -> "Missing navigation icon: " + icon, ex);
         }
     }
 
