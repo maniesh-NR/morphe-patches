@@ -1598,6 +1598,7 @@ public final class NavigationBarPatch {
      */
     private static void openAccountSwitcher(View view) {
         try {
+            android.util.Log.i("YouTrace", "switch lite=" + USE_LITE_ACCOUNT_SWITCHER);
             SignInEndpoint.Builder signInEndpoint = SignInEndpoint.newBuilder();
             if (USE_LITE_ACCOUNT_SWITCHER) {
                 signInEndpoint.setUseAccountSwitcher(true);
@@ -1609,7 +1610,9 @@ public final class NavigationBarPatch {
             Map<String, Object> context = new HashMap<>();
             // The app runs the command of the account button with the button as its sender.
             context.put(SENDER_VIEW_KEY, view);
-            if (!CommandRouterPatch.executeCommand(command, context)) {
+            boolean routed = CommandRouterPatch.executeCommand(command, context);
+            android.util.Log.i("YouTrace", "routed=" + routed);
+            if (!routed) {
                 Logger.printDebug(() -> "Could not open the account switcher, no activity is shown");
             }
         } catch (Exception ex) {
@@ -2583,9 +2586,11 @@ public final class NavigationBarPatch {
      * Injection point.
      */
     public static void setToolbarSettingsOnClickListener(String enumName, View parentView, ImageView imageView) {
+        if ("ACCOUNT_CIRCLE".equals(enumName)) android.util.Log.i("YouTrace", "bind move=" + MOVE_YOU_BUTTON_TO_TOOLBAR + " shortcut=" + YOU_BUTTON_ACCOUNT_SWITCHER + " image=" + (imageView != null));
         if (MOVE_YOU_BUTTON_TO_TOOLBAR && YOU_BUTTON_ACCOUNT_SWITCHER && imageView != null
                 && YTIconType.ACCOUNT_CIRCLE.name().equals(enumName)) {
             Utils.runOnMainThread(() -> imageView.setOnLongClickListener(button -> {
+                android.util.Log.i("YouTrace", "toolbar long click");
                 openAccountSwitcher(button);
                 return true;
             }));
