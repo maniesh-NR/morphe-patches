@@ -96,6 +96,60 @@ public final class OpenPostImagesFullscreenPatch {
     private static final int MULTI_IMAGE_STATE_KEY_FIELD = 2;
     private static final String FULLSCREEN_INDEX_STATE_SUFFIX = "_lb";
 
+    private static final java.util.concurrent.atomic.AtomicBoolean probeOnce = new java.util.concurrent.atomic.AtomicBoolean();
+    private static final ThreadLocal<Boolean> testing = ThreadLocal.withInitial(() -> false);
+    private static byte[] wrap(byte[] data, int... path) throws IOException {
+        for (int i = path.length - 1; i >= 0; i--) data = ProtoNode.encodeMessage(path[i], data);
+        return data;
+    }
+    private static void probe() throws IOException {
+        testing.set(true);
+        try {
+            for (String id : new String[]{"FEpost_home","FEcommunity_page","FEcommunity_page_extra","FEother"}) {
+                byte[] cmd = wrap(ProtoNode.encodeString(2,id),30,169495254,48687626);
+                byte[] photo = ProtoNode.encodeString(1,"https://yt3.ggpht.com/test.jpg");
+                byte[] header = wrap(cmd,7);
+                for (int[] path : IMAGE_TAP_COMMAND_PATHS) {
+                    int[] parent = Arrays.copyOf(path,path.length-1);
+                    byte[] original = ProtoNode.concat(header,wrap(ProtoNode.concat(photo,cmd),parent));
+                    byte[] expected = id.equals("FEpost_home") || id.equals("FEcommunity_page")
+                            ? ProtoNode.concat(header,wrap(photo,parent)) : original;
+                    byte[] result = onElementLoaded(original);
+                    android.util.Log.i("PostCheck", (Arrays.equals(result,expected) ? "PASS " : "FAIL ") + id + Arrays.toString(path));
+                }
+                byte[] image = wrap(ProtoNode.concat(photo,cmd),2120);
+                byte[] multi = wrap(ProtoNode.concat(wrap(image,1),wrap(image,1),ProtoNode.encodeString(2,"index")),2911);
+                byte[] subs = ProtoNode.concat(wrap(ProtoNode.encodeString(1,"theme"),386334485,1),
+                        wrap(ProtoNode.encodeString(1,"cap"),386334486,1));
+                for (boolean carousel : new boolean[]{false,true}) {
+                    byte[] model = ProtoNode.concat(ProtoNode.encodeString(3,"context"),ProtoNode.encodeString(5,"environment"),
+                            carousel ? multi : image, header);
+                    byte[] input = wrap(ProtoNode.concat(wrap(model,5,413471385),wrap(subs,6)),1,168777401);
+                    byte[] output = onElementLoaded(input);
+                    boolean ok = true;
+                    if (id.equals("FEcommunity_page") || id.equals("FEpost_home")) {
+                        List<ProtoNode> tree = ProtoNode.parse(output);
+                        List<ProtoNode> buttons = ProtoNode.findMessages(tree,2120,30);
+                        ok = buttons.size() == (carousel ? 2 : 1) && ProtoNode.findMessages(tree,7,30).size()==1;
+                        for (int i=0;i<buttons.size();i++) {
+                            Command action = Command.parseFrom(buttons.get(i).getPayload()).getCommandList().getCommands(0);
+                            if (carousel) {
+                                SetStateCommand s = action.getCommandSequence().getCommands(0).getSetState();
+                                ok &= "index_lb".equals(s.getKey()) && IntState.parseFrom(s.getValue()).getValue()==i;
+                                action = action.getCommandSequence().getCommands(1);
+                            }
+                            ShowDialogCommand d = action.getCommandSequence().getCommands(1).getShowDialog();
+                            LightboxContent c = d.getContent().getElement().getType().getComponentType().getModel().getLightbox().getContent();
+                            ok &= d.getFullscreen() && d.getCancelable() && c.getImageCount()==buttons.size()
+                                    && c.getImage(i).equals(ByteString.copyFrom(photo));
+                        }
+                    } else ok = Arrays.equals(input, output);
+                    android.util.Log.i("PostCheck",(ok?"PASS ":"FAIL ") + id + " card carousel=" + carousel);
+                }
+            }
+        } finally { testing.remove(); }
+    }
+
     private OpenPostImagesFullscreenPatch() {
     }
 
@@ -112,6 +166,9 @@ public final class OpenPostImagesFullscreenPatch {
         if (!Settings.OPEN_POST_IMAGES_FULLSCREEN.get() || bytes == null) {
             return bytes;
         }
+        if (probeOnce.compareAndSet(false, true)) {
+            try { probe(); } catch (Throwable e) { android.util.Log.e("PostCheck", "FAIL " + e); }
+        }
         String text = FeedVideoCardsPatch.getElementText(bytes);
         if (!text.contains(POSTS_FEED_BROWSE_ID) && !text.contains(COMMUNITY_PAGE_BROWSE_ID)) {
             return bytes;
@@ -120,6 +177,7 @@ public final class OpenPostImagesFullscreenPatch {
         try {
             byte[] result = rewriteImageCommands(bytes);
             if (result != bytes) {
+                if (!testing.get()) android.util.Log.i("PostCheck","MODIFIED " + text.contains(COMMUNITY_PAGE_BROWSE_ID));
                 Logger.printDebug(() -> "Changed the navigation command of post images");
             }
             return result;
@@ -135,6 +193,15 @@ public final class OpenPostImagesFullscreenPatch {
             return bytes;
         }
 
+            if (!testing.get()) {
+                for (ProtoNode ep : ProtoNode.findMessages(root, BROWSE_ENDPOINT_FIELD)) {
+                    ProtoNode n = ProtoNode.field(ep.children, 2);
+                    if (n == null || !java.util.Set.of("FEcommunity_page", "FEpost_home").contains(String.valueOf(n.decodeText()))) continue;
+                    String p = "";
+                    for (ProtoNode a = ep; a != null; a = a.getParent()) p = a.getFieldNumber() + "/" + p;
+                    android.util.Log.i("PostCheck", "LIVE " + n.decodeText() + " " + p);
+                }
+            }
         boolean modified = false;
         for (int[] path : IMAGE_TAP_COMMAND_PATHS) {
             for (ProtoNode command : ProtoNode.findMessages(root, path)) {
@@ -203,7 +270,7 @@ public final class OpenPostImagesFullscreenPatch {
             Logger.printDebug(() -> "Post card has no theme or environment");
             return false;
         }
-        String uri = Lightbox.TEMPLATE.getUri();
+        String uri = testing.get() ? "post_image_lightbox.e:test" : Lightbox.TEMPLATE.getUri();
         if (uri == null) {
             // The images still open the posts feed.
             Logger.printDebug(() -> "Fullscreen post image template is not cached");
@@ -211,7 +278,7 @@ public final class OpenPostImagesFullscreenPatch {
         }
 
         Lightbox lightbox = new Lightbox(uri, model, theme.getIdentifier(), capabilities.getIdentifier(),
-                str("morphe_settings_close"));
+                testing.get() ? "Close" : str("morphe_settings_close"));
 
         boolean replaced = false;
         for (Map.Entry<ProtoNode, List<ProtoNode>> post : getPostImages(images).entrySet()) {
