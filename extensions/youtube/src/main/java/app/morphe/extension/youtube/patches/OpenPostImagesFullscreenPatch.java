@@ -161,7 +161,24 @@ public final class OpenPostImagesFullscreenPatch {
             return false;
         }
         String id = browseId.decodeText();
-        return POSTS_FEED_BROWSE_ID.equals(id) || COMMUNITY_PAGE_BROWSE_ID.equals(id);
+        if (POSTS_FEED_BROWSE_ID.equals(id)) {
+            return true;
+        }
+        if (!COMMUNITY_PAGE_BROWSE_ID.equals(id)) {
+            return false;
+        }
+
+        // The shelf header opens the same community. Require an image source beside the
+        // command in this item, not just somewhere in the surrounding shelf.
+        ProtoNode image = command.getParent();
+        if (image != null && image.children != null) {
+            for (String text : ProtoNode.texts(image.children)) {
+                if (text.contains(".ggpht.com/") || text.contains(".googleusercontent.com/")) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**

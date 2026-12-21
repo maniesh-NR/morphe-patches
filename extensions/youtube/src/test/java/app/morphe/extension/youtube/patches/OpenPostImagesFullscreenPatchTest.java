@@ -25,15 +25,30 @@ public class OpenPostImagesFullscreenPatchTest {
     public void communityImageKeepsHeaderAndImageData() throws IOException {
         byte[] command = tap("FEcommunity_page");
         byte[] header = ProtoNode.encodeMessage(7, command);
-        byte[] image = ProtoNode.encodeString(1, "https://example.org/photo");
+        byte[] image = ProtoNode.encodeString(1, "https://yt3.ggpht.com/photo");
         byte[] post = ProtoNode.concat(header, ProtoNode.encodeMessage(2, ProtoNode.concat(image, command)));
         assertArrayEquals(ProtoNode.concat(header, ProtoNode.encodeMessage(2, image)),
                 OpenPostImagesFullscreenPatch.rewriteImageCommands(post));
     }
 
     @Test
+    public void nestedShelfKeepsOtherCardsAndCommunityHeader() throws IOException {
+        byte[] command = tap("FEcommunity_page");
+        byte[] header = ProtoNode.encodeMessage(2, ProtoNode.concat(
+                ProtoNode.encodeString(1, "Channel community"), command));
+        byte[] photo = ProtoNode.encodeString(1, "https://lh3.googleusercontent.com/photo");
+        byte[] item = ProtoNode.encodeMessage(1, ProtoNode.encodeMessage(2, ProtoNode.concat(photo, command)));
+        byte[] sibling = ProtoNode.encodeMessage(1, ProtoNode.encodeMessage(2,
+                ProtoNode.concat(photo, tap("FEother"))));
+        byte[] shelf = ProtoNode.concat(header, ProtoNode.encodeMessage(36905, ProtoNode.concat(item, sibling)));
+        byte[] expected = ProtoNode.encodeMessage(1, ProtoNode.encodeMessage(2, photo));
+        assertArrayEquals(ProtoNode.concat(header, ProtoNode.encodeMessage(36905, ProtoNode.concat(expected, sibling))),
+                OpenPostImagesFullscreenPatch.rewriteImageCommands(shelf));
+    }
+
+    @Test
     public void carouselOnlyRemovesPostDestinations() throws IOException {
-        byte[] image = ProtoNode.encodeString(1, "https://example.org/photo");
+        byte[] image = ProtoNode.encodeString(1, "https://yt3.ggpht.com/photo");
         byte[] first = ProtoNode.encodeMessage(1, ProtoNode.concat(image, tap("FEcommunity_page")));
         byte[] second = ProtoNode.encodeMessage(1, ProtoNode.concat(image, tap("FEpost_home")));
         byte[] other = ProtoNode.encodeMessage(1, ProtoNode.concat(image, tap("FEother")));
