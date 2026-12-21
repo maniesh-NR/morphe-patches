@@ -89,7 +89,7 @@ def inspect_page():
         if not len(t):continue
         labels=[(n.get('text') or n.get('content-desc'))[:60] for n in t.iter('node') if n.get('text') or n.get('content-desc')]
         print('Destination',labels[:16], 'selected',[n.get('content-desc') for n in t.iter('node') if n.get('selected')=='true'])
-        if any(label.lower() in ('history','downloads','settings','sign in','your videos','playlists','switch account') for label in labels):return True
+        if {'Accounts','Settings','Sign in'} <= set(labels):return True
     return False
 errors=[]
 for move,hide in [(False,False),(False,True),(True,True),(True,False),(False,False)]:
@@ -97,9 +97,11 @@ for move,hide in [(False,False),(False,True),(True,True),(True,False),(False,Fal
     restart(dict(move_you_button_to_toolbar=move,hide_you_button=hide))
     log=adb('logcat','-d','-v','brief','AndroidRuntime:E','*:S')
     if 'FATAL EXCEPTION' in log:print(log[:6000])
-    tree=screen()
-    assert len(tree)
-    buttons=set(controls(tree,['you','home','search','subscriptions','shorts','notifications','settings']))
+    for attempt in range(8):
+        tree=screen()
+        buttons=set(controls(tree,['you','home','search','subscriptions','shorts','notifications','settings']))
+        if any(l=='home' and y>1450 for l,x,y in buttons):break
+        time.sleep(2)
     print('move',move,'hide',hide,sorted(buttons))
     you=[(x,y) for label,x,y in buttons if label=='you']
     expected=[] if hide else ['top' if move else 'bottom']
