@@ -82,6 +82,15 @@ def restart(options):
 restarts=0
 if not launch():assert launch()
 adb('logcat','-c')
+def inspect_page():
+    for i in range(4):
+        time.sleep(3)
+        t=screen()
+        if not len(t):continue
+        labels=[(n.get('text') or n.get('content-desc'))[:60] for n in t.iter('node') if n.get('text') or n.get('content-desc')]
+        print('Destination',labels[:16], 'selected',[n.get('content-desc') for n in t.iter('node') if n.get('selected')=='true'])
+        if any(label.lower() in ('history','downloads','settings','sign in','your videos','playlists','switch account') for label in labels):return True
+    return False
 errors=[]
 for move,hide in [(False,False),(False,True),(True,True),(True,False),(False,False)]:
     adb('logcat','-c')
@@ -97,12 +106,8 @@ for move,hide in [(False,False),(False,True),(True,True),(True,False),(False,Fal
     observed=['top' if y<350 else 'bottom' if y>1450 else 'other' for x,y in you]
     if sorted(set(observed))!=expected or not any(l=='home' and y>1450 for l,x,y in buttons):
         errors.append((move,hide,observed))
-    if move and not hide and you:
+    if not hide and you:
         adb('shell','input tap %d %d'%you[0])
-        time.sleep(6)
-        ui()
-        page=list(controls(screen(),['settings','history','downloads','sign in','your videos','playlists']))
-        print('You destination',page)
-        if not page:errors.append('destination')
+        if not inspect_page():errors.append(('destination',move))
     assert 'FATAL EXCEPTION' not in adb('logcat','-d','AndroidRuntime:E','*:S')
 assert not errors,errors
