@@ -112,8 +112,14 @@ def run(move,hide,order='',shortcut=False,monkey=False):
     print('RESULT',move,hide,order,monkey,top,sorted((x,l) for l,x,y in labels if y>1450))
     return [l for x,l in top],labels
 errors=[]
-for move,shortcut in [(False,True),(True,True),(True,False)]:
+for move,shortcut in [(True,True),(True,False),(False,True)]:
     top,labels=run(move,False,'FElibrary,SEARCH_CAIRO,FEnotifications_inbox',shortcut)
+    if not any(l=='you' for l,x,y in labels):
+        print('blocking dialog',[(n.get('text') or '')[:240] for n in nodes() if n.get('text')][:4])
+        adb('shell','input keyevent BACK')
+        time.sleep(3)
+        labels=set(controls(screen(),['you']))
+        if not labels:top,labels=run(move,False,'FElibrary,SEARCH_CAIRO,FEnotifications_inbox',shortcut)
     _,x,y=next(item for item in labels if item[0]=='you')
     print('CHECK',move,shortcut,x,y)
     def describe(t):
@@ -124,9 +130,12 @@ for move,shortcut in [(False,True),(True,True),(True,False)]:
     adb('shell',f'input swipe {x} {y} {x} {y} 1100')
     time.sleep(3)
     describe(screen())
+    print('dialog labels',[(n.get('text') or n.get('content-desc') or '')[:100] for n in nodes() if n.get('text') or n.get('content-desc')][:8])
     print('trace',adb('logcat','-d','-v','raw','YouTrace:I','*:S')[-500:])
     print('windows',adb('shell',"dumpsys window windows | grep -E 'Window #[0-9]+ Window.*(youtube|Dialog|Popup)' | head -8"))
     assert 'FATAL EXCEPTION' not in adb('logcat','-d','AndroidRuntime:E','*:S')
     count=adb('logcat','-d','-v','raw','YouTrace:I','*:S').count('routed=true')
+    adb('shell','input keyevent BACK')
+    time.sleep(2)
     if count!=int(shortcut):errors.append((move,shortcut,count))
 assert not errors,errors
