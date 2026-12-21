@@ -58,9 +58,10 @@ import app.morphe.extension.youtube.settings.Settings;
 public final class OpenPostImagesFullscreenPatch {
 
     /**
-     * Browse id of the posts feed that the images of a post open when tapped.
+     * Images can open the posts feed or the community of the channel a member posted in.
      */
     private static final String POSTS_FEED_BROWSE_ID = "FEpost_home";
+    private static final String COMMUNITY_PAGE_BROWSE_ID = "FEcommunity_page";
 
     /**
      * Field numbers of the command an image of a post runs when tapped:
@@ -95,6 +96,31 @@ public final class OpenPostImagesFullscreenPatch {
     private static final int MULTI_IMAGE_STATE_KEY_FIELD = 2;
     private static final String FULLSCREEN_INDEX_STATE_SUFFIX = "_lb";
 
+    private static final java.util.concurrent.atomic.AtomicBoolean probeOnce = new java.util.concurrent.atomic.AtomicBoolean();
+    private static final ThreadLocal<Boolean> testing = ThreadLocal.withInitial(() -> false);
+    private static byte[] wrap(byte[] data, int... path) throws IOException {
+        for (int i = path.length - 1; i >= 0; i--) data = ProtoNode.encodeMessage(path[i], data);
+        return data;
+    }
+    private static void probe() throws IOException {
+        testing.set(true);
+        try {
+            for (String id : new String[]{"FEpost_home","FEcommunity_page","FEcommunity_page_extra","FEother"}) {
+                byte[] cmd = wrap(ProtoNode.encodeString(2,id),30,169495254,48687626);
+                byte[] photo = ProtoNode.encodeString(1,"https://example.org/test.jpg");
+                byte[] header = wrap(cmd,7);
+                for (int[] path : IMAGE_TAP_COMMAND_PATHS) {
+                    int[] parent = Arrays.copyOf(path,path.length-1);
+                    byte[] original = ProtoNode.concat(header,wrap(ProtoNode.concat(photo,cmd),parent));
+                    byte[] expected = id.equals("FEpost_home") || id.equals("FEcommunity_page")
+                            ? ProtoNode.concat(header,wrap(photo,parent)) : original;
+                    byte[] result = onElementLoaded(original);
+                    android.util.Log.i("PostCheck", (Arrays.equals(result,expected) ? "PASS " : "FAIL ") + id + Arrays.toString(path));
+                }
+            }
+        } finally { testing.remove(); }
+    }
+
     private OpenPostImagesFullscreenPatch() {
     }
 
@@ -108,8 +134,14 @@ public final class OpenPostImagesFullscreenPatch {
      */
     @Nullable
     public static byte[] onElementLoaded(@Nullable byte[] bytes) {
-        if (!Settings.OPEN_POST_IMAGES_FULLSCREEN.get() || bytes == null
-                || !FeedVideoCardsPatch.getElementText(bytes).contains(POSTS_FEED_BROWSE_ID)) {
+        if (!Settings.OPEN_POST_IMAGES_FULLSCREEN.get() || bytes == null) {
+            return bytes;
+        }
+        if (probeOnce.compareAndSet(false, true)) {
+            try { probe(); } catch (Throwable e) { android.util.Log.e("PostCheck", "FAIL " + e); }
+        }
+        String text = FeedVideoCardsPatch.getElementText(bytes);
+        if (!text.contains(POSTS_FEED_BROWSE_ID) && !text.contains(COMMUNITY_PAGE_BROWSE_ID)) {
             return bytes;
         }
 
@@ -119,10 +151,19 @@ public final class OpenPostImagesFullscreenPatch {
                 return bytes;
             }
 
+            if (!testing.get()) {
+                for (ProtoNode ep : ProtoNode.findMessages(root, BROWSE_ENDPOINT_FIELD)) {
+                    ProtoNode n = ProtoNode.field(ep.children, 2);
+                    if (n == null || !java.util.Set.of("FEcommunity_page", "FEpost_home").contains(String.valueOf(n.decodeText()))) continue;
+                    String p = "";
+                    for (ProtoNode a = ep; a != null; a = a.getParent()) p = a.getFieldNumber() + "/" + p;
+                    android.util.Log.i("PostCheck", "LIVE " + n.decodeText() + " " + p);
+                }
+            }
             boolean modified = false;
             for (int[] path : IMAGE_TAP_COMMAND_PATHS) {
                 for (ProtoNode command : ProtoNode.findMessages(root, path)) {
-                    if (opensPostsFeed(command)) {
+                    if (opensPostDestination(command)) {
                         command.remove();
                         modified = true;
                     }
@@ -135,7 +176,8 @@ public final class OpenPostImagesFullscreenPatch {
                 return bytes;
             }
 
-            Logger.printDebug(() -> "Changed the posts feed command of post images");
+            Logger.printDebug(() -> "Changed the navigation command of post images");
+            if (!testing.get()) android.util.Log.i("PostCheck", "MODIFIED " + text.contains(COMMUNITY_PAGE_BROWSE_ID));
             return ProtoNode.write(root);
         } catch (Exception ex) {
             Logger.printException(() -> "onElementLoaded failure", ex);
@@ -143,14 +185,18 @@ public final class OpenPostImagesFullscreenPatch {
         }
     }
 
-    private static boolean opensPostsFeed(ProtoNode command) {
+    private static boolean opensPostDestination(ProtoNode command) {
         List<ProtoNode> fields = command.children;
         if (fields == null) {
             return false;
         }
         ProtoNode browseId = ProtoNode.field(ProtoNode.message(fields,
                 INNERTUBE_COMMAND_FIELD, BROWSE_ENDPOINT_FIELD), BROWSE_ID_FIELD);
-        return browseId != null && POSTS_FEED_BROWSE_ID.equals(browseId.decodeText());
+        if (browseId == null) {
+            return false;
+        }
+        String id = browseId.decodeText();
+        return POSTS_FEED_BROWSE_ID.equals(id) || COMMUNITY_PAGE_BROWSE_ID.equals(id);
     }
 
     /**
@@ -207,7 +253,7 @@ public final class OpenPostImagesFullscreenPatch {
             Command show = lightbox.show(imageBytes, indexState);
             for (int index = 0; index < postImages.size(); index++) {
                 ProtoNode command = ProtoNode.field(postImages.get(index).children, CARD_IMAGE_COMMAND_FIELD);
-                if (command != null && opensPostsFeed(command)) {
+                if (command != null && opensPostDestination(command)) {
                     command.setPayload(Lightbox.open(show, index, indexState).toByteArray());
                     replaced = true;
                 }
