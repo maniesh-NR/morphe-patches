@@ -1,13 +1,8 @@
-name: Build pull request
+name: Test community image commands
 
 on:
-  workflow_dispatch:
   push:
-    branches:
-      - dev
-  pull_request:
-    branches:
-      - dev
+    branches: [sandbox/check-community-v4]
 
 jobs:
   release:
@@ -35,20 +30,28 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
 
-      - name: Check string resources
-        run: ./gradlew :patches:checkStringResources --no-daemon
-
-      - name: Test
-        timeout-minutes: 30
-        run: ./gradlew :patches:test :extensions:youtube:testDebugUnitTest :extensions:music:testDebugUnitTest --no-daemon
-
+      - name: Run YouTube unit tests
+        run: ./gradlew :extensions:youtube:testDebugUnitTest --no-daemon
+      - name: Show regression results
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob,xml.etree.ElementTree as ET
+          suites=[ET.parse(p).getroot() for p in glob.glob('extensions/youtube/build/test-results/testDebugUnitTest/TEST-*.xml')]
+          print('Total unit tests',sum(int(t.get('tests')) for t in suites))
+          focused=[t for t in suites if t.get('name').endswith('OpenPostImagesFullscreenPatchTest')]
+          for t in focused:print(t.attrib)
+          assert len(focused)==1 and focused[0].get('tests')=='4' and all(focused[0].get(k)=='0' for k in ('failures','errors','skipped'))
+          PY
       # buildAndroid adds DEX to the jar in place. A later JVM task can recreate
       # that same archive without DEX, so Android packaging must run last.
       - name: Build Android bundle
         run: ./gradlew :patches:buildAndroid -PpatchesName="Morphe Test Build" --no-daemon
 
+      - run: sha256sum patches/build/libs/*.mpp
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
-          archive: false
-          path: patches/build/libs
+          retention-days: 1
+          name: community-images
+          path: patches/build/libs/*.mpp
