@@ -58,9 +58,10 @@ import app.morphe.extension.youtube.settings.Settings;
 public final class OpenPostImagesFullscreenPatch {
 
     /**
-     * Browse id of the posts feed that the images of a post open when tapped.
+     * Images can open the posts feed or the community of the channel a member posted in.
      */
     private static final String POSTS_FEED_BROWSE_ID = "FEpost_home";
+    private static final String COMMUNITY_PAGE_BROWSE_ID = "FEcommunity_page";
 
     /**
      * Field numbers of the command an image of a post runs when tapped:
@@ -108,8 +109,15 @@ public final class OpenPostImagesFullscreenPatch {
      */
     @Nullable
     public static byte[] onElementLoaded(@Nullable byte[] bytes) {
-        if (!Settings.OPEN_POST_IMAGES_FULLSCREEN.get() || bytes == null
-                || !FeedVideoCardsPatch.getElementText(bytes).contains(POSTS_FEED_BROWSE_ID)) {
+        if (!Settings.OPEN_POST_IMAGES_FULLSCREEN.get() || bytes == null) {
+            return bytes;
+        }
+        return rewriteImageCommands(bytes);
+    }
+
+    static byte[] rewriteImageCommands(byte[] bytes) {
+        String text = FeedVideoCardsPatch.getElementText(bytes);
+        if (!text.contains(POSTS_FEED_BROWSE_ID) && !text.contains(COMMUNITY_PAGE_BROWSE_ID)) {
             return bytes;
         }
 
@@ -122,7 +130,7 @@ public final class OpenPostImagesFullscreenPatch {
             boolean modified = false;
             for (int[] path : IMAGE_TAP_COMMAND_PATHS) {
                 for (ProtoNode command : ProtoNode.findMessages(root, path)) {
-                    if (opensPostsFeed(command)) {
+                    if (opensPostDestination(command)) {
                         command.remove();
                         modified = true;
                     }
@@ -135,7 +143,7 @@ public final class OpenPostImagesFullscreenPatch {
                 return bytes;
             }
 
-            Logger.printDebug(() -> "Changed the posts feed command of post images");
+            Logger.printDebug(() -> "Changed the navigation command of post images");
             return ProtoNode.write(root);
         } catch (Exception ex) {
             Logger.printException(() -> "onElementLoaded failure", ex);
@@ -143,14 +151,18 @@ public final class OpenPostImagesFullscreenPatch {
         }
     }
 
-    private static boolean opensPostsFeed(ProtoNode command) {
+    private static boolean opensPostDestination(ProtoNode command) {
         List<ProtoNode> fields = command.children;
         if (fields == null) {
             return false;
         }
         ProtoNode browseId = ProtoNode.field(ProtoNode.message(fields,
                 INNERTUBE_COMMAND_FIELD, BROWSE_ENDPOINT_FIELD), BROWSE_ID_FIELD);
-        return browseId != null && POSTS_FEED_BROWSE_ID.equals(browseId.decodeText());
+        if (browseId == null) {
+            return false;
+        }
+        String id = browseId.decodeText();
+        return POSTS_FEED_BROWSE_ID.equals(id) || COMMUNITY_PAGE_BROWSE_ID.equals(id);
     }
 
     /**
@@ -207,7 +219,7 @@ public final class OpenPostImagesFullscreenPatch {
             Command show = lightbox.show(imageBytes, indexState);
             for (int index = 0; index < postImages.size(); index++) {
                 ProtoNode command = ProtoNode.field(postImages.get(index).children, CARD_IMAGE_COMMAND_FIELD);
-                if (command != null && opensPostsFeed(command)) {
+                if (command != null && opensPostDestination(command)) {
                     command.setPayload(Lightbox.open(show, index, indexState).toByteArray());
                     replaced = true;
                 }
