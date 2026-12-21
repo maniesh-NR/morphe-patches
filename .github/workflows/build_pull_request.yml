@@ -1,4 +1,4 @@
-name: Verify community post image taps
+name: Build community post image probe
 
 on:
   push:
