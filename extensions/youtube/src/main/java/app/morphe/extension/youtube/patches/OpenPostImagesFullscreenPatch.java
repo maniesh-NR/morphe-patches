@@ -112,43 +112,42 @@ public final class OpenPostImagesFullscreenPatch {
         if (!Settings.OPEN_POST_IMAGES_FULLSCREEN.get() || bytes == null) {
             return bytes;
         }
-        return rewriteImageCommands(bytes);
-    }
-
-    static byte[] rewriteImageCommands(byte[] bytes) {
         String text = FeedVideoCardsPatch.getElementText(bytes);
         if (!text.contains(POSTS_FEED_BROWSE_ID) && !text.contains(COMMUNITY_PAGE_BROWSE_ID)) {
             return bytes;
         }
 
         try {
-            List<ProtoNode> root = ProtoNode.parse(bytes);
-            if (root == null) {
-                return bytes;
+            byte[] result = rewriteImageCommands(bytes);
+            if (result != bytes) {
+                Logger.printDebug(() -> "Changed the navigation command of post images");
             }
-
-            boolean modified = false;
-            for (int[] path : IMAGE_TAP_COMMAND_PATHS) {
-                for (ProtoNode command : ProtoNode.findMessages(root, path)) {
-                    if (opensPostDestination(command)) {
-                        command.remove();
-                        modified = true;
-                    }
-                }
-            }
-            if (replaceCardImageCommands(bytes, root)) {
-                modified = true;
-            }
-            if (!modified) {
-                return bytes;
-            }
-
-            Logger.printDebug(() -> "Changed the navigation command of post images");
-            return ProtoNode.write(root);
+            return result;
         } catch (Exception ex) {
             Logger.printException(() -> "onElementLoaded failure", ex);
             return bytes;
         }
+    }
+
+    static byte[] rewriteImageCommands(byte[] bytes) throws IOException {
+        List<ProtoNode> root = ProtoNode.parse(bytes);
+        if (root == null) {
+            return bytes;
+        }
+
+        boolean modified = false;
+        for (int[] path : IMAGE_TAP_COMMAND_PATHS) {
+            for (ProtoNode command : ProtoNode.findMessages(root, path)) {
+                if (opensPostDestination(command)) {
+                    command.remove();
+                    modified = true;
+                }
+            }
+        }
+        if (replaceCardImageCommands(bytes, root)) {
+            modified = true;
+        }
+        return modified ? ProtoNode.write(root) : bytes;
     }
 
     private static boolean opensPostDestination(ProtoNode command) {
