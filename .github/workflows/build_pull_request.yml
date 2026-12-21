@@ -1,7 +1,7 @@
 name: Verify You placement in Android
 on:
   push:
-    branches: [sandbox/you-final-dec21]
+    branches: [sandbox/you-launcher-dec21]
 permissions:
   contents: read
   actions: read
@@ -27,8 +27,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/17408603847/zip > all.mpp
-          echo 'ff57f458791884642c68d761772be6c8cb3c1104e20d08ef190d2605c9a9755a  all.mpp' | sha256sum -c -
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/17409616966/zip > all.mpp
+          echo 'f0eb14676998878f1e3e320042f706a070b4808e524450275ae017ed6fd31c37  all.mpp' | sha256sum -c -
           python3 -m pip install Pillow
           gh api repos/MorpheApp/morphe-desktop/releases --jq '.[] | select(.tag_name=="v2.7.0" or .tag_name=="2.7.0")' > release.json
           test -s release.json

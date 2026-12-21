@@ -33,7 +33,7 @@ def dismiss():
                 global restarts
                 restarts+=1
                 time.sleep(6)
-                adb('shell','monkey','-p',pkg,'1')
+                print(adb('shell','am','start','-W','-a','android.intent.action.MAIN','-c','android.intent.category.LAUNCHER','-p',pkg)[:200])
                 time.sleep(6)
                 continue
         if not len(tree):break
@@ -50,7 +50,7 @@ def ui():
     return pkg+'/' in focus and pkg in x
 def launch():
     adb('logcat','-c')
-    adb('shell','monkey','-p',pkg,'1')
+    print(adb('shell','am','start','-W','-a','android.intent.action.MAIN','-c','android.intent.category.LAUNCHER','-p',pkg)[:200])
     time.sleep(10)
     dismiss()
     time.sleep(7)
@@ -75,7 +75,7 @@ def restart(options):
     ET.ElementTree(tree).write('settings.xml')
     adb('push','settings.xml','/data/local/tmp/settings.xml')
     adb('shell','cat /data/local/tmp/settings.xml > '+path)
-    adb('shell','monkey','-p',pkg,'1')
+    print(adb('shell','am','start','-W','-a','android.intent.action.MAIN','-c','android.intent.category.LAUNCHER','-p',pkg)[:200])
     time.sleep(9)
     dismiss()
 
@@ -102,6 +102,7 @@ for move,hide in [(False,False),(False,True),(True,True),(True,False),(False,Fal
         buttons=set(controls(tree,['you','home','search','subscriptions','shorts','notifications','settings']))
         if any(l=='home' and y>1450 for l,x,y in buttons):break
         time.sleep(2)
+    if not buttons:ui()
     print('move',move,'hide',hide,sorted(buttons))
     you=[(x,y) for label,x,y in buttons if label=='you']
     expected=[] if hide else ['top' if move else 'bottom']
@@ -111,5 +112,6 @@ for move,hide in [(False,False),(False,True),(True,True),(True,False),(False,Fal
     if not hide and you:
         adb('shell','input tap %d %d'%you[0])
         if not inspect_page():errors.append(('destination',move))
+        assert tap(['home'])
     assert 'FATAL EXCEPTION' not in adb('logcat','-d','AndroidRuntime:E','*:S')
 assert not errors,errors
