@@ -13,6 +13,30 @@ import static org.junit.Assert.assertEquals;
 
 public class MiniplayerFooterWidthTest {
     @Test
+    public void sliderSupportsExactEntryAndReset() {
+        assertEquals(170, MiniplayerFooterWidth.sliderWidth("170"));
+        assertEquals(281, MiniplayerFooterWidth.sliderWidth("281"));
+        assertEquals(1000, MiniplayerFooterWidth.sliderWidth("1000"));
+        assertEquals(280, MiniplayerFooterWidth.sliderWidth("280"));
+    }
+
+    @Test
+    public void sliderHandlesInvalidOrLegacyValues() {
+        assertEquals(170, MiniplayerFooterWidth.sliderWidth("0"));
+        assertEquals(1000, MiniplayerFooterWidth.sliderWidth("4096"));
+        assertEquals(280, MiniplayerFooterWidth.sliderWidth(""));
+        assertEquals(280, MiniplayerFooterWidth.sliderWidth(null));
+        assertEquals(280, MiniplayerFooterWidth.sliderWidth("9999999999999"));
+    }
+
+    @Test
+    public void sliderSelectionSurvivesWindowLimits() {
+        int selection = MiniplayerFooterWidth.sliderWidth("800");
+        assertEquals(344, resolve(360, 344, 1f, selection, 0));
+        assertEquals(800, resolve(1200, 1184, 1f, selection, 0));
+    }
+
+    @Test
     public void convertsStartingWidthButKeepsGesturePixels() {
         assertEquals(700, resolve(1080, 1040, 2.5f, 280, 0));
         assertEquals(612, resolve(1080, 1040, 2.5f, 300, 612));

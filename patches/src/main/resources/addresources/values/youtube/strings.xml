@@ -1902,8 +1902,8 @@ To show the \'Audio Track\' menu, change \'Spoof video streams\' to any client e
     <string name="morphe_miniplayer_hide_overlay_buttons_title">Hide overlay buttons</string>
     <string name="morphe_miniplayer_footer_title">Show controls below video</string>
     <string name="morphe_miniplayer_footer_summary">Show the title, channel and playback controls in a bar below the video in Minimal 2</string>
-    <string name="morphe_miniplayer_footer_width_title">Starting width</string>
-    <string name="morphe_miniplayer_footer_width_summary">Set the starting width in dp (default 280). Pinch to resize from 170 dp up to the window limit. Smaller windows use the available space</string>
+    <string name="morphe_miniplayer_footer_width_title">Initial size</string>
+    <string name="morphe_miniplayer_footer_width_summary">Set the starting width of Minimal 2 with controls below the video. Hold to fine-tune or tap the value to enter a size. The player adjusts to fit the window</string>
     <string name="morphe_miniplayer_hide_title_title">Hide title and channel</string>
     <string name="morphe_miniplayer_not_available_title">Additional miniplayers</string>
     <string name="morphe_miniplayer_not_available_summary">YouTube removed all additional miniplayers. To restore more miniplayer types, then patch YouTube 21.28.208 or older</string>

@@ -7,7 +7,17 @@
 package app.morphe.extension.youtube.patches;
 
 final class MiniplayerFooterWidth {
-    private static final int MIN_DP = 170;
+    static final int MIN_DP = 170;
+    static final int MAX_DP = 1000;
+
+    // Keep the slider range independent of the current window, including in split screen.
+    static int sliderWidth(String text) {
+        try {
+            return Math.max(MIN_DP, Math.min(MAX_DP, Integer.parseInt(text)));
+        } catch (NumberFormatException ignored) {
+            return 280;
+        }
+    }
 
     private MiniplayerFooterWidth() {}
 
