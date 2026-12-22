@@ -1023,9 +1023,8 @@ public final class MinimalMiniplayerPatch {
 
         if (FOOTER) {
             final int available = bottom - barSpan.top - BAR_MARGIN - BAR_HEIGHT;
-            final int requested = resizedWidth > 0 ? resizedWidth
-                    : Dim.dp(Math.min(4096, Math.max(0, Settings.MINIPLAYER_FOOTER_WIDTH.get())));
-            final int width = Math.min(barBounds.width(), Math.max(Dim.dp(192), requested));
+            final int width = MiniplayerFooterWidth.resolve(barSpan.width(), barBounds.width(),
+                    Dim.getMetrics().density, Settings.MINIPLAYER_FOOTER_WIDTH.get(), resizedWidth);
             final int videoHeight = Math.max(0, Math.min(available, Math.round(width * 9f / 16)));
             barBounds.left += (barBounds.width() - width) / 2;
             barBounds.right = barBounds.left + width;
