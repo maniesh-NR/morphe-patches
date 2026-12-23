@@ -83,7 +83,7 @@ public final class OpenPostImagesFullscreenPatch {
      * to open the image in fullscreen.
      */
     private static final int CARD_IMAGE_FIELD = 2120;
-    private static final int CARD_IMAGE_COMMAND_FIELD = 30;
+    private static final int IMAGE_COMMAND_FIELD = 30;
     /**
      * The images of a post with many images, each in an item with its image.
      */
@@ -172,13 +172,19 @@ public final class OpenPostImagesFullscreenPatch {
         // command in this item, not just somewhere in the surrounding shelf.
         ProtoNode image = command.getParent();
         if (image != null && image.children != null) {
-            for (String text : ProtoNode.texts(image.children)) {
+            for (String text : ProtoNode.texts(imageFieldsWithoutCommand(image))) {
                 if (text.contains(".ggpht.com/") || text.contains(".googleusercontent.com/")) {
                     return true;
                 }
             }
         }
         return false;
+    }
+
+    private static List<ProtoNode> imageFieldsWithoutCommand(ProtoNode image) {
+        List<ProtoNode> fields = image.children == null ? new ArrayList<>() : new ArrayList<>(image.children);
+        fields.removeIf(field -> field.getFieldNumber() == IMAGE_COMMAND_FIELD);
+        return fields;
     }
 
     /**
@@ -228,13 +234,11 @@ public final class OpenPostImagesFullscreenPatch {
             // The fullscreen view shows the images without their command.
             List<ByteString> imageBytes = new ArrayList<>(postImages.size());
             for (ProtoNode image : postImages) {
-                List<ProtoNode> fields = image.children == null ? new ArrayList<>() : new ArrayList<>(image.children);
-                fields.removeIf(field -> field.getFieldNumber() == CARD_IMAGE_COMMAND_FIELD);
-                imageBytes.add(ByteString.copyFrom(ProtoNode.write(fields)));
+                imageBytes.add(ByteString.copyFrom(ProtoNode.write(imageFieldsWithoutCommand(image))));
             }
             Command show = lightbox.show(imageBytes, indexState);
             for (int index = 0; index < postImages.size(); index++) {
-                ProtoNode command = ProtoNode.field(postImages.get(index).children, CARD_IMAGE_COMMAND_FIELD);
+                ProtoNode command = ProtoNode.field(postImages.get(index).children, IMAGE_COMMAND_FIELD);
                 if (command != null && opensPostDestination(command)) {
                     command.setPayload(Lightbox.open(show, index, indexState).toByteArray());
                     replaced = true;
