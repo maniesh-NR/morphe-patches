@@ -31,19 +31,31 @@ public class OpenPostImagesFullscreenPatchTest {
                 OpenPostImagesFullscreenPatch.rewriteImageCommands(post));
     }
 
+    private static byte[] memberPost(byte[] image, byte[] comments) {
+        return ProtoNode.encodeMessage(1, ProtoNode.concat(ProtoNode.encodeMessage(2, image), comments));
+    }
+
     @Test
-    public void nestedShelfKeepsOtherCardsAndCommunityHeader() throws IOException {
+    public void nestedShelfKeepsMemberPhotosSeparateAndPreservesNavigation() throws IOException {
         byte[] command = tap("FEcommunity_page");
         byte[] header = ProtoNode.encodeMessage(2, ProtoNode.concat(
                 ProtoNode.encodeString(1, "Channel community"), command));
-        byte[] photo = ProtoNode.encodeString(1, "https://lh3.googleusercontent.com/photo");
-        byte[] item = ProtoNode.encodeMessage(1, ProtoNode.encodeMessage(2, ProtoNode.concat(photo, command)));
-        byte[] sibling = ProtoNode.encodeMessage(1, ProtoNode.encodeMessage(2,
-                ProtoNode.concat(photo, tap("FEother"))));
-        byte[] shelf = ProtoNode.concat(header, ProtoNode.encodeMessage(36905, ProtoNode.concat(item, sibling)));
-        byte[] expected = ProtoNode.encodeMessage(1, ProtoNode.encodeMessage(2, photo));
-        assertArrayEquals(ProtoNode.concat(header, ProtoNode.encodeMessage(36905, ProtoNode.concat(expected, sibling))),
-                OpenPostImagesFullscreenPatch.rewriteImageCommands(shelf));
+        byte[] first = ProtoNode.encodeString(1, "https://lh3.googleusercontent.com/first");
+        byte[] second = ProtoNode.encodeString(1, "https://yt3.ggpht.com/second");
+        byte[] firstComments = ProtoNode.encodeMessage(7, tap("comments-first"));
+        byte[] secondComments = ProtoNode.encodeMessage(7, tap("comments-second"));
+        byte[] other = memberPost(ProtoNode.concat(first, tap("FEother")), firstComments);
+
+        byte[] shelf = ProtoNode.concat(header, ProtoNode.encodeMessage(36905, ProtoNode.concat(
+                memberPost(ProtoNode.concat(first, command), firstComments),
+                other,
+                memberPost(ProtoNode.concat(second, command), secondComments))));
+        byte[] expected = ProtoNode.concat(header, ProtoNode.encodeMessage(36905, ProtoNode.concat(
+                memberPost(first, firstComments), other, memberPost(second, secondComments))));
+
+        byte[] result = OpenPostImagesFullscreenPatch.rewriteImageCommands(shelf);
+        assertArrayEquals(expected, result);
+        assertSame(result, OpenPostImagesFullscreenPatch.rewriteImageCommands(result));
     }
 
     @Test
