@@ -105,6 +105,49 @@ public final class OpenPostImagesFullscreenPatch {
     private static void probe() throws IOException {
         testing.set(true);
         try {
+            boolean enabled = Settings.OPEN_POST_IMAGES_FULLSCREEN.get();
+            byte[] target = wrap(ProtoNode.encodeString(2,"FEcommunity_page"),30,169495254,48687626);
+            byte[] title = wrap(ProtoNode.concat(ProtoNode.encodeString(1,"Channel community"), target),2);
+            byte[][] photos = {ProtoNode.encodeString(1,"https://yt3.ggpht.com/first.jpg"),
+                               ProtoNode.encodeString(1,"https://lh3.googleusercontent.com/second.jpg")};
+            byte[] subscriptions = ProtoNode.concat(wrap(ProtoNode.encodeString(1,"theme"),386334485,1),
+                        wrap(ProtoNode.encodeString(1,"cap"),386334486,1));
+            for (int field : new int[]{2,2120}) {
+                byte[][] comments = new byte[2][];
+                byte[][] rows = new byte[2][];
+                for (int i=0;i<2;i++) {
+                    comments[i] = wrap(ProtoNode.encodeString(2,"comments-"+i),7,30,169495254,48687626);
+                    rows[i] = wrap(ProtoNode.concat(wrap(ProtoNode.concat(photos[i],target),field),comments[i]),1);
+                }
+                byte[] contextData = ProtoNode.concat(ProtoNode.encodeString(3,"context"),ProtoNode.encodeString(5,"environment"));
+                byte[] data = ProtoNode.concat(title,wrap(ProtoNode.concat(rows),36905));
+                if (field==2120) data = wrap(ProtoNode.concat(wrap(ProtoNode.concat(contextData,data),5,413471385),wrap(subscriptions,6)),1,168777401);
+                byte[] actual = onElementLoaded(data);
+                boolean valid = true;
+                if (!enabled) valid = actual == data;
+                else {
+                    List<ProtoNode> commands = ProtoNode.findMessages(ProtoNode.parse(actual),2120,30);
+                    valid = commands.size()==(field==2120 ? 2 : 0);
+                    for (int i=0;i<2;i++) {
+                        byte[] imageData = photos[i];
+                        if (field==2120) {
+                            byte[] payload = commands.get(i).getPayload();
+                            Command action = Command.parseFrom(payload).getCommandList().getCommands(0);
+                            ShowDialogCommand dialog = action.getCommandSequence().getCommands(1).getShowDialog();
+                            LightboxContent content = dialog.getContent().getElement().getType().getComponentType().getModel().getLightbox().getContent();
+                            valid &= dialog.getFullscreen() && dialog.getCancelable() && content.getImageCount()==1
+                                    && content.getImage(0).equals(ByteString.copyFrom(photos[i]));
+                            imageData = ProtoNode.concat(imageData,wrap(payload,30));
+                        }
+                        rows[i] = wrap(ProtoNode.concat(wrap(imageData,field),comments[i]),1);
+                    }
+                    byte[] expected = ProtoNode.concat(title,wrap(ProtoNode.concat(rows),36905));
+                    if (field==2120) expected = wrap(ProtoNode.concat(wrap(ProtoNode.concat(contextData,expected),5,413471385),wrap(subscriptions,6)),1,168777401);
+                    valid &= Arrays.equals(actual, expected);
+                }
+                android.util.Log.i("PostCheck",(valid?"PASS ":"FAIL ")+"two members field="+field+" enabled="+enabled);
+            }
+            if (!enabled) return;
             for (String id : new String[]{"FEpost_home","FEcommunity_page","FEcommunity_page_extra","FEother"}) {
                 byte[] cmd = wrap(ProtoNode.encodeString(2,id),30,169495254,48687626);
                 byte[] photo = ProtoNode.encodeString(1,"https://yt3.ggpht.com/test.jpg");
@@ -163,11 +206,11 @@ public final class OpenPostImagesFullscreenPatch {
      */
     @Nullable
     public static byte[] onElementLoaded(@Nullable byte[] bytes) {
-        if (!Settings.OPEN_POST_IMAGES_FULLSCREEN.get() || bytes == null) {
-            return bytes;
-        }
         if (probeOnce.compareAndSet(false, true)) {
             try { probe(); } catch (Throwable e) { android.util.Log.e("PostCheck", "FAIL " + e); }
+        }
+        if (!Settings.OPEN_POST_IMAGES_FULLSCREEN.get() || bytes == null) {
+            return bytes;
         }
         String text = FeedVideoCardsPatch.getElementText(bytes);
         if (!text.contains(POSTS_FEED_BROWSE_ID) && !text.contains(COMMUNITY_PAGE_BROWSE_ID)) {

@@ -81,26 +81,13 @@ def restart(options):
 
 restarts=0
 if not launch():assert launch()
-adb('logcat','-c')
-restart(dict(open_post_images_fullscreen=True))
-def trace():
-    lines=adb('logcat','-d','-v','raw','PostCheck:I','*:S').splitlines()
-    for l in sorted(set(lines)-seen):
-        if l.startswith(('LIVE','PASS','FAIL','MODIFIED')):print(l[:180])
-    seen.update(lines)
-seen=set()
-def scan():
-    for i in range(42):
-        trace()
-        t=screen()
-        if not len(t):continue
-        for n in t.iter('node'):
-            label=n.get('text') or n.get('content-desc','')
-            if re.search(r"['’]s community\b",label,re.I):
-                print('COMMUNITY HEADER',i,n.get('bounds'))
-                print('GEOMETRY',[(e.get('class').split('.')[-1],e.get('bounds'),e.get('clickable')) for e in t.iter('node') if e.get('clickable')=='true'][:30])
-        adb('shell','input swipe 550 1490 550 540 460')
-        time.sleep(1.3)
-scan()
-trace()
-assert len([l for l in seen if l.startswith('PASS ')])==16 and not any(l.startswith('FAIL ') for l in seen)
+for enabled in (False,True):
+    adb('logcat','-c')
+    restart(dict(open_post_images_fullscreen=enabled))
+    lines=set(adb('logcat','-d','-v','raw','PostCheck:I','*:S').splitlines())
+    for line in sorted(lines):
+        if line.startswith(('PASS ','FAIL ')):print(line)
+    assert not any(l.startswith('FAIL ') for l in lines)
+    for field in [2,2120]:
+        assert 'PASS two members field=%d enabled=%s'%(field,str(enabled).lower()) in lines
+    assert len([l for l in lines if l.startswith('PASS ')])==(18 if enabled else 2)
