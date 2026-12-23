@@ -58,9 +58,10 @@ import app.morphe.extension.youtube.settings.Settings;
 public final class OpenPostImagesFullscreenPatch {
 
     /**
-     * Browse id of the posts feed that the images of a post open when tapped.
+     * Images can open the posts feed or the community of the channel a member posted in.
      */
     private static final String POSTS_FEED_BROWSE_ID = "FEpost_home";
+    private static final String COMMUNITY_PAGE_BROWSE_ID = "FEcommunity_page";
 
     /**
      * Field numbers of the command an image of a post runs when tapped:
@@ -82,7 +83,7 @@ public final class OpenPostImagesFullscreenPatch {
      * to open the image in fullscreen.
      */
     private static final int CARD_IMAGE_FIELD = 2120;
-    private static final int CARD_IMAGE_COMMAND_FIELD = 30;
+    private static final int IMAGE_COMMAND_FIELD = 30;
     /**
      * The images of a post with many images, each in an item with its image.
      */
@@ -108,49 +109,82 @@ public final class OpenPostImagesFullscreenPatch {
      */
     @Nullable
     public static byte[] onElementLoaded(@Nullable byte[] bytes) {
-        if (!Settings.OPEN_POST_IMAGES_FULLSCREEN.get() || bytes == null
-                || !FeedVideoCardsPatch.getElementText(bytes).contains(POSTS_FEED_BROWSE_ID)) {
+        if (!Settings.OPEN_POST_IMAGES_FULLSCREEN.get() || bytes == null) {
+            return bytes;
+        }
+        String text = FeedVideoCardsPatch.getElementText(bytes);
+        if (!text.contains(POSTS_FEED_BROWSE_ID) && !text.contains(COMMUNITY_PAGE_BROWSE_ID)) {
             return bytes;
         }
 
         try {
-            List<ProtoNode> root = ProtoNode.parse(bytes);
-            if (root == null) {
-                return bytes;
+            byte[] result = rewriteImageCommands(bytes);
+            if (result != bytes) {
+                Logger.printDebug(() -> "Changed the navigation command of post images");
             }
-
-            boolean modified = false;
-            for (int[] path : IMAGE_TAP_COMMAND_PATHS) {
-                for (ProtoNode command : ProtoNode.findMessages(root, path)) {
-                    if (opensPostsFeed(command)) {
-                        command.remove();
-                        modified = true;
-                    }
-                }
-            }
-            if (replaceCardImageCommands(bytes, root)) {
-                modified = true;
-            }
-            if (!modified) {
-                return bytes;
-            }
-
-            Logger.printDebug(() -> "Changed the posts feed command of post images");
-            return ProtoNode.write(root);
+            return result;
         } catch (Exception ex) {
             Logger.printException(() -> "onElementLoaded failure", ex);
             return bytes;
         }
     }
 
-    private static boolean opensPostsFeed(ProtoNode command) {
+    static byte[] rewriteImageCommands(byte[] bytes) throws IOException {
+        List<ProtoNode> root = ProtoNode.parse(bytes);
+        if (root == null) {
+            return bytes;
+        }
+
+        boolean modified = false;
+        for (int[] path : IMAGE_TAP_COMMAND_PATHS) {
+            for (ProtoNode command : ProtoNode.findMessages(root, path)) {
+                if (opensPostDestination(command)) {
+                    command.remove();
+                    modified = true;
+                }
+            }
+        }
+        if (replaceCardImageCommands(bytes, root)) {
+            modified = true;
+        }
+        return modified ? ProtoNode.write(root) : bytes;
+    }
+
+    private static boolean opensPostDestination(ProtoNode command) {
         List<ProtoNode> fields = command.children;
         if (fields == null) {
             return false;
         }
         ProtoNode browseId = ProtoNode.field(ProtoNode.message(fields,
                 INNERTUBE_COMMAND_FIELD, BROWSE_ENDPOINT_FIELD), BROWSE_ID_FIELD);
-        return browseId != null && POSTS_FEED_BROWSE_ID.equals(browseId.decodeText());
+        if (browseId == null) {
+            return false;
+        }
+        String id = browseId.decodeText();
+        if (POSTS_FEED_BROWSE_ID.equals(id)) {
+            return true;
+        }
+        if (!COMMUNITY_PAGE_BROWSE_ID.equals(id)) {
+            return false;
+        }
+
+        // The shelf header opens the same community. Require an image source beside the
+        // command in this item, not just somewhere in the surrounding shelf.
+        ProtoNode image = command.getParent();
+        if (image != null && image.children != null) {
+            for (String text : ProtoNode.texts(imageFieldsWithoutCommand(image))) {
+                if (text.contains(".ggpht.com/") || text.contains(".googleusercontent.com/")) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static List<ProtoNode> imageFieldsWithoutCommand(ProtoNode image) {
+        List<ProtoNode> fields = image.children == null ? new ArrayList<>() : new ArrayList<>(image.children);
+        fields.removeIf(field -> field.getFieldNumber() == IMAGE_COMMAND_FIELD);
+        return fields;
     }
 
     /**
@@ -200,14 +234,12 @@ public final class OpenPostImagesFullscreenPatch {
             // The fullscreen view shows the images without their command.
             List<ByteString> imageBytes = new ArrayList<>(postImages.size());
             for (ProtoNode image : postImages) {
-                List<ProtoNode> fields = image.children == null ? new ArrayList<>() : new ArrayList<>(image.children);
-                fields.removeIf(field -> field.getFieldNumber() == CARD_IMAGE_COMMAND_FIELD);
-                imageBytes.add(ByteString.copyFrom(ProtoNode.write(fields)));
+                imageBytes.add(ByteString.copyFrom(ProtoNode.write(imageFieldsWithoutCommand(image))));
             }
             Command show = lightbox.show(imageBytes, indexState);
             for (int index = 0; index < postImages.size(); index++) {
-                ProtoNode command = ProtoNode.field(postImages.get(index).children, CARD_IMAGE_COMMAND_FIELD);
-                if (command != null && opensPostsFeed(command)) {
+                ProtoNode command = ProtoNode.field(postImages.get(index).children, IMAGE_COMMAND_FIELD);
+                if (command != null && opensPostDestination(command)) {
                     command.setPayload(Lightbox.open(show, index, indexState).toByteArray());
                     replaced = true;
                 }
