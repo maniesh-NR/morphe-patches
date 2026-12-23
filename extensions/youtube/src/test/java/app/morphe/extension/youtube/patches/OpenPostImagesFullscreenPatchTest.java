@@ -75,5 +75,17 @@ public class OpenPostImagesFullscreenPatchTest {
         byte[] post = ProtoNode.concat(ProtoNode.encodeMessage(7, tap("FEcommunity_page")),
                 ProtoNode.encodeMessage(2, tap("FEcommunity_page_other")));
         assertSame(post, OpenPostImagesFullscreenPatch.rewriteImageCommands(post));
+
+        byte[] photo = ProtoNode.encodeString(1, "https://yt3.ggpht.com/photo");
+        byte[] partial = ProtoNode.encodeMessage(2, ProtoNode.concat(photo, tap("FEcommunity_page_other")));
+        assertSame(partial, OpenPostImagesFullscreenPatch.rewriteImageCommands(partial));
+
+        // An image URL in navigation metadata is not the source of a post image.
+        byte[] browse = ProtoNode.encodeMessage(48687626, ProtoNode.encodeString(2, "FEcommunity_page"));
+        byte[] command = ProtoNode.encodeMessage(30, ProtoNode.concat(
+                ProtoNode.encodeMessage(169495254, browse), ProtoNode.encodeMessage(7, photo)));
+        byte[] header = ProtoNode.encodeMessage(2, ProtoNode.concat(
+                ProtoNode.encodeString(1, "Channel community"), command));
+        assertSame(header, OpenPostImagesFullscreenPatch.rewriteImageCommands(header));
     }
 }
