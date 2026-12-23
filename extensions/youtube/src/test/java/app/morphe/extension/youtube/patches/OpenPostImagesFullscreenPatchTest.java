@@ -31,7 +31,7 @@ public class OpenPostImagesFullscreenPatchTest {
                 OpenPostImagesFullscreenPatch.rewriteImageCommands(post));
     }
 
-    private static byte[] memberPost(byte[] image, byte[] comments) {
+    private static byte[] memberPost(byte[] image, byte[] comments) throws IOException {
         return ProtoNode.encodeMessage(1, ProtoNode.concat(ProtoNode.encodeMessage(2, image), comments));
     }
 
