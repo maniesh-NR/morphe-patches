@@ -98,7 +98,7 @@ from PIL import Image
 def snap(label):
     raw=s.check_output(['adb','exec-out','screencap','-p'])
     im=Image.open(io.BytesIO(raw)).convert("RGB")
-    im.thumbnail((360,640))
+    im.thumbnail((315,560))
     buf=io.BytesIO()
     im.save(buf,'JPEG',quality=79)
     print('FRAME',label,base64.b64encode(buf.getvalue()).decode())
@@ -112,7 +112,7 @@ def inspect_shelf(ns,header):
     x,y,r,b=bounds(header)
     print('SHELF',x,y,r,b)
     snap('shelf')
-    if b>1110:
+    if b>1040:
         adb('shell','input swipe 520 1490 520 %d 650'%max(270,1490-(y-340)))
         time.sleep(2)
         ns=list(nodes())
@@ -125,7 +125,7 @@ def inspect_shelf(ns,header):
         for n in ns:
             left,top,right,bot=bounds(n)
             tag=desc(n).lower()
-            if n.get('clickable')!='true' or top<b-10 or bot>1700 or right-left<340 or right-left>1030 or bot-top<200:continue
+            if n.get('clickable')!='true' or top<b-10 or bot>1760 or right-left<340 or right-left>1030 or bot-top<200:continue
             if re.search('sponsored|install|advert|shop|subscribe|sign in|play video|views|comment|share|like button|vote',tag):continue
             if 'image' in tag or 'photo' in tag or 'ImageView' in n.get('class','') or (not tag and right-left>440):
                 candidates.append((left,top,right,bot))
@@ -149,39 +149,59 @@ def inspect_shelf(ns,header):
     return True
 def match(label):
     return re.search(r"(?:['’]s community\b|posts from .{1,60} community\b)",label,re.I)
+
 seen=set()
+traced=set()
+frames=0
+def trace(tag):
+    lines=adb('logcat','-d','-v','raw','PostCheck:I','*:S').splitlines()
+    for line in lines:
+        if line.startswith(('LIVE ','MODIFIED ')) and line not in traced:
+            print('ENDPOINT',tag,line[:150])
+            traced.add(line)
 def scan(count,phase):
+    global frames
     stagnant=0
+    prev=None
     for i in range(count):
         if not home():break
         ns=list(nodes())
         if not ns:continue
         labels=' '.join(desc(n) for n in ns).lower()
-        if i in [0,10,30]:snap(phase+str(i))
-        if 'sponsored' not in labels or len(ns)>12:
-            for n in ns:
-                if match(desc(n)) and len(desc(n))<120 and 'views' not in desc(n).lower():
-                    if inspect_shelf(ns,n):return True
-                    break
+        tag=phase+str(i)
+        trace(tag)
+        if i==0 or (frames<16 and (i in (3,9,18) or 'community' in labels or ('likes' in labels and 'comments' in labels))):
+            snap(tag)
+            frames+=1
+        if 'community' in labels or ('likes' in labels and 'comments' in labels):
+            print('GEOMETRY',tag,[(n.get('class').split('.')[-1],bounds(n),[s for s in ['community','likes','image','photo','comments','post','views','sponsored'] if s in desc(n).lower()]) for n in ns if n.get('clickable')=='true'][:27])
+        for n in ns:
+            if match(desc(n)) and len(desc(n))<120 and 'views' not in desc(n).lower():
+                if inspect_shelf(ns,n):return True
+                break
         key=hashlib.sha256(labels.encode()).digest()
-        stagnant=stagnant+1 if key in seen else 0
+        stagnant=stagnant+1 if key==prev else 0
         seen.add(key)
+        prev=key
         print('HOME',phase,i,len(ns),labels.count('views'),labels.count('community'),labels.count('comments'))
         if stagnant>=3 or 'try searching to get started' in labels or 'watch history is off' in labels:break
-        adb('shell','input swipe 501 1520 501 445 560')
+        adb('shell','input swipe 501 1590 501 890 480')
         time.sleep(.7)
     return False
-done=scan(44,'initial')
-if not done and len(seen)<5:
-    # A fresh YouTube installation can show a blank Home until the first view.
-    adb('shell','am start -a android.intent.action.VIEW -d https://www.youtube.com/watch?v=jNQXAC9IVRw -p '+pkg)
-    time.sleep(19)
+done=scan(3,'initial')
+for k,video in enumerate(['jNQXAC9IVRw','aqz-KE-bpKQ']):
+    if done:break
+    adb('shell','am start -a android.intent.action.VIEW -d https://www.youtube.com/watch?v='+video+' -p '+pkg)
+    time.sleep(13)
+    dismiss()
+    done=scan(20,'watch'+str(k)+'_')
+    if done:break
     adb('shell','am force-stop '+pkg)
     adb('shell','monkey','-p',pkg,'1')
-    time.sleep(10)
+    time.sleep(13)
     dismiss()
-    done=scan(44,'return')
+    adb('shell','input swipe 510 360 510 1530 710')
+    time.sleep(5)
+    done=scan(38,'feed'+str(k)+'_')
 print('LIVE_RESULT',len(seen),'distinct screens','review frames' if done else 'no confirmed two-member tap')
-log=adb('logcat','-d','-v','raw','PostCheck:I','*:S')
-print('REAL_ENDPOINTS',sorted(set(l[:130] for l in log.splitlines() if l.startswith(('LIVE ','MODIFIED '))))[:25])
 print('CRASHES',adb('logcat','-b','crash','-d').count('FATAL EXCEPTION'))
