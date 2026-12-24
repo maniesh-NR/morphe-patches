@@ -70,7 +70,9 @@ public final class OpenPostImagesFullscreenPatch {
      */
     private static final int[][] IMAGE_TAP_COMMAND_PATHS = {
             {9, 1, 30},
-            {2, 30}
+            {2, 30},
+            // A community shelf member photo has its Browse command beside the nested image.
+            {15, 7}
     };
     private static final int INNERTUBE_COMMAND_FIELD = 169495254;
     private static final int BROWSE_ENDPOINT_FIELD = 48687626;
