@@ -114,6 +114,24 @@ val miniplayerPatch = patch(
                     entriesKey = "morphe_miniplayer_type_21_29_entries",
                     entryValuesKey = "morphe_miniplayer_type_21_29_entry_values"
                 )
+                preferences += SwitchPreference("morphe_miniplayer_footer", summary = true)
+                preferences += TextPreference(
+                    "morphe_miniplayer_footer_width",
+                    tag = "app.morphe.extension.youtube.patches.MiniplayerFooterWidthPreference",
+                    inputType = InputType.NUMBER
+                )
+                preferences += SwitchPreference("morphe_miniplayer_classic_next")
+                preferences += SwitchPreference("morphe_miniplayer_classic_close")
+                preferences += SwitchPreference("morphe_miniplayer_classic_play_corner")
+                preferences += SwitchPreference("morphe_miniplayer_classic_close_corner")
+                preferences += SwitchPreference("morphe_miniplayer_classic_next_corner")
+                preferences += SwitchPreference("morphe_miniplayer_classic_previous")
+                preferences += SwitchPreference("morphe_miniplayer_classic_progress")
+                preferences += NonInteractivePreference(
+                    key = "morphe_miniplayer_classic_opacity",
+                    summaryKey = "morphe_opacity_summary",
+                    tag = "app.morphe.extension.shared.settings.preference.SeekBarPreference"
+                )
                 // TODO: Eventually remove this.
                 //       Tell stable users upgrading from 21.23 where the other miniplayers went.
                 if (!is_21_31_or_greater) {
@@ -754,6 +772,23 @@ val miniplayerPatch = patch(
             }
         }
 
+        if (is_21_44_or_greater) {
+            MiniplayerControlsCreationFingerprint.let {
+                it.method.apply {
+                    val index = it.instructionMatches[1].index
+                    val register = getInstruction<OneRegisterInstruction>(index).registerA
+
+                    addInstructions(
+                        index,
+                        """
+                            invoke-static { v$register }, $MINIMAL_EXTENSION_CLASS->skipLegacyControls(Z)Z
+                            move-result v$register
+                        """
+                    )
+                }
+            }
+        }
+
         MiniplayerControlsVisibilityFingerprint.let {
             it.method.apply {
                 val index = it.instructionMatches[1].index
@@ -867,6 +902,50 @@ val miniplayerPatch = patch(
                     "invoke-static { v$videoRect }, $MINIMAL_EXTENSION_CLASS->" +
                             "applyVideoRect(Landroid/graphics/Rect;)V"
                 )
+            }
+        }
+
+        // Must run after the offscreen handler hook above, which patches the same method
+        // and uses instruction indexes that inserting here would shift.
+        MiniplayerOffscreenHandlerFingerprint.method.addInstructions(
+            0,
+            """
+                invoke-static { p1, p2, p3, p4 }, $MINIMAL_EXTENSION_CLASS->getMiniplayerBounds(IIII)Landroid/graphics/Rect;
+                move-result-object v0
+                iget p1, v0, Landroid/graphics/Rect;->left:I
+                iget p2, v0, Landroid/graphics/Rect;->top:I
+                iget p3, v0, Landroid/graphics/Rect;->right:I
+                iget p4, v0, Landroid/graphics/Rect;->bottom:I
+            """
+        )
+
+        // endregion
+
+        // The second controller has a single method for the position of the player and of the video.
+        if (is_21_44_or_greater) {
+            MiniplayerSecondControllerBoundsFingerprint.let {
+                it.classDef.addPatchInterface(MINIMAL_BOUNDS_INTERFACE, "patch_setBounds", it.method)
+
+                it.method.apply {
+                    val videoRectField = it.instructionMatches[2].fieldReference
+
+                    addInstructionsAtControlFlowLabel(
+                        it.instructionMatches[6].index,
+                        """
+                            iget-object t0, p0, $videoRectField
+                            invoke-static { t0 }, $MINIMAL_EXTENSION_CLASS->applyVideoRect(Landroid/graphics/Rect;)V
+                        """
+                    )
+
+                    addInstructions(
+                        0,
+                        """
+                            invoke-static { p0 }, $MINIMAL_EXTENSION_CLASS->setBoundsController($MINIMAL_BOUNDS_INTERFACE)V
+                            invoke-static { p1 }, $MINIMAL_EXTENSION_CLASS->getMinimalBarBounds(Landroid/graphics/Rect;)Landroid/graphics/Rect;
+                            move-result-object p1
+                        """
+                    )
+                }
             }
         }
 

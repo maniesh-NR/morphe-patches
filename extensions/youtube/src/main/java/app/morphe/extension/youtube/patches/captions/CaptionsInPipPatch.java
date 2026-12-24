@@ -66,7 +66,7 @@ public class CaptionsInPipPatch {
     // over the entire strip. Both report the full bar as the caption viewport.
     static boolean supportsCaptions(MiniplayerType type) {
         return switch (type) {
-            case DISABLED, MINIMAL, MINIMAL_BAR, MINIMAL_BAR_2 -> false;
+            case DISABLED, MINIMAL, MINIMAL_BAR, MINIMAL_BAR_2, CLASSIC -> false;
             default -> true;
         };
     }
