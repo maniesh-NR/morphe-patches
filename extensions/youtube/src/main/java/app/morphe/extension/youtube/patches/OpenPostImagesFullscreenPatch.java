@@ -170,8 +170,19 @@ public final class OpenPostImagesFullscreenPatch {
             return false;
         }
 
-        // The shelf header opens the same community. Require an image source beside the
-        // command in this item, not just somewhere in the surrounding shelf.
+        // The shelf header opens the same community. A nested member-photo command
+        // is identified by its sibling photo source, not by URLs elsewhere in the shelf.
+        if (command.pathEndsWith(15, 7)) {
+            ProtoNode member = command.getParent();
+            if (member == null || member.children == null) {
+                return false;
+            }
+            ProtoNode source = ProtoNode.field(ProtoNode.message(member.children, 15, 1, 2), 1);
+            String url = source == null ? null : source.decodeText();
+            return url != null && (url.contains(".ggpht.com/")
+                    || url.contains(".googleusercontent.com/"));
+        }
+
         ProtoNode image = command.getParent();
         if (image != null && image.children != null) {
             for (String text : ProtoNode.texts(imageFieldsWithoutCommand(image))) {
