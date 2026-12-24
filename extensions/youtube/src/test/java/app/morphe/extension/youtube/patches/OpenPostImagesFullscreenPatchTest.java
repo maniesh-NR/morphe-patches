@@ -71,6 +71,28 @@ public class OpenPostImagesFullscreenPatchTest {
     }
 
     @Test
+    public void nestedCommunityShelfPhotoOpensFullscreenWithoutRemovingHeader() throws IOException {
+        byte[] command = ProtoNode.encodeMessage(7, tap("FEcommunity_page"));
+        byte[] photo = ProtoNode.encodeMessage(15, ProtoNode.encodeMessage(1,
+                ProtoNode.encodeMessage(2, ProtoNode.encodeString(1,
+                        "https://lh3.googleusercontent.com/member-photo"))));
+        byte[] member = ProtoNode.encodeMessage(15, ProtoNode.concat(command, photo));
+        byte[] header = ProtoNode.encodeMessage(3, tap("FEcommunity_page"));
+        byte[] input = ProtoNode.concat(header, member);
+        byte[] expected = ProtoNode.concat(header, ProtoNode.encodeMessage(15, photo));
+        assertArrayEquals(expected, OpenPostImagesFullscreenPatch.rewriteImageCommands(input));
+    }
+
+    @Test
+    public void nestedCommunityNavigationWithoutSiblingPhotoIsPreserved() throws IOException {
+        byte[] command = ProtoNode.encodeMessage(7, tap("FEcommunity_page"));
+        byte[] member = ProtoNode.encodeMessage(15, command);
+        byte[] unrelatedPhoto = ProtoNode.encodeString(1, "https://lh3.googleusercontent.com/elsewhere");
+        byte[] input = ProtoNode.concat(member, ProtoNode.encodeMessage(99, unrelatedPhoto));
+        assertSame(input, OpenPostImagesFullscreenPatch.rewriteImageCommands(input));
+    }
+
+    @Test
     public void ignoresNonImageAndPartialMatches() throws IOException {
         byte[] post = ProtoNode.concat(ProtoNode.encodeMessage(7, tap("FEcommunity_page")),
                 ProtoNode.encodeMessage(2, tap("FEcommunity_page_other")));
