@@ -72,7 +72,8 @@ public class OpenPostImagesFullscreenPatchTest {
 
     @Test
     public void nestedCommunityShelfPhotoOpensFullscreenWithoutRemovingHeader() throws IOException {
-        byte[] command = ProtoNode.encodeMessage(7, tap("FEcommunity_page"));
+        byte[] browse = ProtoNode.encodeMessage(48687626, ProtoNode.encodeString(2, "FEcommunity_page"));
+        byte[] command = ProtoNode.encodeMessage(7, ProtoNode.encodeMessage(169495254, browse));
         byte[] photo = ProtoNode.encodeMessage(15, ProtoNode.encodeMessage(1,
                 ProtoNode.encodeMessage(2, ProtoNode.encodeString(1,
                         "https://lh3.googleusercontent.com/member-photo"))));
