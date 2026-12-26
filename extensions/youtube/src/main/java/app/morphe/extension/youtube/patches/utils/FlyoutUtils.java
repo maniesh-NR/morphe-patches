@@ -64,6 +64,7 @@ import app.morphe.extension.shared.ui.CustomDialog;
 import app.morphe.extension.shared.ui.Dim;
 import app.morphe.extension.youtube.patches.AddToQueuePatch;
 import app.morphe.extension.youtube.patches.FeedVideoActionsPatch;
+import app.morphe.extension.youtube.patches.OpenChannelFromFeedMenuPatch;
 import app.morphe.extension.youtube.patches.LocalQueuePatch;
 import app.morphe.extension.youtube.patches.LoopCountPatch;
 import app.morphe.extension.youtube.patches.MarkAsWatchedPatch;
@@ -1172,6 +1173,12 @@ public final class FlyoutUtils {
                         nextButtonIndex,
                         flyoutVideoId
                 );
+            }
+
+            // Only feed video menus have a video ID of their own; the player menu is excluded.
+            if (!flyoutVideoId.isEmpty()) {
+                nextButtonIndex = OpenChannelFromFeedMenuPatch.addFlyoutButton(
+                        flyoutPanel, nextButtonIndex, flyoutVideoId);
             }
 
             nextButtonIndex = ChannelWhitelist.addFlyoutButtons(flyoutPanel, nextButtonIndex, isMyTabHistoryFlyout);
