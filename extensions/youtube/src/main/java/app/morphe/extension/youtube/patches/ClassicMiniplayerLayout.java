@@ -134,17 +134,18 @@ final class ClassicMiniplayerLayout extends FrameLayout {
 
     void updateActions(boolean nextAvailable, boolean previousAvailable, long time, long duration) {
         next.setEnabled(nextAvailable);
-        next.setClickable(nextAvailable);
+        // Disabled controls still consume taps so they cannot expand the player.
+        next.setClickable(true);
         next.setFocusable(nextAvailable);
         next.setAlpha((nextCorner ? overlayAlpha : 1f) * (nextAvailable ? 1f : 0.38f));
         previous.setEnabled(previousAvailable);
-        previous.setClickable(previousAvailable);
+        previous.setClickable(true);
         previous.setFocusable(previousAvailable);
         previous.setAlpha(overlayAlpha * (previousAvailable ? 1f : 0.38f));
         float newFraction = ClassicMiniplayerOptions.progress(time, duration);
         if (showProgress && fraction != newFraction) {
             fraction = newFraction;
-            requestLayout();
+            progress.requestLayout();
         }
     }
 

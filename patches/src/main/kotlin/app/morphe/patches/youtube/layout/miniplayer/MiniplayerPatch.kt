@@ -905,22 +905,6 @@ val miniplayerPatch = patch(
             }
         }
 
-        // Must run after the offscreen handler hook above, which patches the same method
-        // and uses instruction indexes that inserting here would shift.
-        MiniplayerOffscreenHandlerFingerprint.method.addInstructions(
-            0,
-            """
-                invoke-static { p1, p2, p3, p4 }, $MINIMAL_EXTENSION_CLASS->getMiniplayerBounds(IIII)Landroid/graphics/Rect;
-                move-result-object v0
-                iget p1, v0, Landroid/graphics/Rect;->left:I
-                iget p2, v0, Landroid/graphics/Rect;->top:I
-                iget p3, v0, Landroid/graphics/Rect;->right:I
-                iget p4, v0, Landroid/graphics/Rect;->bottom:I
-            """
-        )
-
-        // endregion
-
         // The second controller has a single method for the position of the player and of the video.
         if (is_21_44_or_greater) {
             MiniplayerSecondControllerBoundsFingerprint.let {
