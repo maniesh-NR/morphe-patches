@@ -13,23 +13,37 @@ public class MoveChapterTitlePatchTest {
     @Test
     public void disabledKeepsOriginalPositionInBothOrientations() {
         for (LandscapePosition position : LandscapePosition.values()) {
-            assertEquals(Placement.ORIGINAL, MoveChapterTitlePatch.placement(false, false, position));
-            assertEquals(Placement.ORIGINAL, MoveChapterTitlePatch.placement(false, true, position));
+            assertEquals(Placement.ORIGINAL, MoveChapterTitlePatch.placement(false, false, position, false));
+            assertEquals(Placement.ORIGINAL, MoveChapterTitlePatch.placement(false, true, position, false));
         }
     }
 
     @Test
     public void portraitAlwaysMovesAboveTimeWhenEnabled() {
         for (LandscapePosition position : LandscapePosition.values()) {
-            assertEquals(Placement.ABOVE, MoveChapterTitlePatch.placement(true, false, position));
+            assertEquals(Placement.ABOVE, MoveChapterTitlePatch.placement(true, false, position, false));
         }
     }
 
     @Test
     public void landscapeRespectsSelectedPosition() {
-        assertEquals(Placement.ORIGINAL, MoveChapterTitlePatch.placement(true, true, LandscapePosition.PORTRAIT_ONLY));
-        assertEquals(Placement.ABOVE, MoveChapterTitlePatch.placement(true, true, LandscapePosition.ABOVE_TIME));
-        assertEquals(Placement.ACTIONS, MoveChapterTitlePatch.placement(true, true, LandscapePosition.BESIDE_ACTIONS));
+        assertEquals(Placement.ORIGINAL, MoveChapterTitlePatch.placement(true, true, LandscapePosition.PORTRAIT_ONLY, false));
+        assertEquals(Placement.ABOVE, MoveChapterTitlePatch.placement(true, true, LandscapePosition.ABOVE_TIME, false));
+        assertEquals(Placement.ACTIONS, MoveChapterTitlePatch.placement(true, true, LandscapePosition.BESIDE_ACTIONS, false));
+    }
+
+    @Test
+    public void swapOnlyAppliesToEnabledLandscapeQuickActions() {
+        assertEquals(Placement.SWAP, MoveChapterTitlePatch.placement(true, true,
+                LandscapePosition.BESIDE_ACTIONS, true));
+        assertEquals(Placement.ABOVE, MoveChapterTitlePatch.placement(true, false,
+                LandscapePosition.BESIDE_ACTIONS, true));
+        assertEquals(Placement.ORIGINAL, MoveChapterTitlePatch.placement(false, true,
+                LandscapePosition.BESIDE_ACTIONS, true));
+        assertEquals(Placement.ORIGINAL, MoveChapterTitlePatch.placement(true, true,
+                LandscapePosition.PORTRAIT_ONLY, true));
+        assertEquals(Placement.ABOVE, MoveChapterTitlePatch.placement(true, true,
+                LandscapePosition.ABOVE_TIME, true));
     }
 
     @Test

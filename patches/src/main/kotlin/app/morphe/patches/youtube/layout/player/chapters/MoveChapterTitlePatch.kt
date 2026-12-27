@@ -42,6 +42,7 @@ val moveChapterTitlePatch = patch(
         PreferenceScreen.PLAYER_COMPONENTS.addPreferences(
             SwitchPreference("morphe_move_chapter_title_above_timestamp", summary = true),
             ListPreference("morphe_chapter_title_landscape_position"),
+            SwitchPreference("morphe_swap_chapter_title_quick_actions", summary = true),
         )
 
         var patchedLayoutCount = 0
