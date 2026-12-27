@@ -75,7 +75,8 @@ public final class YouTubeGlassNavigationBar {
      * Without the You button, the Settings button can be the only way to the Morphe settings,
      * so it is not hidden if the buttons do not fit.
      */
-    private static final boolean KEEP_SETTINGS_BUTTON = Settings.HIDE_YOU_BUTTON.get();
+    private static final boolean KEEP_SETTINGS_BUTTON = Settings.HIDE_YOU_BUTTON.get()
+            || Settings.MOVE_YOU_BUTTON_TO_TOOLBAR.get();
 
     @Nullable
     private static volatile NavigationButton selectedButton;

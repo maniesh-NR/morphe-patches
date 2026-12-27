@@ -170,6 +170,19 @@ public final class NavigationBarPatch {
         }
     }
 
+    public static final class AccountPictureAvailability implements Setting.Availability {
+        @Override
+        public boolean isAvailable() {
+            return !Settings.HIDE_NAVIGATION_BAR.get() && !Settings.HIDE_YOU_BUTTON.get()
+                    && !Settings.MOVE_YOU_BUTTON_TO_TOOLBAR.get();
+        }
+
+        @Override
+        public List<Setting<?>> getParentSettings() {
+            return List.of(Settings.HIDE_NAVIGATION_BAR, Settings.HIDE_YOU_BUTTON, Settings.MOVE_YOU_BUTTON_TO_TOOLBAR);
+        }
+    }
+
     public enum NavigationBarStyle {
         /**
          * The feature flags of the translucent navigation bar are left to the account,
