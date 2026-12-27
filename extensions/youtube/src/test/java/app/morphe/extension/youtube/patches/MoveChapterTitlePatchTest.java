@@ -6,7 +6,40 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
+import app.morphe.extension.youtube.patches.MoveChapterTitlePatch.LandscapePosition;
+import app.morphe.extension.youtube.patches.MoveChapterTitlePatch.Placement;
+
 public class MoveChapterTitlePatchTest {
+    @Test
+    public void disabledKeepsOriginalPositionInBothOrientations() {
+        for (LandscapePosition position : LandscapePosition.values()) {
+            assertEquals(Placement.ORIGINAL, MoveChapterTitlePatch.placement(false, false, position));
+            assertEquals(Placement.ORIGINAL, MoveChapterTitlePatch.placement(false, true, position));
+        }
+    }
+
+    @Test
+    public void portraitAlwaysMovesAboveTimeWhenEnabled() {
+        for (LandscapePosition position : LandscapePosition.values()) {
+            assertEquals(Placement.ABOVE, MoveChapterTitlePatch.placement(true, false, position));
+        }
+    }
+
+    @Test
+    public void landscapeRespectsSelectedPosition() {
+        assertEquals(Placement.ORIGINAL, MoveChapterTitlePatch.placement(true, true, LandscapePosition.PORTRAIT_ONLY));
+        assertEquals(Placement.ABOVE, MoveChapterTitlePatch.placement(true, true, LandscapePosition.ABOVE_TIME));
+        assertEquals(Placement.ACTIONS, MoveChapterTitlePatch.placement(true, true, LandscapePosition.BESIDE_ACTIONS));
+    }
+
+    @Test
+    public void actionSlotFitsRowAndFallsBackOnNarrowScreens() {
+        assertEquals(0, MoveChapterTitlePatch.actionSlotWidth(287, 96, 256));
+        assertEquals(96, MoveChapterTitlePatch.actionSlotWidth(288, 96, 256));
+        assertEquals(200, MoveChapterTitlePatch.actionSlotWidth(600, 96, 256));
+        assertEquals(256, MoveChapterTitlePatch.actionSlotWidth(1200, 96, 256));
+    }
+
     @Test
     public void modernLayoutAlignsWithTimestampLeftMargin() {
         MoveChapterTitlePatch.LayoutConfig config = MoveChapterTitlePatch.computeLayoutConfig(

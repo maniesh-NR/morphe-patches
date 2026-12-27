@@ -12,6 +12,7 @@ import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.patch.listDecodableFiles
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.resourceXml
+import app.morphe.patches.shared.misc.settings.preference.ListPreference
 import app.morphe.patches.shared.misc.settings.preference.SwitchPreference
 import app.morphe.patches.youtube.layout.hide.general.HideTimeBarChapterTitleFingerprint
 import app.morphe.patches.youtube.misc.extension.sharedExtensionPatch
@@ -28,7 +29,7 @@ private const val ANCHOR_TAG = "morphe_chapter_title_above_anchor"
 @Suppress("unused")
 val moveChapterTitlePatch = patch(
     name = "Move chapter title",
-    description = "Adds an option to move the player chapter title to the line above the video timestamp.",
+    description = "Adds options to move the player chapter title in portrait and landscape.",
 ) {
     dependsOn(
         sharedExtensionPatch,
@@ -40,6 +41,7 @@ val moveChapterTitlePatch = patch(
     execute {
         PreferenceScreen.PLAYER_COMPONENTS.addPreferences(
             SwitchPreference("morphe_move_chapter_title_above_timestamp", summary = true),
+            ListPreference("morphe_chapter_title_landscape_position"),
         )
 
         var patchedLayoutCount = 0
