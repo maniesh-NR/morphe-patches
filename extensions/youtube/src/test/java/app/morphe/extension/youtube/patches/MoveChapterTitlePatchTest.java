@@ -47,6 +47,13 @@ public class MoveChapterTitlePatchTest {
     }
 
     @Test
+    public void swapProtectsTimestampWithoutAddingSpaceWhenAlreadySeparated() {
+        assertEquals(8, MoveChapterTitlePatch.timestampInset(87, 79));
+        assertEquals(0, MoveChapterTitlePatch.timestampInset(87, 87));
+        assertEquals(0, MoveChapterTitlePatch.timestampInset(87, 95));
+    }
+
+    @Test
     public void actionSlotFitsRowAndFallsBackOnNarrowScreens() {
         assertEquals(0, MoveChapterTitlePatch.actionSlotWidth(287, 96, 256));
         assertEquals(96, MoveChapterTitlePatch.actionSlotWidth(288, 96, 256));

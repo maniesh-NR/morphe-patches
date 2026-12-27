@@ -241,7 +241,10 @@ public final class MoveChapterTitlePatch {
                         landscape, Settings.CHAPTER_TITLE_LANDSCAPE_POSITION.get(),
                         Settings.SWAP_CHAPTER_TITLE_QUICK_ACTIONS.get());
                 if (swap != null) {
-                    if (target == Placement.SWAP && swap.isActive()) return;
+                    if (target == Placement.SWAP && swap.isActive()) {
+                        swap.updateTimestampInset(timestampsContainer);
+                        return;
+                    }
                     clearSlot();
                 }
                 View actions = null;
@@ -460,6 +463,19 @@ public final class MoveChapterTitlePatch {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
 
+        void updateTimestampInset(View timestamps) {
+            // The native chapter anchor overlaps the timestamp. Both layouts use physical
+            // left/right constraints. Keep the entire timestamp hit area clear as it resizes.
+            if (actions.getLayoutParams() instanceof ViewGroup.MarginLayoutParams params) {
+                int inset = timestamps.getVisibility() == View.GONE ? 0
+                        : timestampInset(timestamps.getRight(), row.getLeft());
+                if (params.leftMargin != inset) {
+                    params.leftMargin = inset;
+                    actions.setLayoutParams(params);
+                }
+            }
+        }
+
         boolean isActive() {
             return actions.getParent() == row && chip.getParent() == titleHost
                     && titleHost.getParent() == parent && actions.isShown() && chip.isShown();
@@ -476,6 +492,10 @@ public final class MoveChapterTitlePatch {
                 parent.addView(actions, Math.min(actionIndex, parent.getChildCount()), actionParams);
             }
         }
+    }
+
+    static int timestampInset(int timeRight, int rowLeft) {
+        return Math.max(0, timeRight - rowLeft);
     }
 
     // Leave at least two thirds of the row for YouTube's own responsive action layout.
