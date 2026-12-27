@@ -226,6 +226,11 @@ public class PlayerOverlayButton {
                 }
             }
 
+            // When moved above the timestamp, the chapter title is clear of the bottom-right buttons.
+            if (Settings.MOVE_CHAPTER_TITLE_ABOVE_TIMESTAMP.get()) {
+                return;
+            }
+
             final int reservedWidth = (int) (extraButtonSlots * widthPercentage * buttonWidth);
 
             if (lastMarginEnd == reservedWidth) return;
