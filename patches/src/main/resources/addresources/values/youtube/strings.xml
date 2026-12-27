@@ -206,6 +206,8 @@ Export folder: %s"</string>
     <string name="morphe_shorts_download_flyout_button_summary">Adds a download item to the menu of the Shorts player</string>
 
     <!-- interaction.openchannel.openChannelFromFeedMenuPatch -->
+    <string name="morphe_feed_flyout_order_title">Customize feed video menu order</string>
+    <string name="morphe_feed_flyout_order_summary">Open a feed video menu first to discover its items, then drag handles to change the order. Reset to use the original order.</string>
     <string name="morphe_feed_menu_open_channel_title">Show Open channel in feed video menu</string>
     <string name="morphe_feed_menu_open_channel_summary">Adds an Open channel item to the video flyout menu in feeds</string>
     <string name="morphe_feed_menu_open_channel_item">Open channel</string>

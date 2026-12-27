@@ -1,0 +1,249 @@
+/*
+ * Copyright 2026 Morphe.
+ * See the included NOTICE file for GPLv3 Section 7 terms that apply to this code.
+ */
+package app.morphe.extension.youtube.patches;
+
+import android.graphics.Canvas;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.AbsListView;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import androidx.annotation.Nullable;
+
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import app.morphe.extension.shared.Logger;
+import app.morphe.extension.shared.ResourceUtils;
+import app.morphe.extension.shared.patches.ButtonsOrder;
+import app.morphe.extension.youtube.settings.Settings;
+
+/**
+ * Orders the visible feed menu actions as one list without changing the app's adapter,
+ * click listeners, or the lifetime of Morphe's asynchronous buttons.
+ */
+public final class FeedFlyoutOrderPatch {
+    private FeedFlyoutOrderPatch() {}
+
+    public static boolean isPatchIncluded() { return false; }
+
+    public static final Map<String, String> discovered =
+            ButtonsOrder.loadDiscovered(Settings.FEED_FLYOUT_ORDER_DISCOVERED);
+    public static final List<String> shown = new ArrayList<>();
+    private static final int TEXT_ID = ResourceUtils.getIdIdentifier("list_item_text");
+
+    // Only a label fallback is locale-specific; native enum keys don't change with translation.
+    static String labelKey(String prefix, String label) {
+        return prefix + Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(label.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private record Item(String id, String label, View source, ViewGroup owner, int index) {
+        boolean isStillBound() {
+            if (source.getParent() != owner || !source.isAttachedToWindow()) return false;
+            // A native adapter may recycle a row. Never dispatch to a different action.
+            return !id.startsWith("native:") || label.equals(rowLabel(source));
+        }
+    }
+
+    private static String rowLabel(View row) {
+        if (TEXT_ID != 0 && row.findViewById(TEXT_ID) instanceof TextView text) {
+            return text.getText().toString();
+        }
+        if (row instanceof TextView text) return text.getText().toString();
+        if (row instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                String label = rowLabel(group.getChildAt(i));
+                if (!label.isEmpty()) return label;
+            }
+        }
+        return "";
+    }
+
+    private static String nativeKey(String label, Map<String, String> labels) {
+        String match = null;
+        for (Map.Entry<String, String> entry : labels.entrySet()) {
+            if (label.equals(entry.getValue())) {
+                if (match != null) return labelKey("native:text:", label);
+                match = entry.getKey();
+            }
+        }
+        return match == null ? labelKey("native:text:", label) : "native:" + match;
+    }
+
+    /** Called after the flyout rows have been laid out. The default order is untouched. */
+    public static void apply(LinearLayout menu, ViewGroup nativeList,
+                             @Nullable ViewGroup injectedList, @Nullable View divider,
+                             Map<String, String> nativeLabels, Map<View, String> injectedLabels) {
+        if (!isPatchIncluded() || !menu.isAttachedToWindow()) return;
+        try {
+            List<Item> items = new ArrayList<>();
+            if (injectedList != null) {
+                for (int i = 0; i < injectedList.getChildCount(); i++) {
+                    View row = injectedList.getChildAt(i);
+                    if (row.getVisibility() != View.VISIBLE) continue;
+                    String label = injectedLabels.get(row);
+                    if (label == null || label.isEmpty()) label = rowLabel(row);
+                    if (label.isEmpty()) return;
+                    items.add(new Item(labelKey("morphe:", label), label, row, injectedList, i));
+                }
+            }
+            // Recycling off-screen rows would invalidate click targets. Leave those menus untouched.
+            if (nativeList.canScrollVertically(-1) || nativeList.canScrollVertically(1)) return;
+            if (nativeList instanceof AbsListView list && list.getCount() != list.getChildCount()) return;
+            if (nativeList.getChildCount() == 0) return;
+            for (int i = 0; i < nativeList.getChildCount(); i++) {
+                View row = nativeList.getChildAt(i);
+                if (row.getVisibility() != View.VISIBLE || row.getHeight() <= 0) continue;
+                String label = rowLabel(row);
+                if (label.isEmpty()) return;
+                items.add(new Item(nativeKey(label, nativeLabels), label, row, nativeList, i));
+            }
+            Set<String> unique = new HashSet<>();
+            for (Item item : items) {
+                if (!unique.add(item.id()) || item.source().getHeight() <= 0) return;
+            }
+            if (items.size() < 2) return;
+            List<String> original = new ArrayList<>();
+            for (Item item : items) {
+                original.add(item.id());
+                ButtonsOrder.discover(Settings.FEED_FLYOUT_ORDER_DISCOVERED, discovered, item.id(), item.label());
+            }
+            List<Item> sorted = new ArrayList<>(items);
+            List<String> order = ButtonsOrder.parseOrder(Settings.FEED_FLYOUT_ORDER);
+            List<String> ids = ButtonsOrder.sort(sorted, original.toArray(new String[0]), order);
+            shown.clear();
+            shown.addAll(ids);
+            if (order.isEmpty() || sorted.equals(items)) return;
+
+            // The overlay is a sibling of the menu, leaving the app's actual row layout intact.
+            FrameLayout host = null;
+            for (ViewParent p = menu.getParent(); p instanceof View view; p = view.getParent()) {
+                if (view instanceof FrameLayout frame) { host = frame; break; }
+            }
+            if (host == null || host.getWidth() <= 0) return;
+            int[] hostLocation = new int[2];
+            host.getLocationOnScreen(hostLocation);
+            int[] location = new int[2];
+            int left = Integer.MAX_VALUE, top = Integer.MAX_VALUE, right = Integer.MIN_VALUE, bottom = Integer.MIN_VALUE;
+            for (Item item : items) {
+                View row = item.source();
+                row.getLocationOnScreen(location);
+                left = Math.min(left, location[0] - hostLocation[0]);
+                top = Math.min(top, location[1] - hostLocation[1]);
+                right = Math.max(right, location[0] - hostLocation[0] + row.getWidth());
+                bottom = Math.max(bottom, location[1] - hostLocation[1] + row.getHeight());
+            }
+            if (left < 0 || top < 0 || right > host.getWidth() || bottom > host.getHeight()
+                    || right <= left || bottom <= top) return;
+            final ScrollView overlay = new ScrollView(menu.getContext());
+            overlay.setFillViewport(false);
+            overlay.setVerticalScrollBarEnabled(false);
+            overlay.setClickable(true);
+            LinearLayout rows = new LinearLayout(menu.getContext());
+            rows.setOrientation(LinearLayout.VERTICAL);
+            overlay.addView(rows, new ScrollView.LayoutParams(-1, -2));
+            for (Item item : sorted) rows.addView(new ActionRow(item), new LinearLayout.LayoutParams(-1, item.source().getHeight()));
+            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(right - left, bottom - top, Gravity.TOP | Gravity.LEFT);
+            params.leftMargin = left;
+            params.topMargin = top;
+            List<View> hidden = new ArrayList<>();
+            hidden.add(nativeList);
+            if (injectedList != null) hidden.add(injectedList);
+            if (divider != null) hidden.add(divider);
+            Map<View, Float> alphas = new LinkedHashMap<>();
+            Map<View, Integer> accessibility = new LinkedHashMap<>();
+            for (View view : hidden) {
+                alphas.put(view, view.getAlpha());
+                accessibility.put(view, view.getImportantForAccessibility());
+            }
+            final FrameLayout parent = host;
+            final Runnable restore = () -> {
+                for (View view : hidden) {
+                    view.setAlpha(alphas.get(view));
+                    view.setImportantForAccessibility(accessibility.get(view));
+                }
+                if (overlay.getParent() == parent) parent.removeView(overlay);
+            };
+            host.addView(overlay, params);
+            for (View view : hidden) {
+                view.setAlpha(0f);
+                view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            }
+            menu.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View view) {}
+                @Override public void onViewDetachedFromWindow(View view) {
+                    view.removeOnAttachStateChangeListener(this);
+                    restore.run();
+                }
+            });
+            // A resource can change an injected item's enabled state or remove it. Restore the
+            // unmodified menu on any structural change, rather than invoking a recycled target.
+            overlay.post(new Runnable() {
+                @Override public void run() {
+                    if (!overlay.isAttachedToWindow()) return;
+                    for (Item item : items) if (!item.isStillBound()) { restore.run(); return; }
+                    for (int i = 0; i < rows.getChildCount(); i++) ((ActionRow) rows.getChildAt(i)).sync();
+                    overlay.postDelayed(this, 150);
+                }
+            });
+        } catch (Exception ex) {
+            Logger.printException(() -> "Could not order feed menu", ex);
+        }
+    }
+
+    /** Draws the original bound row, and delegates its action to the original view. */
+    private static final class ActionRow extends View {
+        private final Item item;
+        ActionRow(Item item) {
+            super(item.source().getContext());
+            this.item = item;
+            setFocusable(true);
+            setClickable(true);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+            setContentDescription(item.label());
+            sync();
+        }
+        void sync() {
+            setEnabled(item.source().isEnabled());
+            invalidate();
+        }
+        @Override protected void onDraw(Canvas canvas) {
+            if (!item.isStillBound()) return;
+            View source = item.source();
+            int save = canvas.save();
+            canvas.scale((float) getWidth() / Math.max(1, source.getWidth()), (float) getHeight() / Math.max(1, source.getHeight()));
+            source.draw(canvas);
+            canvas.restoreToCount(save);
+        }
+        @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            info.setClassName(Button.class.getName());
+            info.setText(item.label());
+        }
+        @Override public boolean performClick() {
+            if (!item.isStillBound() || !item.source().isEnabled()) return false;
+            super.performClick();
+            if (item.owner() instanceof AbsListView list) {
+                int position = list.getPositionForView(item.source());
+                return position >= 0 && list.performItemClick(item.source(), position, list.getItemIdAtPosition(position));
+            }
+            return item.source().performClick();
+        }
+    }
+}
