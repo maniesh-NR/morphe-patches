@@ -332,6 +332,27 @@ public final class GhostChannelSearchApi {
         );
     }
 
+    /** Only the public channel header is needed for the watch page. Called off the main thread. */
+    public static String fetchSubscriberCount(String channelId) throws IOException, JSONException {
+        JSONObject context = createWebContext();
+        // A hidden subscriber count must not be confused with the video count in the same row.
+        context.getJSONObject("client").put("hl", "en");
+        JSONObject body = new JSONObject().put("context", context).put("browseId", channelId);
+        JSONObject response = postJson("browse?prettyPrint=false&fields=header", body);
+        return subscriberCount(response == null ? null : response.optJSONObject("header"));
+    }
+
+    private static final Pattern SUBSCRIBERS = Pattern.compile("([0-9][0-9,.]*[KMB]?) subscribers?");
+
+    static String subscriberCount(@Nullable JSONObject header) {
+        if (header == null) return "";
+        JSONObject c4 = header.optJSONObject("c4TabbedHeaderRenderer");
+        String[] details = {"", c4 == null ? "" : readText(c4.optJSONObject("subscriberCountText"))};
+        if (details[1].isEmpty()) extractFromPageHeader(header, details);
+        Matcher count = SUBSCRIBERS.matcher(details[1].trim());
+        return count.matches() ? count.group(1) : "";
+    }
+
     private static void extractFromPageHeader(JSONObject header, String[] outHandleSubs) {
         JSONObject p = header.optJSONObject("pageHeaderRenderer");
         if (p == null) return;

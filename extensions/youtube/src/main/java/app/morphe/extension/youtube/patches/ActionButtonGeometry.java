@@ -1,0 +1,39 @@
+/*
+ * Copyright 2026 Morphe.
+ * https://github.com/MorpheApp/morphe-patches
+ *
+ * See the included NOTICE file for GPLv3 Section 7 terms that apply to this code.
+ */
+
+package app.morphe.extension.youtube.patches;
+
+import androidx.annotation.Nullable;
+
+final class ActionButtonGeometry {
+    private static final String KEY = "Key_VideoActionButtonWithVmInputController,";
+
+    private ActionButtonGeometry() {
+    }
+
+    // Accumulate only the removable portion of each gap. A large gap or an overlap
+    // starts a different group, such as the channel controls or a second row.
+    static int offset(int previousOffset, int previousEnd, int start, boolean rtl, int target, int maximum) {
+        final int gap = rtl ? previousEnd - start : start - previousEnd;
+        if (gap < 0 || gap > maximum) return 0;
+        final int reduction = Math.max(0, gap - target);
+        return previousOffset + (rtl ? reduction : -reduction);
+    }
+
+    static int indexOf(@Nullable String path) {
+        if (path == null || !path.startsWith(KEY)) return -1;
+        final int start = KEY.length();
+        int index = 0;
+        for (int i = start; i < path.length(); i++) {
+            final char c = path.charAt(i);
+            if (c == ',' && i > start) return index;
+            if (c < '0' || c > '9' || index > 100) return -1;
+            index = index * 10 + c - '0';
+        }
+        return path.length() > start ? index : -1;
+    }
+}

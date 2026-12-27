@@ -10,6 +10,7 @@
 
 package app.morphe.patches.youtube.layout.buttons.action
 
+import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
 import app.morphe.patcher.patch.patch
 import app.morphe.patches.shared.misc.fix.proto.fixProtoLibraryPatch
 import app.morphe.patches.shared.misc.litho.filter.addLithoFilter
@@ -18,14 +19,26 @@ import app.morphe.patches.shared.misc.settings.preference.NonInteractivePreferen
 import app.morphe.patches.shared.misc.settings.preference.PreferenceCategory
 import app.morphe.patches.shared.misc.settings.preference.PreferenceScreenPreference
 import app.morphe.patches.shared.misc.settings.preference.SwitchPreference
+import app.morphe.patches.shared.misc.textcomponent.hookLithoSpannableString
+import app.morphe.patches.shared.misc.textcomponent.lithoSpannableStringPatch
 import app.morphe.patches.youtube.misc.extension.sharedExtensionPatch
+import app.morphe.patches.youtube.misc.feedcards.FeedCardComponentHostLayoutFingerprint
 import app.morphe.patches.youtube.misc.fix.videoactionbar.restoreOldVideoActionBarPatch
 import app.morphe.patches.youtube.misc.litho.filter.lithoFilterPatch
+import app.morphe.patches.youtube.misc.litho.rendernext.hookRenderNextLayout
+import app.morphe.patches.youtube.misc.litho.rendernext.hookRenderNextSpannableString
+import app.morphe.patches.youtube.misc.litho.rendernext.renderNextHookPatch
 import app.morphe.patches.youtube.misc.proto.elementProtoParserHookPatch
 import app.morphe.patches.youtube.misc.settings.PreferenceScreen
 import app.morphe.patches.youtube.misc.settings.settingsPatch
 import app.morphe.patches.youtube.shared.Constants.COMPATIBILITY_YOUTUBE
+import app.morphe.patches.youtube.video.information.videoInformationPatch
+import app.morphe.util.findInstructionIndicesReversedOrThrow
+import app.morphe.util.setExtensionIsPatchIncluded
+import com.android.tools.smali.dexlib2.Opcode
 
+private const val PORTRAIT_BUTTONS =
+    "Lapp/morphe/extension/youtube/patches/PortraitActionButtonsPatch;"
 private const val VIDEO_ACTION_FILTER =
     "Lapp/morphe/extension/youtube/patches/components/VideoActionButtonsFilter;"
 private const val QUICK_ACTIONS_FILTER =
@@ -33,7 +46,7 @@ private const val QUICK_ACTIONS_FILTER =
 
 val hideVideoActionButtonsPatch = patch(
     name = "Hide video action buttons",
-    description = "Adds options to hide video action buttons in fullscreen and portrait modes."
+    description = "Adds options to customize portrait action buttons and hide buttons in portrait and fullscreen modes."
 ) {
     dependsOn(
         settingsPatch,
@@ -42,7 +55,10 @@ val hideVideoActionButtonsPatch = patch(
         elementProtoParserHookPatch,
         fixProtoLibraryPatch,
         quickActionsMarginPatch,
-        restoreOldVideoActionBarPatch
+        restoreOldVideoActionBarPatch,
+        videoInformationPatch,
+        lithoSpannableStringPatch,
+        renderNextHookPatch,
     )
 
     compatibleWith(COMPATIBILITY_YOUTUBE)
@@ -55,6 +71,10 @@ val hideVideoActionButtonsPatch = patch(
                     PreferenceCategory(
                         titleKey = "morphe_portrait_buttons",
                         preferences = setOf(
+                            SwitchPreference("morphe_customize_portrait_buttons"),
+                            SwitchPreference("morphe_show_action_bar_subscribers", summary = true),
+                            SwitchPreference("morphe_compact_action_button_spacing", summary = true),
+                            SwitchPreference("morphe_hide_action_button_labels", summary = true),
                             SwitchPreference("morphe_disable_like_subscribe_glow", summary = true),
                             SwitchPreference("morphe_hide_action_bar"),
                             SwitchPreference("morphe_hide_ask_button"),
@@ -112,5 +132,16 @@ val hideVideoActionButtonsPatch = patch(
 
         // The hidden buttons are removed from the element of the action bar, for every layout of the action bar.
         hookElement("$VIDEO_ACTION_FILTER->hideActionButtons")
+
+        setExtensionIsPatchIncluded(PORTRAIT_BUTTONS)
+        hookLithoSpannableString(PORTRAIT_BUTTONS)
+        hookRenderNextSpannableString(PORTRAIT_BUTTONS)
+        val layoutHook = "$PORTRAIT_BUTTONS->onLayout(Landroid/view/ViewGroup;)V"
+        FeedCardComponentHostLayoutFingerprint.method.apply {
+            findInstructionIndicesReversedOrThrow(Opcode.RETURN_VOID).forEach { index ->
+                addInstruction(index, "invoke-static { p0 }, $layoutHook")
+            }
+        }
+        hookRenderNextLayout(layoutHook)
     }
 }
