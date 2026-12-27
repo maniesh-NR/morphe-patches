@@ -147,11 +147,12 @@ public final class MoveChapterTitlePatch {
                     tsMarginStart,
                     timestampsContainer.getPaddingStart(),
                     Dim.dp16,
-                    Dim.dp8,
+                    Dim.dp2,
                     Dim.dp2
             );
 
             // Span the full row width minus horizontal margins and hug the chip height.
+            chapterContainer.setMinimumHeight(0);
             aboveParams.width = 0;
             aboveParams.height = ViewGroup.LayoutParams.WRAP_CONTENT;
             aboveMargins.setMarginStart(config.horizontalMargin);
@@ -173,6 +174,17 @@ public final class MoveChapterTitlePatch {
                         tapContainer.getPaddingEnd(),
                         tapContainer.getPaddingBottom()
                 );
+                // Exploder layouts put a bottom margin (e.g. 16dp) directly on the chapter/timeline TextViews.
+                if (tapContainer instanceof ViewGroup tapGroup) {
+                    for (int i = 0, count = tapGroup.getChildCount(); i < count; i++) {
+                        View child = tapGroup.getChildAt(i);
+                        if (child.getLayoutParams() instanceof ViewGroup.MarginLayoutParams childMargins
+                                && childMargins.bottomMargin != 0) {
+                            childMargins.bottomMargin = 0;
+                            child.setLayoutParams(childMargins);
+                        }
+                    }
+                }
             }
 
             if (chapterTitleView instanceof TextView chapterText) {
