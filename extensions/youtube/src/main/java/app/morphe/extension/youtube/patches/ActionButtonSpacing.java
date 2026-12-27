@@ -26,10 +26,12 @@ import app.morphe.extension.shared.ui.ViewDirection;
 import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.Element;
 import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.VideoActionBarItem;
 import app.morphe.extension.youtube.patches.utils.FeedVideoCardsPatch;
+import app.morphe.extension.youtube.shared.PlayerType;
 
 /** Classic rows use template margins instead of VideoActionBarSize. Move only the empty gaps. */
 final class ActionButtonSpacing {
     private static final int TAG = ResourceUtils.getIdentifier(ResourceType.ID, "elements_accessibility_view_tag_id");
+    private static final int MIN_WIDTH = Dim.dp(24);
     private static final int GAP = Dim.dp(2);
     private static final int MAX_GAP = Dim.dp(32);
     private static final int MAX_HEIGHT = Dim.dp(96);
@@ -48,7 +50,8 @@ final class ActionButtonSpacing {
         if (ElementHostsPatch.isLithoHost(host)) {
             if (!compact || TAG == 0) return;
             restore(host);
-            if (host.getChildCount() < 2 || host.getHeight() > MAX_HEIGHT) return;
+            if (host.getChildCount() < 2 || host.getHeight() > MAX_HEIGHT
+                    || PlayerType.getCurrent() != PlayerType.WATCH_WHILE_MAXIMIZED) return;
             // A segmented rating control can contain two tagged views. Move the enclosing
             // item as a unit, and include buttons without an id (such as Download) in this row.
             int anchors = 0;
@@ -60,7 +63,7 @@ final class ActionButtonSpacing {
             for (int i = 0; i < host.getChildCount(); i++) {
                 View child = host.getChildAt(i);
                 if (ElementHostsPatch.isLithoHost(child) && child.getVisibility() == View.VISIBLE
-                        && child.getWidth() >= Dim.dp(24)) buttons.add(child);
+                        && child.getWidth() >= MIN_WIDTH) buttons.add(child);
             }
             if (buttons.size() >= 2) closeGaps(buttons, ViewDirection.isRightToLeft(host));
             return;

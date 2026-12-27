@@ -10,9 +10,11 @@ package app.morphe.extension.youtube.patches;
 import static app.morphe.extension.shared.StringRef.str;
 
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.style.LineHeightSpan;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
@@ -53,7 +55,9 @@ final class ChannelSubscriberCount implements LineHeightSpan {
     static CharSequence markName(CharSequence text) {
         String name = VideoInformation.getChannelName();
         String id = VideoInformation.getChannelId();
-        if (name.isEmpty() || !text.toString().trim().equals(name) || !id.startsWith("UC") || id.length() != 24) {
+        // The verification badge can be an inline attachment after the name.
+        if (name.isEmpty() || !text.toString().replace("\uFFFC", "").trim().equals(name)
+                || !id.startsWith("UC") || id.length() != 24) {
             return text;
         }
         SpannableString marked = new SpannableString(text);
@@ -123,17 +127,47 @@ final class ChannelSubscriberCount implements LineHeightSpan {
         label.setTextSize(10);
         label.setTextColor(ThemeUtils.getAppForegroundColor());
         label.setSingleLine();
-        label.setGravity(android.view.Gravity.CENTER);
+        label.setIncludeFontPadding(false);
+        label.setGravity(Gravity.CENTER);
         label.measure(View.MeasureSpec.makeMeasureSpec(row.getWidth() / 2, View.MeasureSpec.AT_MOST),
                 View.MeasureSpec.makeMeasureSpec(COUNT_HEIGHT, View.MeasureSpec.EXACTLY));
         final int width = label.getMeasuredWidth();
-        final int inset = END_INSET + Math.max(0, (Dim.dp(48) - width) / 2);
-        final int left = ViewDirection.isRightToLeft(row) ? inset : row.getWidth() - inset - width;
+        final boolean rtl = ViewDirection.isRightToLeft(row);
+        int center = endControlCenter(row, row, rtl, 0);
+        if (center < 0) {
+            // Some RenderNext rows paint the control directly, without a clickable child view.
+            final int inset = END_INSET + Dim.dp(24);
+            center = rtl ? inset : row.getWidth() - inset;
+        }
+        final int left = Math.max(0, Math.min(row.getWidth() - width, center - width / 2));
         final int bottom = (row.getHeight() + ROW_HEIGHT) / 2;
         label.layout(left, bottom - COUNT_HEIGHT, left + width, bottom);
         label.setTag(new WeakReference<>(row));
         row.getOverlay().add(label);
         overlays.put(host, new WeakReference<>(label));
+    }
+
+    /** The last control can change width when Subscribe turns into the bell or the language changes. */
+    private static int endControlCenter(ViewGroup row, ViewGroup parent, boolean rtl, int depth) {
+        if (depth > 4) return -1;
+        int best = -1;
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            View child = parent.getChildAt(i);
+            if (child.getVisibility() != View.VISIBLE || child.getWidth() == 0) continue;
+            final int center;
+            if (child.isClickable() && child.getWidth() < row.getWidth() / 2) {
+                Rect bounds = new Rect(0, 0, child.getWidth(), child.getHeight());
+                row.offsetDescendantRectToMyCoords(child, bounds);
+                center = bounds.centerX();
+            } else if (child instanceof ViewGroup group) {
+                center = endControlCenter(row, group, rtl, depth + 1);
+            } else {
+                continue;
+            }
+            if (center < 0 || (rtl ? center >= row.getWidth() / 2 : center <= row.getWidth() / 2)) continue;
+            if (best < 0 || (rtl ? center < best : center > best)) best = center;
+        }
+        return best;
     }
 
     private void fetch() {
