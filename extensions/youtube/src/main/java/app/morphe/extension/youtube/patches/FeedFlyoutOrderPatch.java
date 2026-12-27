@@ -189,7 +189,8 @@ public final class FeedFlyoutOrderPatch {
                 @Override public void onViewAttachedToWindow(View view) {}
                 @Override public void onViewDetachedFromWindow(View view) {
                     view.removeOnAttachStateChangeListener(this);
-                    restore.run();
+                    // Android is still iterating the child views, removing the overlay now crashes.
+                    parent.post(restore);
                 }
             });
             // A resource can change an injected item's enabled state or remove it. Restore the
