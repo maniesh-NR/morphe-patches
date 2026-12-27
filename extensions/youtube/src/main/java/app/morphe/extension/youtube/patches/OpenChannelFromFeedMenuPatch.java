@@ -34,10 +34,18 @@ public final class OpenChannelFromFeedMenuPatch {
         return false; // Modified during patching.
     }
 
-    public static int addFlyoutButton(Object flyoutPanel, int index, String videoId) {
+    public static int addFlyoutButton(Object flyoutPanel, int index, String videoId, String cardChannelId) {
         if (!isPatchIncluded() || !Settings.FEED_MENU_OPEN_CHANNEL.get()
                 || videoId == null || videoId.isEmpty()) {
             return index;
+        }
+
+        if (!cardChannelId.isEmpty()) {
+            return FlyoutUtils.addFlyoutButton(flyoutPanel, null,
+                    str("morphe_feed_menu_open_channel_item"), v -> {
+                        FlyoutUtils.dismissFlyout();
+                        openChannel(cardChannelId);
+                    }, index);
         }
 
         ChannelIdRequest request = ChannelIdRequest.fetchRequestIfNeeded(videoId);

@@ -1178,7 +1178,8 @@ public final class FlyoutUtils {
             // Only feed video menus have a video ID of their own; the player menu is excluded.
             if (!flyoutVideoId.isEmpty()) {
                 nextButtonIndex = OpenChannelFromFeedMenuPatch.addFlyoutButton(
-                        flyoutPanel, nextButtonIndex, flyoutVideoId);
+                        flyoutPanel, nextButtonIndex, flyoutVideoId,
+                        findFlyoutChannelId(flyoutVideoId));
             }
 
             nextButtonIndex = ChannelWhitelist.addFlyoutButtons(flyoutPanel, nextButtonIndex, isMyTabHistoryFlyout);
@@ -1992,6 +1993,21 @@ public final class FlyoutUtils {
             view = view.getParent() instanceof View parent ? parent : null;
         }
         return null;
+    }
+
+    private static String findFlyoutChannelId(String videoId) {
+        if (!OpenChannelFromFeedMenuPatch.isPatchIncluded() || !Settings.FEED_MENU_OPEN_CHANNEL.get()) {
+            return "";
+        }
+        // The flyout endpoint may omit the author. Inspect the sender's own card as well.
+        for (View view = senderViewRef.get(); view != null && !isResultsList(view);
+             view = view.getParent() instanceof View parent ? parent : null) {
+            String channelId = FlyoutVideoParser.findChannelId(ElementHostsPatch.getRootViewElement(view), videoId);
+            if (!channelId.isEmpty()) {
+                return channelId;
+            }
+        }
+        return FlyoutVideoParser.findChannelId(flyoutBuffer, videoId);
     }
 
     /**
