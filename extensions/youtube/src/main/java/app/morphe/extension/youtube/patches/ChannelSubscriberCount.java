@@ -85,7 +85,9 @@ final class ChannelSubscriberCount implements LineHeightSpan {
         metrics.bottom = Math.max(metrics.bottom, metrics.descent);
     }
 
-    private static final Map<ViewGroup, WeakReference<View>> raisedControls = new WeakHashMap<>();
+    private record RaisedControl(WeakReference<View> control, float translationY) {}
+
+    private static final Map<ViewGroup, RaisedControl> raisedControls = new WeakHashMap<>();
     private static final Map<ViewGroup, WeakReference<View>> clippedHeaders = new WeakHashMap<>();
     private static final Map<ViewGroup, WeakReference<TextView>> nameLabels = new WeakHashMap<>();
 
@@ -121,8 +123,8 @@ final class ChannelSubscriberCount implements LineHeightSpan {
         TextView name = previousName == null ? null : previousName.get();
         if (name != null) host.getOverlay().remove(name);
         var raised = raisedControls.remove(host);
-        View control = raised == null ? null : raised.get();
-        if (control != null && control.getTranslationY() == -Dim.dp(6)) control.setTranslationY(0);
+        View control = raised == null ? null : raised.control().get();
+        if (control != null && control.getTranslationY() == raised.translationY()) control.setTranslationY(0);
         WeakReference<TextView> previous = overlays.remove(host);
         TextView count = previous == null ? null : previous.get();
         if (count != null && count.getParent() != null) {
@@ -204,9 +206,13 @@ final class ChannelSubscriberCount implements LineHeightSpan {
             clippedHeaders.put(row, new WeakReference<>(header));
             row.getOverlay().add(title);
             nameLabels.put(row, new WeakReference<>(title));
-            if (row.getHeight() < ROW_HEIGHT) {
-                end.setTranslationY(-Dim.dp(6));
-                raisedControls.put(row, new WeakReference<>(end));
+            Rect controlBounds = new Rect(0, 0, controls.getChildAt(0).getWidth(), controls.getChildAt(0).getHeight());
+            row.offsetDescendantRectToMyCoords(controls.getChildAt(0), controlBounds);
+            int lift = ActionButtonGeometry.subscriptionControlLift(controlBounds.top, controlBounds.bottom,
+                    countBottom(row) - COUNT_HEIGHT, Dim.dp(2));
+            if (lift > 0) {
+                end.setTranslationY(-lift);
+                raisedControls.put(row, new RaisedControl(new WeakReference<>(end), -lift));
             }
             showLabel(row, row, value);
             return true;
@@ -289,6 +295,10 @@ final class ChannelSubscriberCount implements LineHeightSpan {
         showLabel(row, host, value);
     }
 
+    private static int countBottom(ViewGroup row) {
+        return Math.min(row.getHeight(), (row.getHeight() + ROW_HEIGHT) / 2);
+    }
+
     private static void showLabel(ViewGroup row, ViewGroup host, String value) {
         TextView label = new TextView(row.getContext());
         label.setText(value);
@@ -309,7 +319,7 @@ final class ChannelSubscriberCount implements LineHeightSpan {
             center = rtl ? inset : row.getWidth() - inset;
         }
         final int left = Math.max(0, Math.min(row.getWidth() - width, center - width / 2));
-        final int bottom = Math.min(row.getHeight(), (row.getHeight() + ROW_HEIGHT) / 2);
+        final int bottom = countBottom(row);
         label.layout(left, bottom - COUNT_HEIGHT, left + width, bottom);
         label.setTag(new WeakReference<>(row));
         row.getOverlay().add(label);

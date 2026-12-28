@@ -1,0 +1,65 @@
+/*
+ * Copyright 2026 Morphe.
+ * https://github.com/MorpheApp/morphe-patches
+ *
+ * See the included NOTICE file for GPLv3 Section 7 terms that apply to this code.
+ */
+
+package app.morphe.extension.youtube.patches;
+
+import static org.junit.Assert.assertEquals;
+
+import org.junit.Test;
+
+public class PortraitActionButtonsGeometryTest {
+    @Test
+    public void allFourShapesWithBothSpacingSettings() {
+        final int height = 44;
+        final int width = 58;
+        final int nativeGap = 11;
+        final int compactGap = 3;
+        for (ButtonShape shape : ButtonShape.values()) {
+            final int inset = shape.inset(width, height);
+            assertEquals(shape == ButtonShape.ORIGINAL ? width : height, width - 2 * inset);
+            for (boolean compact : new boolean[]{false, true}) {
+                final int expectedGap = compact ? compactGap : nativeGap;
+                for (boolean rtl : new boolean[]{false, true}) {
+                    final int direction = rtl ? -1 : 1;
+                    int offset = compact ? ActionButtonGeometry.offset(0, 0, direction * nativeGap,
+                            rtl, compactGap, 44) : 0;
+                    offset = ActionButtonGeometry.shapeOffset(offset, 0, inset, rtl);
+                    assertEquals(expectedGap, nativeGap + inset + direction * offset);
+
+                    // The next two icons have equal shapes. Their visible gap should
+                    // stay the same even as their translations accumulate.
+                    final int previousOffset = offset;
+                    if (compact) {
+                        offset = ActionButtonGeometry.offset(offset, 0, direction * nativeGap,
+                                rtl, compactGap, 44);
+                    }
+                    offset = ActionButtonGeometry.shapeOffset(offset, inset, inset, rtl);
+                    assertEquals(expectedGap, nativeGap + 2 * inset + direction * (offset - previousOffset));
+                }
+            }
+        }
+    }
+
+    @Test
+    public void eachShapeHasItsOwnCornerRadius() {
+        assertEquals(22f, ButtonShape.ORIGINAL.radius(44), 0f);
+        assertEquals(22f, ButtonShape.CIRCLE.radius(44), 0f);
+        assertEquals(11f, ButtonShape.ROUNDED_SQUARE.radius(44), 0f);
+        assertEquals(0f, ButtonShape.SQUARE.radius(44), 0f);
+    }
+
+    @Test
+    public void countClearsBothNativeSubscriptionControls() {
+        // 66 px channel row with a 44 px control and a 19 px count.
+        assertEquals(12, ActionButtonGeometry.subscriptionControlLift(12, 56, 47, 3));
+        // A narrower bell can have a smaller height than Subscribe.
+        assertEquals(8, ActionButtonGeometry.subscriptionControlLift(16, 52, 47, 3));
+        assertEquals(0, ActionButtonGeometry.subscriptionControlLift(10, 42, 47, 3));
+        // Extremely short row: keep the top of the clickable control visible.
+        assertEquals(4, ActionButtonGeometry.subscriptionControlLift(4, 48, 40, 3));
+    }
+}

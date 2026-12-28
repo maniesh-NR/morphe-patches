@@ -30,6 +30,12 @@ final class ActionButtonGeometry {
         return rtl ? offset + saved : offset - saved;
     }
 
+    // Keep the subscription control within the channel row while leaving a gap
+    // above the count. The control can have a different height in the bell state.
+    static int subscriptionControlLift(int controlTop, int controlBottom, int countTop, int gap) {
+        return Math.min(Math.max(0, controlTop), Math.max(0, controlBottom - countTop + gap));
+    }
+
     static int indexOf(@Nullable String path) {
         if (path == null || !path.startsWith(KEY)) return -1;
         final int start = KEY.length();
