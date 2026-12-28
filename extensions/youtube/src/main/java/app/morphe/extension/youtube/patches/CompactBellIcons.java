@@ -73,7 +73,14 @@ final class CompactBellIcons extends Drawable implements View.OnAttachStateChang
     private static IconPair findPair(View control) {
         if (!(control instanceof ViewGroup group)) return null;
         List<ImageView> icons = new ArrayList<>(2);
-        if (!collect(group, icons, 0) || icons.size() != 2) return null;
+        CharSequence desc = control.getContentDescription();
+        if (desc == null || desc.length() == 0) {
+            var node = control.createAccessibilityNodeInfo();
+            desc = node.getContentDescription();
+            node.recycle();
+        }
+        boolean nativeNotification = desc != null && desc.toString().contains("notification setting");
+        if (!collect(group, icons, 0, nativeNotification) || icons.size() != 2) return null;
         ImageView first = icons.get(0);
         ImageView second = icons.get(1);
         Rect a = new Rect(0, 0, first.getWidth(), first.getHeight());
@@ -100,7 +107,15 @@ final class CompactBellIcons extends Drawable implements View.OnAttachStateChang
     static void applyStandalone(View control) {
         restore(control);
         IconPair pair = findPair(control);
-        if (pair == null) return;
+        if (pair == null) {
+            // Native artwork may be mounted after the channel header's first layout.
+            control.postDelayed(() -> {
+                if (control.isAttachedToWindow() && !active.containsKey(control) && findPair(control) != null) {
+                    applyStandalone(control);
+                }
+            }, 200);
+            return;
+        }
         float sx = control.getScaleX();
         float sy = control.getScaleY();
         float compactX = ActionButtonGeometry.compactBellScaleX(control.getWidth(), control.getHeight(), sx, sy);
@@ -124,20 +139,19 @@ final class CompactBellIcons extends Drawable implements View.OnAttachStateChang
         control.addOnAttachStateChangeListener(overlay);
     }
 
-    private static boolean collect(View view, List<ImageView> icons, int depth) {
+    private static boolean collect(View view, List<ImageView> icons, int depth, boolean nativeNotification) {
         if (depth > 6 || view.getVisibility() != View.VISIBLE) return true;
-        if (ElementHostsPatch.getTexts(view).stream().anyMatch(text -> text != null && !text.toString().isBlank())
+        if ((!nativeNotification && ElementHostsPatch.getTexts(view).stream().anyMatch(text -> text != null && !text.toString().isBlank()))
                 || view instanceof android.widget.TextView text && text.length() != 0) return false;
         if (view instanceof ImageView image) {
-            if (image.getDrawable() != null && !image.getDrawable().getBounds().isEmpty()
-                    && image.getWidth() > 0 && image.getHeight() > 0 && image.getAlpha() > 0) {
+            if (image.getDrawable() != null && image.getWidth() > 0 && image.getHeight() > 0) {
                 icons.add(image);
             }
             return icons.size() <= 2;
         }
         if (view instanceof ViewGroup group) {
             for (int i = 0; i < group.getChildCount(); i++) {
-                if (!collect(group.getChildAt(i), icons, depth + 1)) return false;
+                if (!collect(group.getChildAt(i), icons, depth + 1, nativeNotification)) return false;
             }
         }
         return true;
@@ -168,19 +182,24 @@ final class CompactBellIcons extends Drawable implements View.OnAttachStateChang
     private static void drawIcon(Canvas canvas, ImageView image, RectF target, boolean preserveAspect) {
         if (image == null || image.getDrawable() == null) return;
         Drawable drawable = image.getDrawable();
-        Rect nativeBounds = drawable.getBounds();
-        if (nativeBounds.isEmpty()) return;
+        Rect nativeBounds = new Rect(drawable.getBounds());
+        boolean restoreBounds = nativeBounds.isEmpty();
+        if (restoreBounds) {
+            drawable.setBounds(0, 0, Math.max(1, image.getWidth()), Math.max(1, image.getHeight()));
+        }
+        Rect bounds = drawable.getBounds();
         // Canvas scaling leaves the drawable's native state, tint and bounds unchanged.
         int save = canvas.save();
-        float aspect = nativeBounds.width() / (float) nativeBounds.height();
+        float aspect = bounds.width() / (float) bounds.height();
         // The bell remains proportional; the chevron deliberately fills a wide, shallow box.
         float width = target.width() * (preserveAspect ? Math.min(1f, aspect) : 1f);
         float height = target.height() * (preserveAspect ? Math.min(1f, 1f / aspect) : 1f);
         canvas.translate(target.centerX() - width / 2, target.centerY() - height / 2);
-        canvas.scale(width / nativeBounds.width(), height / nativeBounds.height());
-        canvas.translate(-nativeBounds.left, -nativeBounds.top);
+        canvas.scale(width / bounds.width(), height / bounds.height());
+        canvas.translate(-bounds.left, -bounds.top);
         drawable.draw(canvas);
         canvas.restoreToCount(save);
+        if (restoreBounds) drawable.setBounds(nativeBounds);
     }
 
     @Override public void setAlpha(int alpha) {}

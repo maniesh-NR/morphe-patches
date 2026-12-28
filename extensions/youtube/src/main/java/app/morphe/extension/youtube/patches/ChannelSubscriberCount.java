@@ -92,7 +92,7 @@ final class ChannelSubscriberCount implements LineHeightSpan {
         metrics.bottom = Math.max(metrics.bottom, metrics.descent);
     }
 
-    private record RaisedControl(WeakReference<View> control, float translationY) {}
+    private record RaisedControl(WeakReference<View> control, float translationX, float translationY) {}
 
     private static final Map<ViewGroup, RaisedControl> raisedControls = new WeakHashMap<>();
     private static final Map<ViewGroup, WeakReference<View>> clippedHeaders = new WeakHashMap<>();
@@ -143,7 +143,10 @@ final class ChannelSubscriberCount implements LineHeightSpan {
         if (name != null) host.getOverlay().remove(name);
         var raised = raisedControls.remove(host);
         View control = raised == null ? null : raised.control().get();
-        if (control != null && control.getTranslationY() == raised.translationY()) control.setTranslationY(0);
+        if (control != null) {
+            if (control.getTranslationX() == raised.translationX()) control.setTranslationX(0);
+            if (control.getTranslationY() == raised.translationY()) control.setTranslationY(0);
+        }
         WeakReference<TextView> previous = overlays.remove(host);
         TextView count = previous == null ? null : previous.get();
         if (count != null && count.getParent() != null) {
@@ -301,11 +304,17 @@ final class ChannelSubscriberCount implements LineHeightSpan {
             }
             int lift = ActionButtonGeometry.subscriptionControlLift(controlBounds.top, controlBounds.bottom,
                     countBottom(row) - COUNT_HEIGHT, Dim.dp(2));
-            if (lift > 0) {
-                end.setTranslationY(-lift);
-                raisedControls.put(row, new RaisedControl(new WeakReference<>(end), -lift));
+            TextView label = makeLabel(row, value);
+            int halfWidth = (Math.max(label.getMeasuredWidth(), Math.round(nativeControl.getWidth() * nativeControl.getScaleX())) + 1) / 2;
+            int center = Math.max(END_INSET + halfWidth,
+                    Math.min(row.getWidth() - END_INSET - halfWidth, controlBounds.centerX()));
+            int shift = center - controlBounds.centerX();
+            end.setTranslationX(shift);
+            end.setTranslationY(-lift);
+            if (shift != 0 || lift != 0) {
+                raisedControls.put(row, new RaisedControl(new WeakReference<>(end), shift, -lift));
             }
-            showLabel(row, row, value);
+            attachLabel(row, row, label, center - label.getMeasuredWidth() / 2, countBottom(row) - COUNT_HEIGHT);
             return true;
         }
         return false;
