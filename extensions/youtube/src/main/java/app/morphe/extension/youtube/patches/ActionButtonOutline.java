@@ -37,16 +37,16 @@ final class ActionButtonOutline extends ViewOutlineProvider {
     private final float originalIconTranslation;
     private final float centeredIconTranslation;
 
-    private ActionButtonOutline(View button, ButtonShape shape) {
+    private ActionButtonOutline(View button, ButtonShape shape, boolean wide, boolean filled) {
         previous = button.getOutlineProvider();
         clipped = button.getClipToOutline();
         int w = button.getWidth();
         int h = button.getHeight();
-        inset = shape.inset(w, h);
+        inset = wide ? 0 : shape.inset(w, h);
         radius = shape.radius(h);
         // Download can reserve asymmetric space for its removed text label.
         // Center the native icon in the new outline without replacing its drawable.
-        View child = button instanceof ViewGroup group && group.getChildCount() == 1
+        View child = !wide && button instanceof ViewGroup group && group.getChildCount() == 1
                 && group.getChildAt(0) instanceof ImageView ? group.getChildAt(0) : null;
         icon = new WeakReference<>(child);
         originalIconTranslation = child == null ? 0 : child.getTranslationX();
@@ -64,7 +64,9 @@ final class ActionButtonOutline extends ViewOutlineProvider {
             pill.addRoundRect(0, 0, w, h, h / 2f, h / 2f, Path.Direction.CW);
             extra.op(pill, Path.Op.DIFFERENCE);
             corners = new ShapeDrawable(new PathShape(extra, w, h));
-            corners.getPaint().setColor(Utils.isDarkModeEnabled() ? 0x1AFFFFFF : 0x0F000000);
+            corners.getPaint().setColor(filled
+                    ? (Utils.isDarkModeEnabled() ? 0xFFFFFFFF : 0xFF0F0F0F)
+                    : (Utils.isDarkModeEnabled() ? 0x1AFFFFFF : 0x0F000000));
             corners.setBounds(0, 0, w, h);
             button.getOverlay().add(corners);
         }
@@ -89,6 +91,16 @@ final class ActionButtonOutline extends ViewOutlineProvider {
         }
     }
 
+    /** Change corners without narrowing a segmented or text-bearing control. */
+    static void applyWide(View button, ControlShape shape, boolean filled) {
+        restore(button);
+        if (shape == ControlShape.ORIGINAL || button.getWidth() <= 0 || button.getHeight() <= 0) return;
+        var outline = new ActionButtonOutline(button, shape.outlineShape(), true, filled);
+        applied.put(button, outline);
+        button.setOutlineProvider(outline);
+        button.setClipToOutline(true);
+    }
+
     /** Follow a single chain of wrappers only. Never clip counters or segmented controls. */
     static int apply(View cell, ButtonShape shape) {
         if (shape == ButtonShape.ORIGINAL) return 0;
@@ -102,7 +114,7 @@ final class ActionButtonOutline extends ViewOutlineProvider {
                     && ElementHostsPatch.getTexts(button).stream().allMatch(text -> text == null || text.toString().isBlank())
                     && ((group.getChildCount() == 1 && group.getChildAt(0) instanceof ImageView)
                         || (group.getChildCount() == 0 && ElementHostsPatch.getDrawnImages(button).size() == 1))) {
-                var outline = new ActionButtonOutline(button, shape);
+                var outline = new ActionButtonOutline(button, shape, false, false);
                 applied.put(button, outline);
                 button.setOutlineProvider(outline);
                 button.setClipToOutline(true);

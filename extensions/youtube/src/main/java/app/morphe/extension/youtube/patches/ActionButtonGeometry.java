@@ -34,6 +34,11 @@ final class ActionButtonGeometry {
         return (width - iconWidth) / 2f - iconLeft;
     }
 
+    /** Fit the upper control above the avatar midline without clipping its top. */
+    static float singleRowScale(int height, int avatarMidline, int gap) {
+        return height <= 0 ? 1f : Math.min(0.8f, Math.max(0.1f, (avatarMidline - gap) / (float) height));
+    }
+
     // Keep the subscription control within the channel row while leaving a gap
     // above the count. The control can have a different height in the bell state.
     static int subscriptionControlLift(int controlTop, int controlBottom, int countTop, int gap) {

@@ -117,9 +117,10 @@ public class RestoreOldVideoActionBarPatch {
             : Settings.VIDEO_ACTION_BAR_LAYOUT.get();
     // A separate row keeps the native channel name and subscription controls together.
     // Do not opt into the classic layout's request header overrides just to show the count.
-    private static final VideoActionBarLayout DISPLAY_LAYOUT = PortraitActionButtonsPatch.SHOW_SUBSCRIBERS
-            && !Utils.isTablet() && !Settings.DISABLE_LAYOUT_UPDATES.get()
-            ? VideoActionBarLayout.CLASSIC_TWO_ROWS : LAYOUT;
+    private static final VideoActionBarLayout DISPLAY_LAYOUT = !Utils.isTablet() && !Settings.DISABLE_LAYOUT_UPDATES.get()
+            ? PortraitActionButtonsPatch.SINGLE_ROW ? VideoActionBarLayout.CLASSIC
+            : PortraitActionButtonsPatch.SHOW_SUBSCRIBERS ? VideoActionBarLayout.CLASSIC_TWO_ROWS : LAYOUT
+            : LAYOUT;
     private static final boolean FIX_VIDEO_ACTION_BAR = LAYOUT == VideoActionBarLayout.CLASSIC
             || LAYOUT == VideoActionBarLayout.CLASSIC_TWO_ROWS;
 

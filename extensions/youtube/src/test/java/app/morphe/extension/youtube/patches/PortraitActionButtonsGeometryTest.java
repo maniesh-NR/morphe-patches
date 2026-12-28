@@ -52,6 +52,21 @@ public class PortraitActionButtonsGeometryTest {
     }
 
     @Test
+    public void singleRowSubscriptionFitsAboveAvatarMidline() {
+        assertEquals(0.625f, ActionButtonGeometry.singleRowScale(32, 22, 2), 0.001f);
+        assertEquals(0.8f, ActionButtonGeometry.singleRowScale(24, 40, 2), 0.001f);
+        assertEquals(1f, ActionButtonGeometry.singleRowScale(0, 22, 2), 0f);
+    }
+
+    @Test
+    public void wideControlsHaveIndependentCornerShapes() {
+        assertEquals(ButtonShape.ORIGINAL, ControlShape.ORIGINAL.outlineShape());
+        assertEquals(ButtonShape.ROUNDED_SQUARE, ControlShape.ROUNDED_RECTANGLE.outlineShape());
+        assertEquals(ButtonShape.SQUARE, ControlShape.RECTANGLE.outlineShape());
+        assertEquals(3, SubscriberCountPosition.values().length);
+    }
+
+    @Test
     public void eachShapeHasItsOwnCornerRadius() {
         assertEquals(22f, ButtonShape.ORIGINAL.radius(44), 0f);
         assertEquals(22f, ButtonShape.CIRCLE.radius(44), 0f);

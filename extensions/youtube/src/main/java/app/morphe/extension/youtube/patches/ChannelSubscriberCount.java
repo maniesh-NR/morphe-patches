@@ -8,6 +8,11 @@
 package app.morphe.extension.youtube.patches;
 
 import static app.morphe.extension.shared.StringRef.str;
+import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.COUNT_POSITION;
+import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.SHOW_SUBSCRIBERS;
+import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.SINGLE_ROW;
+import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.SINGLE_ROW_COMPACT;
+import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.SUBSCRIBE_SHAPE;
 
 import android.graphics.Paint;
 import android.graphics.Rect;
@@ -156,9 +161,9 @@ final class ChannelSubscriberCount implements LineHeightSpan {
             if (bytes == null || !FeedVideoCardsPatch.getElementText(bytes).contains("compact_channel_bar.e")) return;
             // RenderNext may draw the native short count beside the name in a separate
             // paint unit. Reuse that localized value instead of fetching a second count.
-            if (moveNativeCount(host, host, 0)) return;
+            if (SHOW_SUBSCRIBERS && COUNT_POSITION == SubscriberCountPosition.UNDER_SUBSCRIBE && moveNativeCount(host, host, 0)) return;
         }
-        if (host.getHeight() < ROW_HEIGHT) return;
+        if (!SHOW_SUBSCRIBERS || COUNT_POSITION != SubscriberCountPosition.UNDER_SUBSCRIBE || host.getHeight() < ROW_HEIGHT) return;
         bindMarkedName(host, host, root == null ? 0 : 6);
     }
 
@@ -237,10 +242,31 @@ final class ChannelSubscriberCount implements LineHeightSpan {
                     value = matcher.group(2);
                 }
             }
-            if (value.isEmpty() || name.isEmpty()
-                    || (description != null && !description.toString().contains(name))) continue;
+            if (name.isEmpty() || (description != null && !description.toString().contains(name))) continue;
+            String currentChannel = VideoInformation.getChannelName();
+            if (!currentChannel.isEmpty() && !name.replace("\uFFFC", "").trim().equals(currentChannel)
+                    && (description == null || !description.toString().contains(currentChannel))) continue;
+            styleSubscription(nativeControl);
+            if (!SHOW_SUBSCRIBERS) return true;
+            if (value.isEmpty()) {
+                String id = VideoInformation.getChannelId();
+                if (!id.startsWith("UC") || id.length() != 24) continue;
+                String cached = counts.get(id);
+                if (cached == null) {
+                    new ChannelSubscriberCount(id).requestCount(row);
+                    continue;
+                }
+                if (cached.isEmpty()) continue;
+                value = cached;
+            }
+            Rect controlBounds = new Rect(0, 0, nativeControl.getWidth(), nativeControl.getHeight());
+            row.offsetDescendantRectToMyCoords(nativeControl, controlBounds);
+            TextView sideLabel = COUNT_POSITION != SubscriberCountPosition.UNDER_SUBSCRIBE ? makeLabel(row, value) : null;
+            int sideWidth = sideLabel == null ? 0 : sideLabel.getMeasuredWidth() + Dim.dp(6);
             int start = rtl ? end.getRight() : header.getLeft() + avatar.getRight() + Dim.dp(12);
             int stop = rtl ? header.getLeft() + avatar.getLeft() - Dim.dp(12) : end.getLeft();
+            if (rtl) start += sideWidth;
+            else stop -= sideWidth;
             if (stop - start < Dim.dp(24)) continue;
             TextView title = new TextView(row.getContext());
             title.setText(name);
@@ -258,8 +284,18 @@ final class ChannelSubscriberCount implements LineHeightSpan {
             clippedHeaders.put(row, new WeakReference<>(header));
             row.getOverlay().add(title);
             nameLabels.put(row, new WeakReference<>(title));
-            Rect controlBounds = new Rect(0, 0, nativeControl.getWidth(), nativeControl.getHeight());
-            row.offsetDescendantRectToMyCoords(nativeControl, controlBounds);
+            if (sideLabel != null) {
+                int left;
+                if (COUNT_POSITION == SubscriberCountPosition.BESIDE_CHANNEL_NAME) {
+                    int nameWidth = Math.min(stop - start, (int) Math.ceil(title.getPaint().measureText(name)));
+                    left = rtl ? stop - nameWidth - Dim.dp(3) - sideLabel.getMeasuredWidth()
+                            : start + nameWidth + Dim.dp(3);
+                } else {
+                    left = rtl ? end.getRight() + Dim.dp(3) : end.getLeft() - sideLabel.getMeasuredWidth() - Dim.dp(3);
+                }
+                attachLabel(row, row, sideLabel, left, controlBounds.centerY() - COUNT_HEIGHT / 2);
+                return true;
+            }
             int lift = ActionButtonGeometry.subscriptionControlLift(controlBounds.top, controlBounds.bottom,
                     countBottom(row) - COUNT_HEIGHT, Dim.dp(2));
             if (lift > 0) {
@@ -325,33 +361,34 @@ final class ChannelSubscriberCount implements LineHeightSpan {
     private void bind(ViewGroup host) {
         String value = counts.get(channelId);
         if (value == null) {
-            List<WeakReference<ViewGroup>> waiting = pending.get(channelId);
-            if (waiting == null) {
-                waiting = new ArrayList<>();
-                pending.put(channelId, waiting);
-                Utils.runOnBackgroundThread(this::fetch);
-            }
-            for (var target : waiting) {
-                if (target.get() == host) return;
-            }
-            waiting.add(new WeakReference<>(host));
+            requestCount(host);
             return;
         }
         if (value.isEmpty()) return;
-
         ViewGroup row = host;
         while (row.getParent() instanceof ViewGroup parent && ElementHostsPatch.isElementHost(parent)
-                && parent.getHeight() <= ROW_HEIGHT * 2) {
-            row = parent;
-        }
+                && parent.getHeight() <= ROW_HEIGHT * 2) row = parent;
         showLabel(row, host, value);
+    }
+
+    private void requestCount(ViewGroup host) {
+        List<WeakReference<ViewGroup>> waiting = pending.get(channelId);
+        if (waiting == null) {
+            waiting = new ArrayList<>();
+            pending.put(channelId, waiting);
+            Utils.runOnBackgroundThread(this::fetch);
+        }
+        for (var target : waiting) {
+            if (target.get() == host) return;
+        }
+        waiting.add(new WeakReference<>(host));
     }
 
     private static int countBottom(ViewGroup row) {
         return Math.min(row.getHeight(), (row.getHeight() + ROW_HEIGHT) / 2);
     }
 
-    private static void showLabel(ViewGroup row, ViewGroup host, String value) {
+    private static TextView makeLabel(ViewGroup row, String value) {
         TextView label = new TextView(row.getContext());
         label.setText(value);
         label.setContentDescription(str("morphe_action_button_subscribers", value));
@@ -362,6 +399,18 @@ final class ChannelSubscriberCount implements LineHeightSpan {
         label.setGravity(Gravity.CENTER);
         label.measure(View.MeasureSpec.makeMeasureSpec(row.getWidth() / 2, View.MeasureSpec.AT_MOST),
                 View.MeasureSpec.makeMeasureSpec(COUNT_HEIGHT, View.MeasureSpec.EXACTLY));
+        return label;
+    }
+
+    private static void attachLabel(ViewGroup row, ViewGroup host, TextView label, int left, int top) {
+        label.layout(left, top, left + label.getMeasuredWidth(), top + COUNT_HEIGHT);
+        label.setTag(new WeakReference<>(row));
+        row.getOverlay().add(label);
+        overlays.put(host, new WeakReference<>(label));
+    }
+
+    private static void showLabel(ViewGroup row, ViewGroup host, String value) {
+        TextView label = makeLabel(row, value);
         final int width = label.getMeasuredWidth();
         final boolean rtl = ViewDirection.isRightToLeft(row);
         int center = endControlCenter(row, row, rtl, 0);
@@ -372,10 +421,140 @@ final class ChannelSubscriberCount implements LineHeightSpan {
         }
         final int left = Math.max(0, Math.min(row.getWidth() - width, center - width / 2));
         final int bottom = countBottom(row);
-        label.layout(left, bottom - COUNT_HEIGHT, left + width, bottom);
-        label.setTag(new WeakReference<>(row));
-        row.getOverlay().add(label);
-        overlays.put(host, new WeakReference<>(label));
+        attachLabel(row, host, label, left, bottom - COUNT_HEIGHT);
+    }
+
+    private static void styleSubscription(View control) {
+        // The subscribed bell uses a subdued fill; Subscribe uses the contrasting foreground.
+        boolean filled = ElementHostsPatch.getTexts(control).stream()
+                .anyMatch(text -> text != null && !text.toString().isBlank());
+        if (!filled && control instanceof ViewGroup group && group.getChildCount() == 1) {
+            filled = ElementHostsPatch.getTexts(group.getChildAt(0)).stream()
+                    .anyMatch(text -> text != null && !text.toString().isBlank());
+        }
+        ActionButtonOutline.applyWide(control, SUBSCRIBE_SHAPE, filled);
+    }
+
+    private record SingleControl(WeakReference<View> view, float originalX, float originalY,
+                                 float originalScaleX, float originalScaleY,
+                                 float appliedX, float appliedY, float appliedScaleX, float appliedScaleY) {}
+    private static final Map<ViewGroup, SingleControl> singleControls = new WeakHashMap<>();
+
+    private record ChannelCell(ViewGroup header, View avatar, View control) {}
+
+    private static ChannelCell findChannelCell(ViewGroup group, int depth) {
+        if (depth > 6) return null;
+        if (group.getChildCount() == 2) {
+            for (int i = 0; i < 2; i++) {
+                if (!(group.getChildAt(i) instanceof ViewGroup header) || !header.isClickable()) continue;
+                View avatar = findAvatar(header);
+                if (avatar == null) continue;
+                View control = findSubscriptionControl(group.getChildAt(1 - i));
+                if (control == null || control.getWidth() < Dim.dp(24) || control.getHeight() < Dim.dp(24)
+                        || control.getHeight() > Dim.dp(48)) continue;
+                String name = VideoInformation.getChannelName();
+                CharSequence desc = channelDescription(header);
+                if (desc == null || (!ENGLISH_HEADER.matcher(desc).matches()
+                        && (name.isEmpty() || !desc.toString().contains(name)))) continue;
+                return new ChannelCell(header, avatar, control);
+            }
+        }
+        for (int i = 0; i < group.getChildCount(); i++) {
+            if (group.getChildAt(i) instanceof ViewGroup child) {
+                ChannelCell found = findChannelCell(child, depth + 1);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static CharSequence channelDescription(View view) {
+        CharSequence desc = view.getContentDescription();
+        if (desc != null && desc.length() > 0) return desc;
+        var node = view.createAccessibilityNodeInfo();
+        desc = node.getContentDescription();
+        node.recycle();
+        return desc;
+    }
+
+    /** Return the extra horizontal space saved inside the channel cell, or -1 for other cells. */
+    static int styleSingleCell(ViewGroup cell, boolean compact) {
+        SingleControl old = singleControls.remove(cell);
+        View previous = old == null ? null : old.view().get();
+        if (previous != null) {
+            if (previous.getTranslationX() == old.appliedX()) previous.setTranslationX(old.originalX());
+            if (previous.getTranslationY() == old.appliedY()) previous.setTranslationY(old.originalY());
+            if (previous.getScaleX() == old.appliedScaleX()) previous.setScaleX(old.originalScaleX());
+            if (previous.getScaleY() == old.appliedScaleY()) previous.setScaleY(old.originalScaleY());
+        }
+        var oldLabel = overlays.remove(cell);
+        if (oldLabel != null && oldLabel.get() != null) cell.getOverlay().remove(oldLabel.get());
+        ChannelCell channel = findChannelCell(cell, 0);
+        if (channel == null) return -1;
+        View control = channel.control();
+        styleSubscription(control);
+        if (!SINGLE_ROW && !compact) return 0;
+
+        Rect avatar = new Rect(0, 0, channel.avatar().getWidth(), channel.avatar().getHeight());
+        cell.offsetDescendantRectToMyCoords(channel.avatar(), avatar);
+        Rect bounds = new Rect(0, 0, control.getWidth(), control.getHeight());
+        cell.offsetDescendantRectToMyCoords(control, bounds);
+        boolean rtl = ViewDirection.isRightToLeft(cell);
+        String value = "";
+        if (SHOW_SUBSCRIBERS) {
+            CharSequence desc = channelDescription(channel.header());
+            if (desc != null) {
+                var match = ENGLISH_HEADER.matcher(desc);
+                if (match.matches()) value = match.group(2);
+            }
+            if (value.isEmpty()) {
+                for (CharSequence text : ElementHostsPatch.getTexts(channel.header())) {
+                    if (text != null && SHORT_COUNT.matcher(text.toString().trim()).matches()) {
+                        value = text.toString().trim();
+                        break;
+                    }
+                }
+            }
+            if (value.isEmpty()) {
+                String id = VideoInformation.getChannelId();
+                if (id.startsWith("UC") && id.length() == 24) {
+                    String cached = counts.get(id);
+                    if (cached != null) value = cached;
+                    else new ChannelSubscriberCount(id).requestCount(cell);
+                }
+            }
+        }
+
+        int gap = Dim.dp(2);
+        int midline = avatar.centerY();
+        TextView label = value.isEmpty() ? null : makeLabel(cell, value);
+        // Gap between the button and count crosses the avatar's horizontal center.
+        float scale = label == null ? 1f : ActionButtonGeometry.singleRowScale(bounds.height(), midline, gap);
+        // Keep the full original width for click handling/label legibility.
+        float scaleX = label == null ? 1f : Math.max(scale, 0.86f);
+        int visibleWidth = Math.round(bounds.width() * scaleX);
+        if (label != null) visibleWidth = Math.max(visibleWidth, label.getMeasuredWidth());
+        int nativeGap = rtl ? avatar.left - bounds.right : bounds.left - avatar.right;
+        int reduction = compact ? Math.max(0, nativeGap - gap) : 0;
+        int inward = compact ? Math.max(0, (bounds.width() - visibleWidth) / 2) : 0;
+        float dx = (rtl ? 1 : -1) * (reduction + inward);
+        float dy = label == null ? 0 : midline - gap / 2f - bounds.height() * scale / 2f - bounds.centerY();
+        float ox = control.getTranslationX(), oy = control.getTranslationY();
+        float sx = control.getScaleX(), sy = control.getScaleY();
+        control.setTranslationX(ox + dx);
+        control.setTranslationY(oy + dy);
+        control.setScaleX(sx * scaleX);
+        control.setScaleY(sy * scale);
+        singleControls.put(cell, new SingleControl(new WeakReference<>(control), ox, oy, sx, sy,
+                ox + dx, oy + dy, sx * scaleX, sy * scale));
+        if (label != null) {
+            int left = Math.max(0, Math.min(cell.getWidth() - label.getMeasuredWidth(),
+                    Math.round(bounds.centerX() + dx) - label.getMeasuredWidth() / 2));
+            int top = Math.min(cell.getHeight() - COUNT_HEIGHT, midline + gap / 2);
+            attachLabel(cell, cell, label, left, Math.max(0, top));
+        }
+        int trailingGap = rtl ? bounds.left : cell.getWidth() - bounds.right;
+        return compact ? reduction + 2 * inward + Math.max(0, trailingGap - gap) : 0;
     }
 
     /** The last control can change width when Subscribe turns into the bell or the language changes. */
@@ -417,7 +596,12 @@ final class ChannelSubscriberCount implements LineHeightSpan {
                 // Re-read the span. YouTube can recycle the host while the request is in flight.
                 for (var target : waiting) {
                     ViewGroup host = target.get();
-                    if (host != null && host.isAttachedToWindow()) onLayout(host);
+                    if (host != null && host.isAttachedToWindow()) {
+                        if (SINGLE_ROW && channelId.equals(VideoInformation.getChannelId())) {
+                            // Let the list recompute the control and following action offsets together.
+                            host.requestLayout();
+                        } else if (!SINGLE_ROW) onLayout(host);
+                    }
                 }
             } catch (Exception ex) {
                 Logger.printException(() -> "Subscriber count display failure", ex);

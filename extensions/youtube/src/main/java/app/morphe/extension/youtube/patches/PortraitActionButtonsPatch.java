@@ -22,6 +22,12 @@ public final class PortraitActionButtonsPatch {
     static final boolean SHOW_SUBSCRIBERS = ENABLED && Settings.SHOW_ACTION_BAR_SUBSCRIBERS.get()
             && !Settings.HIDE_CHANNEL_PROFILE_BUTTON.get() && !Settings.HIDE_CHANNEL_PROFILE_SUBSCRIBE_BUTTON.get()
             && !Settings.HIDE_CHANNEL_BAR.get();
+    static final boolean SINGLE_ROW = ENABLED && Settings.PORTRAIT_SINGLE_ROW.get()
+            && !Utils.isTablet() && !Settings.DISABLE_LAYOUT_UPDATES.get();
+    static final boolean SINGLE_ROW_COMPACT = SINGLE_ROW && Settings.COMPACT_PORTRAIT_SINGLE_ROW.get();
+    static final SubscriberCountPosition COUNT_POSITION = Settings.PORTRAIT_SUBSCRIBER_COUNT_POSITION.get();
+    static final ControlShape RATING_SHAPE = ENABLED ? Settings.PORTRAIT_RATING_SHAPE.get() : ControlShape.ORIGINAL;
+    static final ControlShape SUBSCRIBE_SHAPE = ENABLED ? Settings.PORTRAIT_SUBSCRIBE_SHAPE.get() : ControlShape.ORIGINAL;
     static final boolean COMPACT = ENABLED && Settings.COMPACT_ACTION_BUTTON_SPACING.get();
     static final boolean ICONS_ONLY = ENABLED && Settings.HIDE_ACTION_BUTTON_LABELS.get();
 
@@ -40,7 +46,8 @@ public final class PortraitActionButtonsPatch {
         try {
             String identifier = context.patch_getIdentifier();
             if (identifier == null) return text;
-            if (SHOW_SUBSCRIBERS && identifier.startsWith("compact_channel_bar.e")) {
+            if (SHOW_SUBSCRIBERS && !SINGLE_ROW && COUNT_POSITION == SubscriberCountPosition.UNDER_SUBSCRIBE
+                    && identifier.startsWith("compact_channel_bar.e")) {
                 return ChannelSubscriberCount.markName(text);
             }
             if (ICONS_ONLY && Utils.startsWithAny(identifier, "video_action_bar.e", "compactify_video_action_bar.e")) {
@@ -63,10 +70,12 @@ public final class PortraitActionButtonsPatch {
 
     /** Injection point. */
     public static void onLayout(ViewGroup host) {
-        if (!COMPACT && !SHOW_SUBSCRIBERS && !ICONS_ONLY) return;
+        if (!COMPACT && !SINGLE_ROW && !SHOW_SUBSCRIBERS && !ICONS_ONLY
+                && RATING_SHAPE == ControlShape.ORIGINAL && SUBSCRIBE_SHAPE == ControlShape.ORIGINAL) return;
         try {
-            if (SHOW_SUBSCRIBERS) ChannelSubscriberCount.onLayout(host);
-            if (COMPACT || ICONS_ONLY) ActionButtonSpacing.onLayout(host, COMPACT, ICONS_ONLY);
+            if (!SINGLE_ROW && (SHOW_SUBSCRIBERS || SUBSCRIBE_SHAPE != ControlShape.ORIGINAL)) ChannelSubscriberCount.onLayout(host);
+            if (COMPACT || ICONS_ONLY || SINGLE_ROW || RATING_SHAPE != ControlShape.ORIGINAL
+                    || SUBSCRIBE_SHAPE != ControlShape.ORIGINAL) ActionButtonSpacing.onLayout(host, COMPACT, ICONS_ONLY);
         } catch (Exception ex) {
             Logger.printException(() -> "Portrait action button layout failure", ex);
         }

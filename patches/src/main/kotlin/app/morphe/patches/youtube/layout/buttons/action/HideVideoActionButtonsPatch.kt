@@ -74,6 +74,11 @@ val hideVideoActionButtonsPatch = patch(
                         preferences = setOf(
                             SwitchPreference("morphe_customize_portrait_buttons"),
                             SwitchPreference("morphe_show_action_bar_subscribers", summary = true),
+                            SwitchPreference("morphe_portrait_single_row", summary = true),
+                            SwitchPreference("morphe_compact_portrait_single_row", summary = true),
+                            ListPreference("morphe_portrait_subscriber_count_position"),
+                            ListPreference("morphe_portrait_rating_shape"),
+                            ListPreference("morphe_portrait_subscribe_shape"),
                             SwitchPreference("morphe_compact_action_button_spacing", summary = true),
                             SwitchPreference("morphe_hide_action_button_labels", summary = true),
                             ListPreference("morphe_portrait_button_shape"),

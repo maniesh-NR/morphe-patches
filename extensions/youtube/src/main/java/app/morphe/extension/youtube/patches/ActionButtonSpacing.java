@@ -8,6 +8,10 @@
 package app.morphe.extension.youtube.patches;
 
 import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.SHAPE;
+import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.RATING_SHAPE;
+import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.SUBSCRIBE_SHAPE;
+import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.SINGLE_ROW;
+import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.SINGLE_ROW_COMPACT;
 
 import android.graphics.Rect;
 import android.support.v7.widget.RecyclerView;
@@ -52,8 +56,9 @@ final class ActionButtonSpacing {
     }
 
     static void onLayout(ViewGroup host, boolean compact, boolean iconsOnly) throws InvalidProtocolBufferException {
-        if (SHAPE != ButtonShape.ORIGINAL) ActionButtonOutline.restore(host);
-        boolean adjust = compact || SHAPE != ButtonShape.ORIGINAL;
+        if (SHAPE != ButtonShape.ORIGINAL || RATING_SHAPE != ControlShape.ORIGINAL || SUBSCRIBE_SHAPE != ControlShape.ORIGINAL) ActionButtonOutline.restore(host);
+        boolean adjust = compact || SHAPE != ButtonShape.ORIGINAL || SINGLE_ROW
+                || RATING_SHAPE != ControlShape.ORIGINAL || SUBSCRIBE_SHAPE != ControlShape.ORIGINAL;
         // Litho mounts each action inside a wrapper owned by the RecyclerView.
         // Some app versions use the host itself as the list item.
         View cell = host.getParent() instanceof ViewGroup wrapper && wrapper.getParent() instanceof RecyclerView
@@ -65,7 +70,7 @@ final class ActionButtonSpacing {
             if (pending.put(list, true) == null) {
                 list.post(() -> {
                     pending.remove(list);
-                    compactList(list, compact);
+                    compactList(list, compact || SINGLE_ROW_COMPACT);
                 });
             }
             return;
@@ -128,7 +133,7 @@ final class ActionButtonSpacing {
                 break;
             }
         }
-        if (first < 0 && SHAPE != ButtonShape.ORIGINAL) {
+        if (first < 0 && (SHAPE != ButtonShape.ORIGINAL || SINGLE_ROW || SUBSCRIBE_SHAPE != ControlShape.ORIGINAL)) {
             // A hidden rating pair leaves no rating anchor. Start with the first
             // identified action, skipping any channel or subscription cell.
             for (int i = 0; i < cells.size(); i++) {
@@ -140,7 +145,22 @@ final class ActionButtonSpacing {
         }
         if (first < 0) return;
         int shift = 0;
-        int previousInset = hasRating(cells.get(first), 0) ? 0 : ActionButtonOutline.apply(cells.get(first), SHAPE);
+        // The Classic channel cell contains both the avatar and native subscription control.
+        // Its overlay must move with the cell when the RecyclerView scrolls.
+        if (first > 0 && (SINGLE_ROW || SUBSCRIBE_SHAPE != ControlShape.ORIGINAL)) {
+            View channel = cells.get(first - 1);
+            if (channel instanceof ViewGroup group) {
+                int saved = ChannelSubscriberCount.styleSingleCell(group, SINGLE_ROW_COMPACT);
+                if (SINGLE_ROW_COMPACT && saved >= 0) {
+                    shift = rtl ? saved : -saved;
+                    if (shift != 0) {
+                        cells.get(first).setTranslationX(shift);
+                        shifts.put(cells.get(first), (float) shift);
+                    }
+                }
+            }
+        }
+        int previousInset = applyShape(cells.get(first));
         for (int i = first; i + 1 < cells.size(); i++) {
             View cell = cells.get(i);
             View next = cells.get(i + 1);
@@ -160,7 +180,7 @@ final class ActionButtonSpacing {
                 shift = ActionButtonGeometry.offset(shift, end, rtl ? next.getRight() : next.getLeft(),
                         rtl, GAP, MAX_GAP);
             }
-            int inset = SHAPE != ButtonShape.ORIGINAL && !hasRating(next, 0) ? ActionButtonOutline.apply(next, SHAPE) : 0;
+            int inset = applyShape(next);
             shift = ActionButtonGeometry.shapeOffset(shift, previousInset, inset, rtl);
             previousInset = inset;
             if (shift != 0) {
@@ -168,6 +188,31 @@ final class ActionButtonSpacing {
                 shifts.put(next, (float) shift);
             }
         }
+    }
+
+    private static int applyShape(View cell) {
+        if (hasRating(cell, 0)) {
+            View container = ratingContainer(cell, 0);
+            if (container != null) ActionButtonOutline.applyWide(container, RATING_SHAPE, false);
+            return 0;
+        }
+        return ActionButtonOutline.apply(cell, SHAPE);
+    }
+
+    /** Use the deepest common ancestor of the two separate rating targets. */
+    private static View ratingContainer(View view, int depth) {
+        if (!(view instanceof ViewGroup group) || depth > 6) return null;
+        View sole = null;
+        int branches = 0;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (hasRating(child, 0)) {
+                sole = child;
+                branches++;
+            }
+        }
+        if (branches >= 2 && view.getHeight() >= MIN_WIDTH && view.getHeight() <= Dim.dp(48)) return view;
+        return branches == 1 ? ratingContainer(sole, depth + 1) : null;
     }
 
     private static boolean hasRating(View view, int depth) {
@@ -210,13 +255,13 @@ final class ActionButtonSpacing {
             }
             var item = actions.get(index).getContent();
             if (item.hasSubscribeButton()) continue;
-            if (compact || SHAPE != ButtonShape.ORIGINAL) buttons.add(child);
+            if (compact || SHAPE != ButtonShape.ORIGINAL || RATING_SHAPE != ControlShape.ORIGINAL) buttons.add(child);
             if (iconsOnly && (item.hasDownloadButton() || item.hasClipButton() || item.hasSaveButton()
                     || item.hasOverflow() || (item.hasButton() && !item.getButton().getIconName().isEmpty()))) {
                 hideExternalLabel(child, 0);
             }
         }
-        if ((compact || SHAPE != ButtonShape.ORIGINAL) && buttons.isEmpty() && group.getChildCount() == actions.size()
+        if ((compact || SHAPE != ButtonShape.ORIGINAL || RATING_SHAPE != ControlShape.ORIGINAL) && buttons.isEmpty() && group.getChildCount() == actions.size()
                 && actions.size() >= 2 && group.getHeight() <= Dim.dp(64)) {
             // Some versions omit the node key paths. Only accept a complete horizontal
             // row of action cells, never a nested pair of Like and Dislike controls.
@@ -263,7 +308,7 @@ final class ActionButtonSpacing {
                 offset = 0;
                 continue;
             }
-            int inset = SHAPE != ButtonShape.ORIGINAL && !hasRating(button, 0) ? ActionButtonOutline.apply(button, SHAPE) : 0;
+            int inset = applyShape(button);
             if (previous != null) {
                 if (previous.getBottom() <= button.getTop() || previous.getTop() >= button.getBottom()) return;
                 if (compact) {
