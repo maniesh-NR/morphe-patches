@@ -462,7 +462,7 @@ final class ChannelSubscriberCount implements LineHeightSpan {
         if (depth > 6) return null;
         if (group.getChildCount() == 2) {
             for (int i = 0; i < 2; i++) {
-                if (!(group.getChildAt(i) instanceof ViewGroup header) || !header.isClickable()) continue;
+                if (!(group.getChildAt(i) instanceof ViewGroup header)) continue;
                 View avatar = findAvatar(header);
                 if (avatar == null) continue;
                 View control = findSubscriptionControl(group.getChildAt(1 - i));
@@ -470,8 +470,14 @@ final class ChannelSubscriberCount implements LineHeightSpan {
                         || control.getHeight() > Dim.dp(48)) continue;
                 String name = VideoInformation.getChannelName();
                 CharSequence desc = channelDescription(header);
-                if (desc == null || (!ENGLISH_HEADER.matcher(desc).matches()
-                        && (name.isEmpty() || !desc.toString().contains(name)))) continue;
+                CharSequence controlDesc = channelDescription(control);
+                // Signed-in Classic One-Row can expose only an unlabelled, non-clickable avatar.
+                // The native bell or Subscribe control carries the channel name instead.
+                boolean headerMatches = desc != null && (ENGLISH_HEADER.matcher(desc).matches()
+                        || (!name.isEmpty() && desc.toString().contains(name)));
+                boolean controlMatches = controlDesc != null && ((!name.isEmpty() && controlDesc.toString().contains(name))
+                        || controlDesc.toString().contains("Tap to change your notification setting for "));
+                if (!(headerMatches && header.isClickable()) && !controlMatches) continue;
                 return new ChannelCell(header, avatar, control);
             }
         }
