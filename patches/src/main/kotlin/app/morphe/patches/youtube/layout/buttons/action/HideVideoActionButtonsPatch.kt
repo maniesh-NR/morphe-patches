@@ -80,6 +80,7 @@ val hideVideoActionButtonsPatch = patch(
                             ListPreference("morphe_portrait_subscriber_count_position"),
                             ListPreference("morphe_portrait_rating_shape"),
                             ListPreference("morphe_portrait_subscribe_shape"),
+                            SwitchPreference("morphe_compact_portrait_bell", summary = true),
                             SwitchPreference("morphe_compact_action_button_spacing", summary = true),
                             SwitchPreference("morphe_hide_action_button_labels", summary = true),
                             ListPreference("morphe_portrait_button_shape"),

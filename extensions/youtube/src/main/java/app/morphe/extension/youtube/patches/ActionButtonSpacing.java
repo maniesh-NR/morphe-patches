@@ -8,6 +8,7 @@
 package app.morphe.extension.youtube.patches;
 
 import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.SHAPE;
+import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.COMPACT_BELL;
 import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.RATING_SHAPE;
 import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.SUBSCRIBE_SHAPE;
 import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.SINGLE_ROW;
@@ -57,7 +58,7 @@ final class ActionButtonSpacing {
 
     static void onLayout(ViewGroup host, boolean compact, boolean iconsOnly) throws InvalidProtocolBufferException {
         if (SHAPE != ButtonShape.ORIGINAL || RATING_SHAPE != ControlShape.ORIGINAL || SUBSCRIBE_SHAPE != ControlShape.ORIGINAL) ActionButtonOutline.restore(host);
-        boolean adjust = compact || SHAPE != ButtonShape.ORIGINAL || SINGLE_ROW
+        boolean adjust = compact || COMPACT_BELL || SHAPE != ButtonShape.ORIGINAL || SINGLE_ROW
                 || RATING_SHAPE != ControlShape.ORIGINAL || SUBSCRIBE_SHAPE != ControlShape.ORIGINAL;
         // Litho mounts each action inside a wrapper owned by the RecyclerView.
         // Some app versions use the host itself as the list item.
@@ -133,7 +134,7 @@ final class ActionButtonSpacing {
                 break;
             }
         }
-        if (first < 0 && (SHAPE != ButtonShape.ORIGINAL || SINGLE_ROW || SUBSCRIBE_SHAPE != ControlShape.ORIGINAL)) {
+        if (first < 0 && (COMPACT_BELL || SHAPE != ButtonShape.ORIGINAL || SINGLE_ROW || SUBSCRIBE_SHAPE != ControlShape.ORIGINAL)) {
             // A hidden rating pair leaves no rating anchor. Start with the first
             // identified action, skipping any channel or subscription cell.
             for (int i = 0; i < cells.size(); i++) {
@@ -147,7 +148,7 @@ final class ActionButtonSpacing {
         int shift = 0;
         // The Classic channel cell contains both the avatar and native subscription control.
         // Its overlay must move with the cell when the RecyclerView scrolls.
-        if (first > 0 && (SINGLE_ROW || SUBSCRIBE_SHAPE != ControlShape.ORIGINAL)) {
+        if (first > 0 && (SINGLE_ROW || COMPACT_BELL || SUBSCRIBE_SHAPE != ControlShape.ORIGINAL)) {
             View channel = cells.get(first - 1);
             if (channel instanceof ViewGroup group) {
                 int saved = ChannelSubscriberCount.styleSingleCell(group, SINGLE_ROW_COMPACT);

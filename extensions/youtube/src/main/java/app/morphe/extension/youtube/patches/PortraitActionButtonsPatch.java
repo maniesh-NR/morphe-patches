@@ -29,6 +29,9 @@ public final class PortraitActionButtonsPatch {
     static final SubscriberCountPosition COUNT_POSITION = Settings.PORTRAIT_SUBSCRIBER_COUNT_POSITION.get();
     static final ControlShape RATING_SHAPE = ENABLED ? Settings.PORTRAIT_RATING_SHAPE.get() : ControlShape.ORIGINAL;
     static final ControlShape SUBSCRIBE_SHAPE = ENABLED ? Settings.PORTRAIT_SUBSCRIBE_SHAPE.get() : ControlShape.ORIGINAL;
+    static final boolean COMPACT_BELL = ENABLED && Settings.COMPACT_PORTRAIT_BELL.get()
+            && !Settings.HIDE_CHANNEL_PROFILE_BUTTON.get() && !Settings.HIDE_CHANNEL_PROFILE_SUBSCRIBE_BUTTON.get()
+            && !Settings.HIDE_CHANNEL_BAR.get();
     static final boolean COMPACT = ENABLED && Settings.COMPACT_ACTION_BUTTON_SPACING.get();
     static final boolean ICONS_ONLY = ENABLED && Settings.HIDE_ACTION_BUTTON_LABELS.get();
 
@@ -71,11 +74,11 @@ public final class PortraitActionButtonsPatch {
 
     /** Injection point. */
     public static void onLayout(ViewGroup host) {
-        if (!COMPACT && !SINGLE_ROW && !SHOW_SUBSCRIBERS && !ICONS_ONLY
+        if (!COMPACT && !COMPACT_BELL && !SINGLE_ROW && !SHOW_SUBSCRIBERS && !ICONS_ONLY
                 && RATING_SHAPE == ControlShape.ORIGINAL && SUBSCRIBE_SHAPE == ControlShape.ORIGINAL) return;
         try {
-            if (!SINGLE_ROW && (SHOW_SUBSCRIBERS || SUBSCRIBE_SHAPE != ControlShape.ORIGINAL)) ChannelSubscriberCount.onLayout(host);
-            if (COMPACT || ICONS_ONLY || SINGLE_ROW || RATING_SHAPE != ControlShape.ORIGINAL
+            if (!SINGLE_ROW && (SHOW_SUBSCRIBERS || COMPACT_BELL || SUBSCRIBE_SHAPE != ControlShape.ORIGINAL)) ChannelSubscriberCount.onLayout(host);
+            if (COMPACT || COMPACT_BELL || ICONS_ONLY || SINGLE_ROW || RATING_SHAPE != ControlShape.ORIGINAL
                     || SUBSCRIBE_SHAPE != ControlShape.ORIGINAL) ActionButtonSpacing.onLayout(host, COMPACT, ICONS_ONLY);
         } catch (Exception ex) {
             Logger.printException(() -> "Portrait action button layout failure", ex);

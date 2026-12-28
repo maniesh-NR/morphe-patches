@@ -681,6 +681,8 @@ To fix this, turn on \'Spoof video streams\' and change the \'Default client\' t
     <string name="morphe_portrait_subscriber_count_position_under">Under Subscribe or bell</string>
     <string name="morphe_portrait_rating_shape_title">Like and Dislike container shape</string>
     <string name="morphe_portrait_subscribe_shape_title">Subscribe and bell button shape</string>
+    <string name="morphe_compact_portrait_bell_title">Compact notification bell</string>
+    <string name="morphe_compact_portrait_bell_summary">Makes the notification bell narrower, with a larger bell icon above a wide, shallow arrow. Works independently of subscriber count and button spacing.</string>
     <string name="morphe_portrait_control_rounded">Rounded rectangle</string>
     <string name="morphe_portrait_control_rectangle">Rectangle</string>
     <string name="morphe_compact_action_button_spacing_title">Reduce button spacing</string>

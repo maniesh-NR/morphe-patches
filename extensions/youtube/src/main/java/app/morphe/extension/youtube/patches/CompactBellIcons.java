@@ -37,10 +37,17 @@ final class CompactBellIcons extends Drawable implements View.OnAttachStateChang
     private final float arrowAlpha;
     private final RectF bellBounds;
     private final RectF arrowBounds;
+    // Standalone layout owns its horizontal scale; the single-row layout manages its own.
+    private final float originalScaleX;
+    private final float appliedScaleX;
+    private final boolean ownsScale;
 
-    private CompactBellIcons(ImageView bell, ImageView arrow, View control, float scaleX, float scaleY) {
+    private CompactBellIcons(ImageView bell, ImageView arrow, View control, float scaleX, float scaleY, boolean ownsScale) {
         this.bell = new WeakReference<>(bell);
         this.arrow = new WeakReference<>(arrow);
+        this.ownsScale = ownsScale;
+        originalScaleX = control.getScaleX();
+        appliedScaleX = scaleX;
         bellAlpha = bell.getAlpha();
         arrowAlpha = arrow.getAlpha();
         float height = control.getHeight() * scaleY;
@@ -61,11 +68,12 @@ final class CompactBellIcons extends Drawable implements View.OnAttachStateChang
                 (width + iconWidth) / (2 * scaleX), (top + iconHeight) / scaleY);
     }
 
-    static void apply(View control, float scaleX, float scaleY) {
-        restore(control);
-        if (!(control instanceof ViewGroup group) || scaleX <= 0 || scaleY <= 0) return;
+    private record IconPair(ImageView bell, ImageView arrow) {}
+
+    private static IconPair findPair(View control) {
+        if (!(control instanceof ViewGroup group)) return null;
         List<ImageView> icons = new ArrayList<>(2);
-        if (!collect(group, icons, 0) || icons.size() != 2) return;
+        if (!collect(group, icons, 0) || icons.size() != 2) return null;
         ImageView first = icons.get(0);
         ImageView second = icons.get(1);
         Rect a = new Rect(0, 0, first.getWidth(), first.getHeight());
@@ -74,7 +82,7 @@ final class CompactBellIcons extends Drawable implements View.OnAttachStateChang
         group.offsetDescendantRectToMyCoords(second, b);
         // Only restack a side-by-side icon pair; do not guess at a flattened icon or replace text buttons.
         if (Math.abs(a.centerY() - b.centerY()) > Math.min(a.height(), b.height()) / 2
-                || Math.abs(a.centerX() - b.centerX()) < Math.min(a.width(), b.width()) / 2) return;
+                || Math.abs(a.centerX() - b.centerX()) < Math.min(a.width(), b.width()) / 2) return null;
         boolean rtl = ViewDirection.isRightToLeft(control);
         boolean firstIsBell = rtl ? a.centerX() > b.centerX() : a.centerX() < b.centerX();
         // The native chevron is sometimes a smaller drawable or ImageView. Prefer that evidence.
@@ -82,9 +90,35 @@ final class CompactBellIcons extends Drawable implements View.OnAttachStateChang
         else if (b.height() > a.height() * 1.3f) firstIsBell = false;
         ImageView bell = firstIsBell ? first : second;
         ImageView arrow = firstIsBell ? second : first;
-        CompactBellIcons overlay = new CompactBellIcons(bell, arrow, control, scaleX, scaleY);
-        bell.setAlpha(0f);
-        arrow.setAlpha(0f);
+        return new IconPair(bell, arrow);
+    }
+
+    static boolean isSupported(View control) {
+        return findPair(control) != null;
+    }
+
+    static void applyStandalone(View control) {
+        restore(control);
+        IconPair pair = findPair(control);
+        if (pair == null) return;
+        float sx = control.getScaleX();
+        float sy = control.getScaleY();
+        float compactX = ActionButtonGeometry.compactBellScaleX(control.getWidth(), control.getHeight(), sx, sy);
+        applyPair(control, pair, compactX, sy, true);
+    }
+
+    static void apply(View control, float scaleX, float scaleY) {
+        restore(control);
+        IconPair pair = findPair(control);
+        if (pair != null) applyPair(control, pair, scaleX, scaleY, false);
+    }
+
+    private static void applyPair(View control, IconPair pair, float scaleX, float scaleY, boolean ownsScale) {
+        if (scaleX <= 0 || scaleY <= 0) return;
+        CompactBellIcons overlay = new CompactBellIcons(pair.bell(), pair.arrow(), control, scaleX, scaleY, ownsScale);
+        if (ownsScale) control.setScaleX(scaleX);
+        pair.bell().setAlpha(0f);
+        pair.arrow().setAlpha(0f);
         active.put(control, overlay);
         control.getOverlay().add(overlay);
         control.addOnAttachStateChangeListener(overlay);
@@ -114,6 +148,9 @@ final class CompactBellIcons extends Drawable implements View.OnAttachStateChang
         if (overlay == null) return;
         control.getOverlay().remove(overlay);
         control.removeOnAttachStateChangeListener(overlay);
+        if (overlay.ownsScale && control.getScaleX() == overlay.appliedScaleX) {
+            control.setScaleX(overlay.originalScaleX);
+        }
         ImageView bell = overlay.bell.get();
         ImageView arrow = overlay.arrow.get();
         if (bell != null && bell.getAlpha() == 0f) bell.setAlpha(overlay.bellAlpha);

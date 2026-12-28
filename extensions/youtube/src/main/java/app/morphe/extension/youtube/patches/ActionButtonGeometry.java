@@ -39,6 +39,12 @@ final class ActionButtonGeometry {
         return height <= 0 ? 1f : Math.min(0.8f, Math.max(0.1f, (avatarMidline - gap) / (float) height));
     }
 
+    /** Never widen an already narrow bell; make wider controls roughly square. */
+    static float compactBellScaleX(int width, int height, float scaleX, float scaleY) {
+        if (width <= 0 || height <= 0 || scaleX <= 0 || scaleY <= 0) return scaleX;
+        return Math.min(scaleX, height * scaleY * 1.15f / width);
+    }
+
     // Sizes in final screen coordinates, before compensating for the parent's scale.
     static float compactBellSize(float width, float height) {
         return Math.min(width * 0.86f, height * 0.80f);

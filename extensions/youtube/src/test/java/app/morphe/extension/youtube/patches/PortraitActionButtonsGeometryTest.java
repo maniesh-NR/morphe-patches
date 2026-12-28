@@ -59,6 +59,19 @@ public class PortraitActionButtonsGeometryTest {
     }
 
     @Test
+    public void compactBellWidthDoesNotDependOnCountOrSpacing() {
+        // Normal-height bell when neither the count nor spacing options are enabled.
+        assertEquals(32f * 1.15f / 64f,
+                ActionButtonGeometry.compactBellScaleX(64, 32, 1f, 1f), 0.001f);
+        // The same switch also works with the raised, scaled single-row count.
+        assertEquals(32f * 0.625f * 1.15f / 64f,
+                ActionButtonGeometry.compactBellScaleX(64, 32, 0.86f, 0.625f), 0.001f);
+        // A native bell that is already narrow must not be expanded.
+        assertEquals(0.86f, ActionButtonGeometry.compactBellScaleX(24, 44, 0.86f, 1f), 0.001f);
+        assertEquals(1f, ActionButtonGeometry.compactBellScaleX(0, 32, 1f, 1f), 0f);
+    }
+
+    @Test
     public void compactBellAndArrowFitInsideReducedControl() {
         for (float width : new float[]{20, 36, 56}) {
             for (float height : new float[]{22, 28, 32}) {

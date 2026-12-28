@@ -9,6 +9,7 @@ package app.morphe.extension.youtube.patches;
 
 import static app.morphe.extension.shared.StringRef.str;
 import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.COUNT_POSITION;
+import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.COMPACT_BELL;
 import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.SHOW_SUBSCRIBERS;
 import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.SUBSCRIBERS_SUFFIX;
 import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.SINGLE_ROW;
@@ -248,6 +249,7 @@ final class ChannelSubscriberCount implements LineHeightSpan {
             if (!currentChannel.isEmpty() && !name.replace("\uFFFC", "").trim().equals(currentChannel)
                     && (description == null || !description.toString().contains(currentChannel))) continue;
             styleSubscription(nativeControl);
+            if (COMPACT_BELL) CompactBellIcons.applyStandalone(nativeControl);
             if (!SHOW_SUBSCRIBERS) return true;
             if (value.isEmpty()) {
                 String id = VideoInformation.getChannelId();
@@ -508,7 +510,10 @@ final class ChannelSubscriberCount implements LineHeightSpan {
         if (channel == null) return -1;
         View control = channel.control();
         styleSubscription(control);
-        if (!SINGLE_ROW && !compact) return 0;
+        if (!SINGLE_ROW && !compact) {
+            if (COMPACT_BELL) CompactBellIcons.applyStandalone(control);
+            return 0;
+        }
 
         Rect avatar = new Rect(0, 0, channel.avatar().getWidth(), channel.avatar().getHeight());
         cell.offsetDescendantRectToMyCoords(channel.avatar(), avatar);
@@ -550,6 +555,13 @@ final class ChannelSubscriberCount implements LineHeightSpan {
         float scale = label == null ? 1f : ActionButtonGeometry.singleRowScale(bounds.height(), midline, gap);
         // Keep the full original width for click handling/label legibility.
         float scaleX = label == null ? 1f : Math.max(scale, 0.86f);
+        boolean compactBell = COMPACT_BELL && CompactBellIcons.isSupported(control);
+        float originalScaleX = control.getScaleX();
+        float originalScaleY = control.getScaleY();
+        if (compactBell && originalScaleX > 0) {
+            scaleX = ActionButtonGeometry.compactBellScaleX(control.getWidth(), control.getHeight(),
+                    originalScaleX * scaleX, originalScaleY * scale) / originalScaleX;
+        }
         int visibleWidth = Math.round(bounds.width() * scaleX);
         if (label != null) visibleWidth = Math.max(visibleWidth, label.getMeasuredWidth());
         int nativeGap = rtl ? avatar.left - bounds.right : bounds.left - avatar.right;
@@ -568,7 +580,7 @@ final class ChannelSubscriberCount implements LineHeightSpan {
         control.setTranslationY(oy + dy);
         control.setScaleX(sx * scaleX);
         control.setScaleY(sy * scale);
-        if (scale < 1f) CompactBellIcons.apply(control, sx * scaleX, sy * scale);
+        if (compactBell) CompactBellIcons.apply(control, sx * scaleX, sy * scale);
         singleControls.put(cell, new SingleControl(new WeakReference<>(control), ox, oy, sx, sy,
                 ox + dx, oy + dy, sx * scaleX, sy * scale));
         int trailingGap = Math.round(rtl ? bounds.centerX() + dx - visibleWidth / 2f
