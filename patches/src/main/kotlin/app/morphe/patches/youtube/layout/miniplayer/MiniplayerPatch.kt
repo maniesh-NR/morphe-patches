@@ -120,6 +120,7 @@ val miniplayerPatch = patch(
                     tag = "app.morphe.extension.youtube.patches.MiniplayerFooterWidthPreference",
                     inputType = InputType.NUMBER
                 )
+                preferences += SwitchPreference("morphe_miniplayer_drag_corners", summary = true)
                 preferences += SwitchPreference("morphe_miniplayer_classic_next")
                 preferences += SwitchPreference("morphe_miniplayer_classic_close")
                 preferences += SwitchPreference("morphe_miniplayer_classic_play_corner")

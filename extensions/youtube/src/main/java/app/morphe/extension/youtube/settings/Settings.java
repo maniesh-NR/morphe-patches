@@ -869,6 +869,7 @@ public class Settings extends SharedYouTubeSettings {
     public static final BooleanSetting MINIPLAYER_DISABLE_ROUNDED_CORNERS = new BooleanSetting("morphe_miniplayer_disable_rounded_corners", FALSE, true, new MiniplayerAnyModernAvailability());
     public static final BooleanSetting MINIPLAYER_FOOTER = new BooleanSetting("morphe_miniplayer_footer", FALSE, true, new MiniplayerMinimalBar2Availability());
     public static final IntegerSetting MINIPLAYER_FOOTER_WIDTH = new IntegerSetting("morphe_miniplayer_footer_width", 280, true, new MiniplayerFooterAvailability());
+    public static final BooleanSetting MINIPLAYER_DRAG_CORNERS = new BooleanSetting("morphe_miniplayer_drag_corners", FALSE, true, new MiniplayerFooterAvailability());
     public static final BooleanSetting MINIPLAYER_CLASSIC_NEXT = new BooleanSetting("morphe_miniplayer_classic_next", TRUE, true, new ClassicMiniplayerAvailability());
     public static final BooleanSetting MINIPLAYER_CLASSIC_CLOSE = new BooleanSetting("morphe_miniplayer_classic_close", TRUE, true, new ClassicMiniplayerAvailability());
     public static final BooleanSetting MINIPLAYER_CLASSIC_PLAY_CORNER = new BooleanSetting("morphe_miniplayer_classic_play_corner", FALSE, true, new ClassicMiniplayerAvailability());

@@ -13,6 +13,44 @@ import static org.junit.Assert.assertEquals;
 
 public class MiniplayerFooterWidthTest {
     @Test
+    public void everyCornerResizesInBothDirectionsFromItsStartingWidth() {
+        var drag = new MiniplayerFooterWidth.CornerDrag();
+        for (int x : new int[]{-1, 1}) {
+            for (int y : new int[]{-1, 1}) {
+                drag.begin(x < 0 ? 16 : 264, y < 0 ? 16 : 142, 280, 158, 32, 280);
+                assertEquals(0, drag.width(3, 4, 8));
+                assertEquals(320, drag.width(x * 20, 0, 8));
+                assertEquals(240, drag.width(-x * 20, 0, 8));
+                assertEquals(312, drag.width(0, y * 18, 8));
+                assertEquals(248, drag.width(0, -y * 18, 8));
+                assertEquals(320, drag.width(x * 20, y * 18, 8));
+                assertEquals(280, drag.width(0, 0, 8));
+            }
+        }
+    }
+
+    @Test
+    public void ordinarySwipesAndCancelledDragsDoNotResize() {
+        var drag = new MiniplayerFooterWidth.CornerDrag();
+        drag.begin(140, 4, 280, 158, 32, 280);
+        assertEquals(0, drag.width(0, 60, 8));
+        drag.begin(4, 79, 280, 158, 32, 280);
+        assertEquals(0, drag.width(50, 0, 8));
+        drag.begin(8, 10, 280, 158, 32, 280);
+        assertEquals(340, drag.width(-30, 0, 8));
+        drag.reset();
+        assertEquals(0, drag.width(-40, 0, 8));
+    }
+
+    @Test
+    public void cornerDragsRespectPinchLimitsEvenPastZero() {
+        var drag = new MiniplayerFooterWidth.CornerDrag();
+        drag.begin(275, 200, 280, 210, 32, 280);
+        assertEquals(170, resolve(360, 344, 1, 280, drag.width(-300, 0, 8)));
+        assertEquals(344, resolve(360, 344, 1, 280, drag.width(300, 0, 8)));
+    }
+
+    @Test
     public void sliderSupportsExactEntryAndReset() {
         assertEquals(170, MiniplayerFooterWidth.sliderWidth("170"));
         assertEquals(281, MiniplayerFooterWidth.sliderWidth("281"));

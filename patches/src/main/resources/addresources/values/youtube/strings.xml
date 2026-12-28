@@ -1909,6 +1909,8 @@ To show the \'Audio Track\' menu, change \'Spoof video streams\' to any client e
     <string name="morphe_miniplayer_classic_previous_title">Show previous button at lower left</string>
     <string name="morphe_miniplayer_classic_progress_title">Show playback progress</string>
     <string name="morphe_miniplayer_classic_opacity_title">Overlay button opacity</string>
+    <string name="morphe_miniplayer_drag_corners_title">Drag corners to resize</string>
+    <string name="morphe_miniplayer_drag_corners_summary">Drag any corner outward to enlarge the miniplayer or inward to shrink it. Tap a corner button to use it as usual</string>
     <string name="morphe_miniplayer_footer_title">Show controls below video</string>
     <string name="morphe_miniplayer_footer_summary">Show the title, channel and playback controls in a bar below the video in Minimal 2</string>
     <string name="morphe_miniplayer_footer_width_title">Initial size</string>

@@ -564,16 +564,23 @@ public final class MinimalMiniplayerPatch {
                             return true;
                         }
                     }) : null;
+            final boolean dragCorners = FOOTER && Settings.MINIPLAYER_DRAG_CORNERS.get();
+            final int dragSlop = android.view.ViewConfiguration.get(controlsLayout.getContext()).getScaledTouchSlop();
             View.OnTouchListener gesture = new View.OnTouchListener() {
                 float downX;
                 float downY;
+                final MiniplayerFooterWidth.CornerDrag corner = new MiniplayerFooterWidth.CornerDrag();
+                final int[] origin = new int[2];
                 boolean ignoreGesture;
 
                 @Override
                 public boolean onTouch(View view, MotionEvent event) {
                     if (scale != null) {
                         scale.onTouchEvent(event);
-                        if (event.getPointerCount() > 1) ignoreGesture = true;
+                        if (event.getPointerCount() > 1) {
+                            corner.reset();
+                            ignoreGesture = true;
+                        }
                     }
                     switch (event.getActionMasked()) {
                         case MotionEvent.ACTION_DOWN:
@@ -581,14 +588,36 @@ public final class MinimalMiniplayerPatch {
                             ignoreGesture = !isPlayerMinimized();
                             downX = event.getRawX();
                             downY = event.getRawY();
+                            corner.reset();
+                            if (dragCorners && !ignoreGesture && !morphing && barShapeApplied) {
+                                controlsLayout.getLocationOnScreen(origin);
+                                float y = downY - origin[1];
+                                int height = controlsLayout.getHeight();
+                                // Both the video corners and the bottom of the footer are handles.
+                                int videoHeight = height - BAR_HEIGHT;
+                                if (y < videoHeight) height = videoHeight;
+                                corner.begin(downX - origin[0], y, controlsLayout.getWidth(),
+                                        height, Dim.dp(32), currentBounds.width());
+                            }
                             return true;
 
                         case MotionEvent.ACTION_CANCEL:
+                            corner.reset();
                             ignoreGesture = true;
                             return true;
 
+                        case MotionEvent.ACTION_MOVE:
                         case MotionEvent.ACTION_UP:
                             if (ignoreGesture || !isPlayerMinimized()) return true;
+                            int width = corner.width(event.getRawX() - downX, event.getRawY() - downY, dragSlop);
+                            if (width > 0) {
+                                if (!morphing && barShapeApplied && width != resizedWidth) {
+                                    resizedWidth = width;
+                                    reapplyBarBounds();
+                                }
+                                return true;
+                            }
+                            if (event.getActionMasked() == MotionEvent.ACTION_MOVE) return true;
 
                             final float draggedUp = downY - event.getRawY();
 
@@ -624,6 +653,11 @@ public final class MinimalMiniplayerPatch {
                 }
             };
             controlsLayout.setOnTouchListener(gesture);
+            if (dragCorners && !CLASSIC_SELECTED) {
+                controlsLayout.setMotionEventSplittingEnabled(false);
+                if (playPause != null) playPause.setOnTouchListener(gesture);
+                if (close != null) close.setOnTouchListener(gesture);
+            }
             if (CLASSIC_SELECTED) {
                 controlsLayout.post(() -> {
                     try {
