@@ -45,6 +45,13 @@ public class PortraitActionButtonsGeometryTest {
     }
 
     @Test
+    public void centersAsymmetricDownloadIcon() {
+        assertEquals(11f, ActionButtonGeometry.centerIcon(106, 21, 42), 0f);
+        assertEquals(0f, ActionButtonGeometry.centerIcon(84, 21, 42), 0f);
+        assertEquals(-11f, ActionButtonGeometry.centerIcon(106, 43, 42), 0f);
+    }
+
+    @Test
     public void eachShapeHasItsOwnCornerRadius() {
         assertEquals(22f, ButtonShape.ORIGINAL.radius(44), 0f);
         assertEquals(22f, ButtonShape.CIRCLE.radius(44), 0f);

@@ -105,6 +105,18 @@ final class ChannelSubscriberCount implements LineHeightSpan {
                     if (!host.isAttachedToWindow()) return;
                     try {
                         updateRow(host);
+                        // A component can mount its accessibility text after the first
+                        // posted layout. Retry once, only for a plausible channel row.
+                        if (!overlays.containsKey(host) && hasChannelHeader(host)) {
+                            host.postDelayed(() -> {
+                                if (!host.isAttachedToWindow() || overlays.containsKey(host)) return;
+                                try {
+                                    updateRow(host);
+                                } catch (Exception ex) {
+                                    Logger.printException(() -> "Deferred portrait channel layout failure", ex);
+                                }
+                            }, 150);
+                        }
                     } catch (Exception ex) {
                         Logger.printException(() -> "Portrait channel layout failure", ex);
                     }
@@ -150,6 +162,16 @@ final class ChannelSubscriberCount implements LineHeightSpan {
         bindMarkedName(host, host, root == null ? 0 : 6);
     }
 
+    private static boolean hasChannelHeader(ViewGroup row) {
+        if (row.getChildCount() != 2) return false;
+        for (int i = 0; i < 2; i++) {
+            if (row.getChildAt(i) instanceof ViewGroup header && header.isClickable()
+                    && header.getChildCount() == 1 && header.getChildAt(0) instanceof ImageView avatar
+                    && avatar.getWidth() >= Dim.dp(24)) return true;
+        }
+        return false;
+    }
+
     private static boolean moveLithoCount(ViewGroup row) {
         // Litho can flatten both strings into immutable text on the avatar host.
         // The original host remains the click and accessibility target.
@@ -173,12 +195,13 @@ final class ChannelSubscriberCount implements LineHeightSpan {
                 else if (SHORT_COUNT.matcher(text).matches()) value = text;
             }
             CharSequence description = header.getContentDescription();
-            if (description == null && value.isEmpty()) {
+            if (description == null || description.length() == 0 || value.isEmpty()) {
                 var node = header.createAccessibilityNodeInfo();
-                description = node.getContentDescription();
+                CharSequence accessible = node.getContentDescription();
+                if (accessible != null && accessible.length() > 0) description = accessible;
                 node.recycle();
             }
-            if (description != null && value.isEmpty()) {
+            if (description != null && (value.isEmpty() || name.isEmpty() || !description.toString().contains(name))) {
                 var matcher = ENGLISH_HEADER.matcher(description);
                 if (matcher.matches()) {
                     name = matcher.group(1);

@@ -30,6 +30,10 @@ final class ActionButtonGeometry {
         return rtl ? offset + saved : offset - saved;
     }
 
+    static float centerIcon(int width, int iconLeft, int iconWidth) {
+        return (width - iconWidth) / 2f - iconLeft;
+    }
+
     // Keep the subscription control within the channel row while leaving a gap
     // above the count. The control can have a different height in the bell state.
     static int subscriptionControlLift(int controlTop, int controlBottom, int countTop, int gap) {

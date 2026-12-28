@@ -16,6 +16,7 @@ import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.widget.ImageView;
 
+import java.lang.ref.WeakReference;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -32,6 +33,9 @@ final class ActionButtonOutline extends ViewOutlineProvider {
     private final int inset;
     private final float radius;
     private final ShapeDrawable corners;
+    private final WeakReference<View> icon;
+    private final float originalIconTranslation;
+    private final float centeredIconTranslation;
 
     private ActionButtonOutline(View button, ButtonShape shape) {
         previous = button.getOutlineProvider();
@@ -40,6 +44,15 @@ final class ActionButtonOutline extends ViewOutlineProvider {
         int h = button.getHeight();
         inset = shape.inset(w, h);
         radius = shape.radius(h);
+        // Download can reserve asymmetric space for its removed text label.
+        // Center the native icon in the new outline without replacing its drawable.
+        View child = button instanceof ViewGroup group && group.getChildCount() == 1
+                && group.getChildAt(0) instanceof ImageView ? group.getChildAt(0) : null;
+        icon = new WeakReference<>(child);
+        originalIconTranslation = child == null ? 0 : child.getTranslationX();
+        centeredIconTranslation = child == null ? 0
+                : ActionButtonGeometry.centerIcon(w, child.getLeft(), child.getWidth());
+        if (child != null) child.setTranslationX(centeredIconTranslation);
         if (shape == ButtonShape.CIRCLE) {
             corners = null;
         } else {
@@ -65,6 +78,10 @@ final class ActionButtonOutline extends ViewOutlineProvider {
     static void restore(View button) {
         ActionButtonOutline current = applied.remove(button);
         if (current == null) return;
+        View icon = current.icon.get();
+        if (icon != null && icon.getTranslationX() == current.centeredIconTranslation) {
+            icon.setTranslationX(current.originalIconTranslation);
+        }
         if (current.corners != null) button.getOverlay().remove(current.corners);
         if (button.getOutlineProvider() == current) {
             button.setOutlineProvider(current.previous);
@@ -82,7 +99,7 @@ final class ActionButtonOutline extends ViewOutlineProvider {
             int height = button.getHeight();
             if (button.isClickable() && height >= Dim.dp(24) && height <= Dim.dp(48)
                     && width >= height && width <= height * 3 / 2
-                    && ElementHostsPatch.getTexts(button).isEmpty()
+                    && ElementHostsPatch.getTexts(button).stream().allMatch(text -> text == null || text.toString().isBlank())
                     && ((group.getChildCount() == 1 && group.getChildAt(0) instanceof ImageView)
                         || (group.getChildCount() == 0 && ElementHostsPatch.getDrawnImages(button).size() == 1))) {
                 var outline = new ActionButtonOutline(button, shape);
