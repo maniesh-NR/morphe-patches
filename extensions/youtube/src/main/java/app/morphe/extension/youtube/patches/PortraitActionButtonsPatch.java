@@ -22,6 +22,7 @@ public final class PortraitActionButtonsPatch {
     static final boolean SHOW_SUBSCRIBERS = ENABLED && Settings.SHOW_ACTION_BAR_SUBSCRIBERS.get()
             && !Settings.HIDE_CHANNEL_PROFILE_BUTTON.get() && !Settings.HIDE_CHANNEL_PROFILE_SUBSCRIBE_BUTTON.get()
             && !Settings.HIDE_CHANNEL_BAR.get();
+    static final boolean SUBSCRIBERS_SUFFIX = SHOW_SUBSCRIBERS && Settings.PORTRAIT_SUBSCRIBERS_SUFFIX.get();
     static final boolean SINGLE_ROW = ENABLED && Settings.PORTRAIT_SINGLE_ROW.get()
             && !Utils.isTablet() && !Settings.DISABLE_LAYOUT_UPDATES.get();
     static final boolean SINGLE_ROW_COMPACT = SINGLE_ROW && Settings.COMPACT_PORTRAIT_SINGLE_ROW.get();

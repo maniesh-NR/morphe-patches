@@ -616,6 +616,8 @@ public class Settings extends SharedYouTubeSettings {
     public static final BooleanSetting CUSTOMIZE_PORTRAIT_BUTTONS = new BooleanSetting("morphe_customize_portrait_buttons", FALSE, true, parentNot(HIDE_ACTION_BAR));
     public static final BooleanSetting SHOW_ACTION_BAR_SUBSCRIBERS = new BooleanSetting("morphe_show_action_bar_subscribers", FALSE, true,
             parentsAll(parent(CUSTOMIZE_PORTRAIT_BUTTONS), parentNot(HIDE_CHANNEL_PROFILE_BUTTON), parentNot(HIDE_CHANNEL_PROFILE_SUBSCRIBE_BUTTON), parentNot(HIDE_CHANNEL_BAR)));
+    public static final BooleanSetting PORTRAIT_SUBSCRIBERS_SUFFIX = new BooleanSetting("morphe_portrait_subscribers_suffix", FALSE, true,
+            parentsAll(parent(CUSTOMIZE_PORTRAIT_BUTTONS), parent(SHOW_ACTION_BAR_SUBSCRIBERS)));
     public static final BooleanSetting PORTRAIT_SINGLE_ROW = new BooleanSetting("morphe_portrait_single_row", FALSE, true, parent(CUSTOMIZE_PORTRAIT_BUTTONS));
     public static final BooleanSetting COMPACT_PORTRAIT_SINGLE_ROW = new BooleanSetting("morphe_compact_portrait_single_row", FALSE, true,
             parentsAll(parent(CUSTOMIZE_PORTRAIT_BUTTONS), parent(PORTRAIT_SINGLE_ROW)));

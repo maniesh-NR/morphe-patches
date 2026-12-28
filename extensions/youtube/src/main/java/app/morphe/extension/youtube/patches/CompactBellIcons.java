@@ -1,0 +1,149 @@
+/*
+ * Copyright 2026 Morphe.
+ * https://github.com/MorpheApp/morphe-patches
+ *
+ * See the included NOTICE file for GPLv3 Section 7 terms that apply to this code.
+ */
+
+package app.morphe.extension.youtube.patches;
+
+import android.graphics.Canvas;
+import android.graphics.ColorFilter;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ImageView;
+
+import androidx.annotation.NonNull;
+
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
+
+import app.morphe.extension.shared.patches.ElementHostsPatch;
+import app.morphe.extension.shared.ui.ViewDirection;
+
+/** Restack the native notification artwork without replacing its button or click handler. */
+final class CompactBellIcons extends Drawable implements View.OnAttachStateChangeListener {
+    private static final Map<View, CompactBellIcons> active = new WeakHashMap<>();
+    private final WeakReference<ImageView> bell;
+    private final WeakReference<ImageView> arrow;
+    private final float bellAlpha;
+    private final float arrowAlpha;
+    private final RectF bellBounds;
+    private final RectF arrowBounds;
+
+    private CompactBellIcons(ImageView bell, ImageView arrow, View control, float scaleX, float scaleY) {
+        this.bell = new WeakReference<>(bell);
+        this.arrow = new WeakReference<>(arrow);
+        bellAlpha = bell.getAlpha();
+        arrowAlpha = arrow.getAlpha();
+        float height = control.getHeight() * scaleY;
+        float width = control.getWidth() * scaleX;
+        float bellSize = ActionButtonGeometry.compactBellSize(width, height);
+        float arrowSize = ActionButtonGeometry.compactArrowSize(width, height);
+        float gap = height * 0.04f;
+        float top = (height - bellSize - arrowSize - gap) / 2;
+        bellBounds = iconBounds(width, top, bellSize, scaleX, scaleY);
+        arrowBounds = iconBounds(width, top + bellSize + gap, arrowSize, scaleX, scaleY);
+        setBounds(0, 0, control.getWidth(), control.getHeight());
+    }
+
+    private static RectF iconBounds(float width, float top, float size, float scaleX, float scaleY) {
+        return new RectF((width - size) / (2 * scaleX), top / scaleY,
+                (width + size) / (2 * scaleX), (top + size) / scaleY);
+    }
+
+    static void apply(View control, float scaleX, float scaleY) {
+        restore(control);
+        if (!(control instanceof ViewGroup group) || scaleX <= 0 || scaleY <= 0) return;
+        List<ImageView> icons = new ArrayList<>(2);
+        if (!collect(group, icons, 0) || icons.size() != 2) return;
+        ImageView first = icons.get(0);
+        ImageView second = icons.get(1);
+        Rect a = new Rect(0, 0, first.getWidth(), first.getHeight());
+        Rect b = new Rect(0, 0, second.getWidth(), second.getHeight());
+        group.offsetDescendantRectToMyCoords(first, a);
+        group.offsetDescendantRectToMyCoords(second, b);
+        // Only restack a side-by-side icon pair; do not guess at a flattened icon or replace text buttons.
+        if (Math.abs(a.centerY() - b.centerY()) > Math.min(a.height(), b.height()) / 2
+                || Math.abs(a.centerX() - b.centerX()) < Math.min(a.width(), b.width()) / 2) return;
+        boolean rtl = ViewDirection.isRightToLeft(control);
+        boolean firstIsBell = rtl ? a.centerX() > b.centerX() : a.centerX() < b.centerX();
+        // The native chevron is sometimes a smaller drawable or ImageView. Prefer that evidence.
+        if (a.height() > b.height() * 1.3f) firstIsBell = true;
+        else if (b.height() > a.height() * 1.3f) firstIsBell = false;
+        ImageView bell = firstIsBell ? first : second;
+        ImageView arrow = firstIsBell ? second : first;
+        CompactBellIcons overlay = new CompactBellIcons(bell, arrow, control, scaleX, scaleY);
+        bell.setAlpha(0f);
+        arrow.setAlpha(0f);
+        active.put(control, overlay);
+        control.getOverlay().add(overlay);
+        control.addOnAttachStateChangeListener(overlay);
+    }
+
+    private static boolean collect(View view, List<ImageView> icons, int depth) {
+        if (depth > 6 || view.getVisibility() != View.VISIBLE) return true;
+        if (ElementHostsPatch.getTexts(view).stream().anyMatch(text -> text != null && !text.toString().isBlank())
+                || view instanceof android.widget.TextView text && text.length() != 0) return false;
+        if (view instanceof ImageView image) {
+            if (image.getDrawable() != null && !image.getDrawable().getBounds().isEmpty()
+                    && image.getWidth() > 0 && image.getHeight() > 0 && image.getAlpha() > 0) {
+                icons.add(image);
+            }
+            return icons.size() <= 2;
+        }
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (!collect(group.getChildAt(i), icons, depth + 1)) return false;
+            }
+        }
+        return true;
+    }
+
+    static void restore(View control) {
+        CompactBellIcons overlay = active.remove(control);
+        if (overlay == null) return;
+        control.getOverlay().remove(overlay);
+        control.removeOnAttachStateChangeListener(overlay);
+        ImageView bell = overlay.bell.get();
+        ImageView arrow = overlay.arrow.get();
+        if (bell != null && bell.getAlpha() == 0f) bell.setAlpha(overlay.bellAlpha);
+        if (arrow != null && arrow.getAlpha() == 0f) arrow.setAlpha(overlay.arrowAlpha);
+    }
+
+    @Override public void onViewAttachedToWindow(View view) {}
+    @Override public void onViewDetachedFromWindow(View view) { restore(view); }
+
+    @Override public void draw(@NonNull Canvas canvas) {
+        drawIcon(canvas, bell.get(), bellBounds);
+        drawIcon(canvas, arrow.get(), arrowBounds);
+    }
+
+    private static void drawIcon(Canvas canvas, ImageView image, RectF target) {
+        if (image == null || image.getDrawable() == null) return;
+        Drawable drawable = image.getDrawable();
+        Rect nativeBounds = drawable.getBounds();
+        if (nativeBounds.isEmpty()) return;
+        // Canvas scaling leaves the drawable's native state, tint and bounds unchanged.
+        int save = canvas.save();
+        float aspect = nativeBounds.width() / (float) nativeBounds.height();
+        float width = target.width() * Math.min(1f, aspect);
+        float height = target.height() * Math.min(1f, 1f / aspect);
+        canvas.translate(target.centerX() - width / 2, target.centerY() - height / 2);
+        canvas.scale(width / nativeBounds.width(), height / nativeBounds.height());
+        canvas.translate(-nativeBounds.left, -nativeBounds.top);
+        drawable.draw(canvas);
+        canvas.restoreToCount(save);
+    }
+
+    @Override public void setAlpha(int alpha) {}
+    @Override public void setColorFilter(ColorFilter filter) {}
+    @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+}

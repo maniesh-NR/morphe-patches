@@ -10,6 +10,7 @@ package app.morphe.extension.youtube.patches;
 import static app.morphe.extension.shared.StringRef.str;
 import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.COUNT_POSITION;
 import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.SHOW_SUBSCRIBERS;
+import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.SUBSCRIBERS_SUFFIX;
 import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.SINGLE_ROW;
 import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.SINGLE_ROW_COMPACT;
 import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.SUBSCRIBE_SHAPE;
@@ -389,15 +390,28 @@ final class ChannelSubscriberCount implements LineHeightSpan {
     }
 
     private static TextView makeLabel(ViewGroup row, String value) {
+        return makeLabel(row, value, row.getWidth() / 2);
+    }
+
+    private static TextView makeLabel(ViewGroup row, String value, int maxWidth) {
         TextView label = new TextView(row.getContext());
-        label.setText(value);
-        label.setContentDescription(str("morphe_action_button_subscribers", value));
+        String fullCount = str("morphe_action_button_subscribers", value);
+        label.setText(SUBSCRIBERS_SUFFIX ? fullCount : value);
+        label.setContentDescription(fullCount);
         label.setTextSize(10);
         label.setTextColor(ThemeUtils.getAppForegroundColor());
         label.setSingleLine();
         label.setIncludeFontPadding(false);
         label.setGravity(Gravity.CENTER);
-        label.measure(View.MeasureSpec.makeMeasureSpec(row.getWidth() / 2, View.MeasureSpec.AT_MOST),
+        maxWidth = Math.max(1, maxWidth);
+        if (SUBSCRIBERS_SUFFIX) {
+            // Keep the full suffix visible even in the narrower subscribed-channel cell.
+            float width = label.getPaint().measureText(fullCount);
+            if (width > maxWidth) label.setTextSize(Math.max(8f, 10f * maxWidth / width));
+            width = label.getPaint().measureText(fullCount);
+            if (width > maxWidth) label.setTextScaleX(maxWidth / width);
+        }
+        label.measure(View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
                 View.MeasureSpec.makeMeasureSpec(COUNT_HEIGHT, View.MeasureSpec.EXACTLY));
         return label;
     }
@@ -482,6 +496,7 @@ final class ChannelSubscriberCount implements LineHeightSpan {
         SingleControl old = singleControls.remove(cell);
         View previous = old == null ? null : old.view().get();
         if (previous != null) {
+            CompactBellIcons.restore(previous);
             if (previous.getTranslationX() == old.appliedX()) previous.setTranslationX(old.originalX());
             if (previous.getTranslationY() == old.appliedY()) previous.setTranslationY(old.originalY());
             if (previous.getScaleX() == old.appliedScaleX()) previous.setScaleX(old.originalScaleX());
@@ -527,7 +542,10 @@ final class ChannelSubscriberCount implements LineHeightSpan {
 
         int gap = Dim.dp(2);
         int midline = avatar.centerY();
-        TextView label = value.isEmpty() ? null : makeLabel(cell, value);
+        int labelStart = rtl ? 0 : avatar.right + gap;
+        int labelEnd = rtl ? avatar.left - gap : cell.getWidth();
+        TextView label = value.isEmpty() || labelEnd <= labelStart ? null
+                : makeLabel(cell, value, labelEnd - labelStart);
         // Gap between the button and count crosses the avatar's horizontal center.
         float scale = label == null ? 1f : ActionButtonGeometry.singleRowScale(bounds.height(), midline, gap);
         // Keep the full original width for click handling/label legibility.
@@ -537,7 +555,12 @@ final class ChannelSubscriberCount implements LineHeightSpan {
         int nativeGap = rtl ? avatar.left - bounds.right : bounds.left - avatar.right;
         int reduction = compact ? Math.max(0, nativeGap - gap) : 0;
         int inward = compact ? Math.max(0, (bounds.width() - visibleWidth) / 2) : 0;
-        float dx = (rtl ? 1 : -1) * (reduction + inward);
+        // Preserve the suffix's clearance from the avatar when it is wider than the button.
+        int labelWidth = label == null ? 0 : label.getMeasuredWidth();
+        int maxMove = rtl ? labelEnd - bounds.centerX() - labelWidth / 2
+                : bounds.centerX() - labelWidth / 2 - labelStart;
+        int move = label == null ? reduction + inward : Math.min(reduction + inward, Math.max(0, maxMove));
+        float dx = (rtl ? 1 : -1) * move;
         float dy = label == null ? 0 : midline - gap / 2f - bounds.height() * scale / 2f - bounds.centerY();
         float ox = control.getTranslationX(), oy = control.getTranslationY();
         float sx = control.getScaleX(), sy = control.getScaleY();
@@ -545,16 +568,19 @@ final class ChannelSubscriberCount implements LineHeightSpan {
         control.setTranslationY(oy + dy);
         control.setScaleX(sx * scaleX);
         control.setScaleY(sy * scale);
+        if (scale < 1f) CompactBellIcons.apply(control, sx * scaleX, sy * scale);
         singleControls.put(cell, new SingleControl(new WeakReference<>(control), ox, oy, sx, sy,
                 ox + dx, oy + dy, sx * scaleX, sy * scale));
+        int trailingGap = Math.round(rtl ? bounds.centerX() + dx - visibleWidth / 2f
+                : cell.getWidth() - bounds.centerX() - dx - visibleWidth / 2f);
         if (label != null) {
-            int left = Math.max(0, Math.min(cell.getWidth() - label.getMeasuredWidth(),
+            int left = Math.max(labelStart, Math.min(labelEnd - label.getMeasuredWidth(),
                     Math.round(bounds.centerX() + dx) - label.getMeasuredWidth() / 2));
             int top = Math.min(cell.getHeight() - COUNT_HEIGHT, midline + gap / 2);
             attachLabel(cell, cell, label, left, Math.max(0, top));
+            trailingGap = Math.min(trailingGap, rtl ? left : cell.getWidth() - left - labelWidth);
         }
-        int trailingGap = rtl ? bounds.left : cell.getWidth() - bounds.right;
-        return compact ? reduction + 2 * inward + Math.max(0, trailingGap - gap) : 0;
+        return compact ? Math.max(0, trailingGap - gap) : 0;
     }
 
     /** The last control can change width when Subscribe turns into the bell or the language changes. */

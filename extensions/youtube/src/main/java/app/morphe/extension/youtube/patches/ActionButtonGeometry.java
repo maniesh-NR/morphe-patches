@@ -39,6 +39,15 @@ final class ActionButtonGeometry {
         return height <= 0 ? 1f : Math.min(0.8f, Math.max(0.1f, (avatarMidline - gap) / (float) height));
     }
 
+    // Sizes in final screen coordinates, before compensating for the parent's scale.
+    static float compactBellSize(float width, float height) {
+        return Math.min(width * 0.8f, height * 0.68f);
+    }
+
+    static float compactArrowSize(float width, float height) {
+        return Math.min(width * 0.3f, height * 0.23f);
+    }
+
     // Keep the subscription control within the channel row while leaving a gap
     // above the count. The control can have a different height in the bell state.
     static int subscriptionControlLift(int controlTop, int controlBottom, int countTop, int gap) {

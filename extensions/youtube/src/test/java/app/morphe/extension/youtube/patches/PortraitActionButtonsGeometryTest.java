@@ -59,6 +59,19 @@ public class PortraitActionButtonsGeometryTest {
     }
 
     @Test
+    public void compactBellAndArrowFitInsideReducedControl() {
+        for (float width : new float[]{20, 36, 56}) {
+            for (float height : new float[]{22, 28, 32}) {
+                float bell = ActionButtonGeometry.compactBellSize(width, height);
+                float arrow = ActionButtonGeometry.compactArrowSize(width, height);
+                org.junit.Assert.assertTrue(bell > arrow * 2);
+                org.junit.Assert.assertTrue(bell + arrow + height * 0.04f < height);
+                org.junit.Assert.assertTrue(bell < width && arrow < width);
+            }
+        }
+    }
+
+    @Test
     public void wideControlsHaveIndependentCornerShapes() {
         assertEquals(ButtonShape.ORIGINAL, ControlShape.ORIGINAL.outlineShape());
         assertEquals(ButtonShape.ROUNDED_SQUARE, ControlShape.ROUNDED_RECTANGLE.outlineShape());

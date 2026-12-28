@@ -669,6 +669,8 @@ To fix this, turn on \'Spoof video streams\' and change the \'Default client\' t
     <string name="morphe_show_action_bar_subscribers_title">Show subscriber count</string>
     <string name="morphe_action_button_subscribers">%s subscribers</string>
     <string name="morphe_show_action_bar_subscribers_summary">Shows the public subscriber count in the selected portrait layout. Requests the count from YouTube if not already available</string>
+    <string name="morphe_portrait_subscribers_suffix_title">Show subscribers suffix</string>
+    <string name="morphe_portrait_subscribers_suffix_summary">Appends subscribers after the subscriber count, for example 1.25M subscribers.</string>
     <string name="morphe_portrait_single_row_title">Keep portrait buttons in one row</string>
     <string name="morphe_portrait_single_row_summary">Keeps the channel avatar, Subscribe or bell, and action buttons on one scrolling row. When enabled, the subscriber count appears beneath the subscription control.</string>
     <string name="morphe_compact_portrait_single_row_title">Reduce single-row spacing</string>
