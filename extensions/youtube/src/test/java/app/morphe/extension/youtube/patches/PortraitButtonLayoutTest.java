@@ -100,6 +100,28 @@ public class PortraitButtonLayoutTest {
     }
 
     @Test
+    public void shapeGeometryPreservesRatingsAndExistingGaps() {
+        assertEquals(0, ButtonShape.ORIGINAL.inset(58, 44));
+        assertEquals(22f, ButtonShape.CIRCLE.radius(44), 0f);
+        assertEquals(11f, ButtonShape.ROUNDED_SQUARE.radius(44), 0f);
+        assertEquals(0f, ButtonShape.SQUARE.radius(44), 0f);
+        for (ButtonShape shape : new ButtonShape[]{ButtonShape.CIRCLE, ButtonShape.ROUNDED_SQUARE, ButtonShape.SQUARE}) {
+            int inset = shape.inset(58, 44);
+            assertEquals(7, inset);
+            assertEquals(0, shape.inset(44, 44));
+            assertEquals(0, shape.inset(40, 44));
+            // The rating pair ends at 181. Share starts at 192 and Save at 261.
+            int share = ActionButtonGeometry.shapeOffset(0, 0, inset, false);
+            int save = ActionButtonGeometry.shapeOffset(share, inset, inset, false);
+            assertEquals(11, 192 + share + inset - 181);
+            assertEquals(11, 261 + save + inset - (250 + share - inset));
+            assertEquals(21, ActionButtonGeometry.shapeOffset(7, inset, inset, true));
+            int compact = ActionButtonGeometry.offset(0, 181, 192, false, 3, 44);
+            assertEquals(3, 192 + ActionButtonGeometry.shapeOffset(compact, 0, inset, false) + inset - 181);
+        }
+    }
+
+    @Test
     public void onlyActionNodesHaveAnIndex() {
         String key = "Key_VideoActionButtonWithVmInputController,";
         assertEquals(1, ActionButtonGeometry.indexOf(key + "1,0,1,0,video_action_bar_cell"));

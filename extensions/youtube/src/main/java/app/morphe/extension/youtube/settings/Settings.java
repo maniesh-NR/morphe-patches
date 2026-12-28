@@ -63,6 +63,7 @@ import app.morphe.extension.youtube.patches.AddToQueuePatch.NotLocalQueueAvailab
 import app.morphe.extension.youtube.patches.AddToQueuePatch.QueueType;
 import app.morphe.extension.youtube.patches.AmbientModePatch.DisableFullscreenAmbientModeAvailability;
 import app.morphe.extension.youtube.patches.AutoplayRule;
+import app.morphe.extension.youtube.patches.ButtonShape;
 import app.morphe.extension.youtube.patches.BackgroundPlaybackPatch.AutoPauseOnLockMode;
 import app.morphe.extension.youtube.patches.ChangeFormFactorPatch.FormFactor;
 import app.morphe.extension.youtube.patches.ChangeHeaderPatch.HeaderLogo;
@@ -615,6 +616,8 @@ public class Settings extends SharedYouTubeSettings {
             parentsAll(parent(CUSTOMIZE_PORTRAIT_BUTTONS), parentNot(HIDE_CHANNEL_PROFILE_BUTTON), parentNot(HIDE_CHANNEL_PROFILE_SUBSCRIBE_BUTTON), parentNot(HIDE_CHANNEL_BAR)));
     public static final BooleanSetting COMPACT_ACTION_BUTTON_SPACING = new BooleanSetting("morphe_compact_action_button_spacing", FALSE, true, parent(CUSTOMIZE_PORTRAIT_BUTTONS));
     public static final BooleanSetting HIDE_ACTION_BUTTON_LABELS = new BooleanSetting("morphe_hide_action_button_labels", FALSE, true, parent(CUSTOMIZE_PORTRAIT_BUTTONS));
+    public static final EnumSetting<ButtonShape> PORTRAIT_BUTTON_SHAPE = new EnumSetting<>("morphe_portrait_button_shape", ButtonShape.ORIGINAL, true,
+            parentsAll(parent(CUSTOMIZE_PORTRAIT_BUTTONS), parent(HIDE_ACTION_BUTTON_LABELS)));
     public static final BooleanSetting HIDE_CLIP_BUTTON = new BooleanSetting("morphe_hide_clip_button", FALSE, true, parentNot(HIDE_ACTION_BAR));
     public static final BooleanSetting HIDE_COMMENTS_BUTTON = new BooleanSetting("morphe_hide_comments_button", FALSE, true, parentNot(HIDE_ACTION_BAR));
     public static final BooleanSetting HIDE_CONNECT_BUTTON = new BooleanSetting("morphe_hide_connect_button", FALSE, true, parentNot(HIDE_ACTION_BAR));

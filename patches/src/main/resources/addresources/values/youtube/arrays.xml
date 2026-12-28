@@ -564,6 +564,20 @@
         <item>TOP_LEFT</item>
     </string-array>
 
+    <!-- layout.buttons.action.hideVideoActionButtonsPatch -->
+    <string-array name="morphe_portrait_button_shape_entries">
+        <item>@string/morphe_portrait_button_shape_entry_1</item>
+        <item>@string/morphe_portrait_button_shape_entry_2</item>
+        <item>@string/morphe_portrait_button_shape_entry_3</item>
+        <item>@string/morphe_portrait_button_shape_entry_4</item>
+    </string-array>
+    <string-array name="morphe_portrait_button_shape_entry_values">
+        <item>ORIGINAL</item>
+        <item>CIRCLE</item>
+        <item>ROUNDED_SQUARE</item>
+        <item>SQUARE</item>
+    </string-array>
+
     <!-- layout.feedcards.feedCardLayoutPatch -->
     <string-array name="morphe_feed_card_layout_entries">
         <item>@string/morphe_video_action_bar_layout_entry_1</item>

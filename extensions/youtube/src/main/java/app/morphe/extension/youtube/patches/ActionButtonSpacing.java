@@ -7,6 +7,8 @@
 
 package app.morphe.extension.youtube.patches;
 
+import static app.morphe.extension.youtube.patches.PortraitActionButtonsPatch.SHAPE;
+
 import android.graphics.Rect;
 import android.support.v7.widget.RecyclerView;
 import android.view.View;
@@ -50,24 +52,26 @@ final class ActionButtonSpacing {
     }
 
     static void onLayout(ViewGroup host, boolean compact, boolean iconsOnly) throws InvalidProtocolBufferException {
+        if (SHAPE != ButtonShape.ORIGINAL) ActionButtonOutline.restore(host);
+        boolean adjust = compact || SHAPE != ButtonShape.ORIGINAL;
         // Litho mounts each action inside a wrapper owned by the RecyclerView.
         // Some app versions use the host itself as the list item.
         View cell = host.getParent() instanceof ViewGroup wrapper && wrapper.getParent() instanceof RecyclerView
                 ? wrapper : host;
-        if (compact && cell.getParent() instanceof RecyclerView list && host.getHeight() <= MAX_HEIGHT
+        if (adjust && cell.getParent() instanceof RecyclerView list && host.getHeight() <= MAX_HEIGHT
                 && list.getHeight() <= MAX_HEIGHT && TAG != 0) {
             // Each cell is laid out before the list has positioned all its siblings.
             restore(cell);
             if (pending.put(list, true) == null) {
                 list.post(() -> {
                     pending.remove(list);
-                    compactList(list);
+                    compactList(list, compact);
                 });
             }
             return;
         }
         if (ElementHostsPatch.isLithoHost(host)) {
-            if (!compact || TAG == 0) return;
+            if (!adjust || TAG == 0) return;
             restore(host);
             if (host.getChildCount() < 2 || host.getHeight() > MAX_HEIGHT
                     || PlayerType.getCurrent() != PlayerType.WATCH_WHILE_MAXIMIZED) return;
@@ -84,7 +88,7 @@ final class ActionButtonSpacing {
                 if (ElementHostsPatch.isLithoHost(child) && child.getVisibility() == View.VISIBLE
                         && child.getWidth() >= MIN_WIDTH) buttons.add(child);
             }
-            if (buttons.size() >= 2) closeGaps(buttons, ViewDirection.isRightToLeft(host));
+            if (buttons.size() >= 2) closeGaps(buttons, ViewDirection.isRightToLeft(host), compact);
             return;
         }
 
@@ -104,7 +108,7 @@ final class ActionButtonSpacing {
         if (!actions.isEmpty()) updateNodes(host, actions, compact, iconsOnly, 0);
     }
 
-    private static void compactList(RecyclerView list) {
+    private static void compactList(RecyclerView list, boolean compact) {
         if (!list.isAttachedToWindow() || list.getHeight() > MAX_HEIGHT || list.getChildCount() < 2) return;
         List<View> cells = new ArrayList<>();
         for (int i = 0; i < list.getChildCount(); i++) {
@@ -124,8 +128,19 @@ final class ActionButtonSpacing {
                 break;
             }
         }
+        if (first < 0 && SHAPE != ButtonShape.ORIGINAL) {
+            // A hidden rating pair leaves no rating anchor. Start with the first
+            // identified action, skipping any channel or subscription cell.
+            for (int i = 0; i < cells.size(); i++) {
+                if (isVideoButton(cells.get(i), 0)) {
+                    first = i;
+                    break;
+                }
+            }
+        }
         if (first < 0) return;
         int shift = 0;
+        int previousInset = hasRating(cells.get(first), 0) ? 0 : ActionButtonOutline.apply(cells.get(first), SHAPE);
         for (int i = first; i + 1 < cells.size(); i++) {
             View cell = cells.get(i);
             View next = cells.get(i + 1);
@@ -141,8 +156,13 @@ final class ActionButtonSpacing {
             Rect bounds = new Rect(0, 0, content.getWidth(), content.getHeight());
             if (content != cell) ((ViewGroup) cell).offsetDescendantRectToMyCoords(content, bounds);
             int end = cell.getLeft() + (rtl ? bounds.left : bounds.right);
-            shift = ActionButtonGeometry.offset(shift, end, rtl ? next.getRight() : next.getLeft(),
-                    rtl, GAP, MAX_GAP);
+            if (compact) {
+                shift = ActionButtonGeometry.offset(shift, end, rtl ? next.getRight() : next.getLeft(),
+                        rtl, GAP, MAX_GAP);
+            }
+            int inset = SHAPE != ButtonShape.ORIGINAL && !hasRating(next, 0) ? ActionButtonOutline.apply(next, SHAPE) : 0;
+            shift = ActionButtonGeometry.shapeOffset(shift, previousInset, inset, rtl);
+            previousInset = inset;
             if (shift != 0) {
                 next.setTranslationX(shift);
                 shifts.put(next, (float) shift);
@@ -151,8 +171,10 @@ final class ActionButtonSpacing {
     }
 
     private static boolean hasRating(View view, int depth) {
+        if (TAG == 0) return false;
         Object tag = view.getTag(TAG);
-        if (tag != null && tag.toString().startsWith("id.video.like")) return true;
+        if (tag != null && (tag.toString().startsWith("id.video.like")
+                || tag.toString().startsWith("id.video.dislike"))) return true;
         if (depth < 6 && view instanceof ViewGroup group) {
             for (int i = 0; i < group.getChildCount(); i++) {
                 if (hasRating(group.getChildAt(i), depth + 1)) return true;
@@ -188,13 +210,13 @@ final class ActionButtonSpacing {
             }
             var item = actions.get(index).getContent();
             if (item.hasSubscribeButton()) continue;
-            if (compact) buttons.add(child);
+            if (compact || SHAPE != ButtonShape.ORIGINAL) buttons.add(child);
             if (iconsOnly && (item.hasDownloadButton() || item.hasClipButton() || item.hasSaveButton()
                     || item.hasOverflow() || (item.hasButton() && !item.getButton().getIconName().isEmpty()))) {
                 hideExternalLabel(child, 0);
             }
         }
-        if (compact && buttons.isEmpty() && group.getChildCount() == actions.size()
+        if ((compact || SHAPE != ButtonShape.ORIGINAL) && buttons.isEmpty() && group.getChildCount() == actions.size()
                 && actions.size() >= 2 && group.getHeight() <= Dim.dp(64)) {
             // Some versions omit the node key paths. Only accept a complete horizontal
             // row of action cells, never a nested pair of Like and Dislike controls.
@@ -210,7 +232,7 @@ final class ActionButtonSpacing {
                 if (!actions.get(i).getContent().hasSubscribeButton()) buttons.add(cell);
             }
         }
-        if (buttons.size() >= 2) closeGaps(buttons, ViewDirection.isRightToLeft(group));
+        if (buttons.size() >= 2) closeGaps(buttons, ViewDirection.isRightToLeft(group), compact);
     }
 
     private static void hideExternalLabel(ViewGroup view, int depth) {
@@ -228,10 +250,11 @@ final class ActionButtonSpacing {
         }
     }
 
-    private static void closeGaps(List<View> buttons, boolean rtl) {
+    private static void closeGaps(List<View> buttons, boolean rtl, boolean compact) {
         Comparator<View> order = Comparator.comparingInt(View::getLeft);
         buttons.sort(rtl ? order.reversed() : order);
         int offset = 0;
+        int previousInset = 0;
         View previous = null;
         for (View button : buttons) {
             restore(button);
@@ -240,16 +263,21 @@ final class ActionButtonSpacing {
                 offset = 0;
                 continue;
             }
+            int inset = SHAPE != ButtonShape.ORIGINAL && !hasRating(button, 0) ? ActionButtonOutline.apply(button, SHAPE) : 0;
             if (previous != null) {
                 if (previous.getBottom() <= button.getTop() || previous.getTop() >= button.getBottom()) return;
-                offset = ActionButtonGeometry.offset(offset, rtl ? previous.getLeft() : previous.getRight(),
-                        rtl ? button.getRight() : button.getLeft(), rtl, GAP, MAX_GAP);
+                if (compact) {
+                    offset = ActionButtonGeometry.offset(offset, rtl ? previous.getLeft() : previous.getRight(),
+                            rtl ? button.getRight() : button.getLeft(), rtl, GAP, MAX_GAP);
+                }
+                offset = ActionButtonGeometry.shapeOffset(offset, previousInset, inset, rtl);
             }
             if (offset != 0) {
                 final float shift = offset;
                 button.setTranslationX(shift);
                 shifts.put(button, shift);
             }
+            previousInset = inset;
             previous = button;
         }
     }

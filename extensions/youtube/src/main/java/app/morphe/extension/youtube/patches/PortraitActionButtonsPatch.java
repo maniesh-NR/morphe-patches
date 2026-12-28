@@ -25,6 +25,8 @@ public final class PortraitActionButtonsPatch {
     static final boolean COMPACT = ENABLED && Settings.COMPACT_ACTION_BUTTON_SPACING.get();
     static final boolean ICONS_ONLY = ENABLED && Settings.HIDE_ACTION_BUTTON_LABELS.get();
 
+    static final ButtonShape SHAPE = ICONS_ONLY ? Settings.PORTRAIT_BUTTON_SHAPE.get() : ButtonShape.ORIGINAL;
+
     @SuppressWarnings("SameReturnValue")
     public static boolean isPatchIncluded() {
         return false; // Modified during patching.

@@ -15,6 +15,7 @@ import app.morphe.patcher.patch.patch
 import app.morphe.patches.shared.misc.fix.proto.fixProtoLibraryPatch
 import app.morphe.patches.shared.misc.litho.filter.addLithoFilter
 import app.morphe.patches.shared.misc.proto.hookElement
+import app.morphe.patches.shared.misc.settings.preference.ListPreference
 import app.morphe.patches.shared.misc.settings.preference.NonInteractivePreference
 import app.morphe.patches.shared.misc.settings.preference.PreferenceCategory
 import app.morphe.patches.shared.misc.settings.preference.PreferenceScreenPreference
@@ -75,6 +76,7 @@ val hideVideoActionButtonsPatch = patch(
                             SwitchPreference("morphe_show_action_bar_subscribers", summary = true),
                             SwitchPreference("morphe_compact_action_button_spacing", summary = true),
                             SwitchPreference("morphe_hide_action_button_labels", summary = true),
+                            ListPreference("morphe_portrait_button_shape"),
                             SwitchPreference("morphe_disable_like_subscribe_glow", summary = true),
                             SwitchPreference("morphe_hide_action_bar"),
                             SwitchPreference("morphe_hide_ask_button"),

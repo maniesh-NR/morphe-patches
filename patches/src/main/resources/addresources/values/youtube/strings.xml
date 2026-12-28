@@ -673,6 +673,11 @@ To fix this, turn on \'Spoof video streams\' and change the \'Default client\' t
     <string name="morphe_compact_action_button_spacing_summary">Moves action buttons closer together, including the gap after Like and Dislike</string>
     <string name="morphe_hide_action_button_labels_title">Hide action button labels</string>
     <string name="morphe_hide_action_button_labels_summary">Shows icons only for actions such as Download, Save and Report. Keeps ratings and menu labels</string>
+    <string name="morphe_portrait_button_shape_title">Button shape</string>
+    <string name="morphe_portrait_button_shape_entry_1">Original pill</string>
+    <string name="morphe_portrait_button_shape_entry_2">Circle</string>
+    <string name="morphe_portrait_button_shape_entry_3">Rounded square</string>
+    <string name="morphe_portrait_button_shape_entry_4">Square</string>
     <string name="morphe_disable_like_subscribe_glow_title">Disable Like and Subscribe glow</string>
     <string name="morphe_disable_like_subscribe_glow_summary">Prevents the Like and Subscribe buttons from glowing when a creator mentions them</string>
     <!-- 'Ask' should be translated using the same localized wording YouTube displays for the button.

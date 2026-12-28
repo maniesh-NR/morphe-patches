@@ -24,6 +24,12 @@ final class ActionButtonGeometry {
         return previousOffset + (rtl ? reduction : -reduction);
     }
 
+    // Both adjacent icons lose half of their excess width on the facing sides.
+    static int shapeOffset(int offset, int previousInset, int inset, boolean rtl) {
+        int saved = previousInset + inset;
+        return rtl ? offset + saved : offset - saved;
+    }
+
     static int indexOf(@Nullable String path) {
         if (path == null || !path.startsWith(KEY)) return -1;
         final int start = KEY.length();
