@@ -172,6 +172,18 @@ final class ChannelSubscriberCount implements LineHeightSpan {
         return false;
     }
 
+    // The end control can be wrapped by an extra host when playback is unavailable
+    // or the native subscription component uses a different template.
+    private static View findSubscriptionControl(View end) {
+        View candidate = end;
+        for (int depth = 0; depth < 4; depth++) {
+            if (candidate.isClickable()) return candidate;
+            if (!(candidate instanceof ViewGroup group) || group.getChildCount() != 1) return null;
+            candidate = group.getChildAt(0);
+        }
+        return null;
+    }
+
     private static boolean moveLithoCount(ViewGroup row) {
         // Litho can flatten both strings into immutable text on the avatar host.
         // The original host remains the click and accessibility target.
@@ -182,8 +194,10 @@ final class ChannelSubscriberCount implements LineHeightSpan {
                     || avatar.getWidth() < Dim.dp(24) || header.getClipBounds() != null) continue;
             View end = row.getChildAt(1 - i);
             if (end.getWidth() == 0 || end.getWidth() >= row.getWidth() / 2 || end.getTranslationY() != 0
-                    || end.getVisibility() != View.VISIBLE || !(end instanceof ViewGroup controls)
-                    || controls.getChildCount() != 1 || !controls.getChildAt(0).isClickable()) continue;
+                    || end.getVisibility() != View.VISIBLE) continue;
+            View nativeControl = findSubscriptionControl(end);
+            if (nativeControl == null || nativeControl.getVisibility() != View.VISIBLE
+                    || nativeControl.getWidth() == 0 || nativeControl.getHeight() == 0) continue;
             if (rtl ? end.getRight() > header.getLeft() : end.getLeft() < header.getRight()) continue;
             String name = "";
             String value = "";
@@ -229,8 +243,8 @@ final class ChannelSubscriberCount implements LineHeightSpan {
             clippedHeaders.put(row, new WeakReference<>(header));
             row.getOverlay().add(title);
             nameLabels.put(row, new WeakReference<>(title));
-            Rect controlBounds = new Rect(0, 0, controls.getChildAt(0).getWidth(), controls.getChildAt(0).getHeight());
-            row.offsetDescendantRectToMyCoords(controls.getChildAt(0), controlBounds);
+            Rect controlBounds = new Rect(0, 0, nativeControl.getWidth(), nativeControl.getHeight());
+            row.offsetDescendantRectToMyCoords(nativeControl, controlBounds);
             int lift = ActionButtonGeometry.subscriptionControlLift(controlBounds.top, controlBounds.bottom,
                     countBottom(row) - COUNT_HEIGHT, Dim.dp(2));
             if (lift > 0) {
