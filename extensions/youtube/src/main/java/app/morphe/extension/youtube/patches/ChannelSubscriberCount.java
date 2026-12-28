@@ -11,6 +11,7 @@ import static app.morphe.extension.shared.StringRef.str;
 
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.text.Spannable;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
@@ -59,6 +60,11 @@ final class ChannelSubscriberCount implements LineHeightSpan {
     static CharSequence markName(CharSequence text) {
         String name = VideoInformation.getChannelName();
         String id = VideoInformation.getChannelId();
+        if (!text.toString().equals(name) && SHORT_COUNT.matcher(text).matches()) {
+            // Keep the count mutable so Litho can hide the inline copy only after
+            // both the channel and the subscription control have been located.
+            return new SpannableString(text);
+        }
         // The verification badge can be an inline attachment after the name.
         if (name.isEmpty() || !text.toString().replace("\uFFFC", "").trim().equals(name)
                 || !id.startsWith("UC") || id.length() != 24) {
@@ -83,7 +89,18 @@ final class ChannelSubscriberCount implements LineHeightSpan {
         metrics.bottom = Math.max(metrics.bottom, metrics.descent);
     }
 
+    private static final Map<ViewGroup, WeakReference<Spannable>> inlineCounts = new WeakHashMap<>();
+    private static final Map<ViewGroup, WeakReference<View>> raisedControls = new WeakHashMap<>();
+
     static void onLayout(ViewGroup host) {
+        var inline = inlineCounts.remove(host);
+        Spannable old = inline == null ? null : inline.get();
+        if (old != null) {
+            for (var span : old.getSpans(0, old.length(), HiddenCount.class)) old.removeSpan(span);
+        }
+        var raised = raisedControls.remove(host);
+        View control = raised == null ? null : raised.get();
+        if (control != null && control.getTranslationY() == -Dim.dp(6)) control.setTranslationY(0);
         WeakReference<TextView> previous = overlays.remove(host);
         TextView count = previous == null ? null : previous.get();
         if (count != null && count.getParent() != null) {
@@ -93,6 +110,9 @@ final class ChannelSubscriberCount implements LineHeightSpan {
             }
         }
         if (host.getHeight() > ROW_HEIGHT * 2) return;
+        if (ElementHostsPatch.isLithoHost(host) && host.getHeight() >= Dim.dp(44)
+                && host.getChildCount() == 2 && host.getWidth() >= Dim.dp(200)
+                && moveLithoCount(host)) return;
         View root = ElementHostsPatch.getRootView(host);
         if (root != null) {
             if (root != host || host.getHeight() < Dim.dp(54)) return;
@@ -104,6 +124,36 @@ final class ChannelSubscriberCount implements LineHeightSpan {
         }
         if (host.getHeight() < ROW_HEIGHT) return;
         bindMarkedName(host, host, root == null ? 0 : 6);
+    }
+
+    private static boolean moveLithoCount(ViewGroup row) {
+        // The channel host draws the name and count itself. Its sibling contains
+        // the native Subscribe button or bell. Match the row before changing either.
+        for (int i = 0; i < 2; i++) {
+            View header = row.getChildAt(i);
+            View end = row.getChildAt(1 - i);
+            CharSequence description = header.getContentDescription();
+            if (description == null || !header.isClickable() || end.getWidth() == 0 || end.getWidth() >= row.getWidth() / 2
+                    || end.getTranslationY() != 0 || end.getVisibility() != View.VISIBLE) continue;
+            boolean rtl = ViewDirection.isRightToLeft(row);
+            if (rtl ? end.getRight() > header.getLeft() : end.getLeft() < header.getRight()) continue;
+            List<CharSequence> texts = ElementHostsPatch.getTexts(header);
+            if (texts.size() < 2 || texts.get(0) == null || !description.toString().contains(texts.get(0))) continue;
+            for (int j = 1; j < texts.size(); j++) {
+                if (!(texts.get(j) instanceof Spannable count) || !SHORT_COUNT.matcher(count).matches()
+                        || !description.toString().contains(count)) continue;
+                count.setSpan(new HiddenCount(), 0, count.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                inlineCounts.put(row, new WeakReference<>(count));
+                header.invalidate();
+                if (row.getHeight() < ROW_HEIGHT) {
+                    end.setTranslationY(-Dim.dp(6));
+                    raisedControls.put(row, new WeakReference<>(end));
+                }
+                showLabel(row, row, count.toString());
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean bindMarkedName(ViewGroup host, View view, int depth) {

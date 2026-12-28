@@ -7,6 +7,7 @@
 
 package app.morphe.extension.youtube.patches;
 
+import android.support.v7.widget.RecyclerView;
 import android.view.View;
 import android.view.ViewGroup;
 
@@ -38,6 +39,7 @@ final class ActionButtonSpacing {
     private static final int MAX_DEPTH = 4;
 
     // Main thread only. RenderNext can move a node without laying it out again.
+    private static final Map<RecyclerView, Boolean> pending = new WeakHashMap<>();
     private static final Map<View, Float> shifts = new WeakHashMap<>();
     private static final Map<byte[], List<VideoActionBarItem>> rows = new WeakHashMap<>();
 
@@ -47,6 +49,18 @@ final class ActionButtonSpacing {
     }
 
     static void onLayout(ViewGroup host, boolean compact, boolean iconsOnly) throws InvalidProtocolBufferException {
+        if (compact && host.getParent() instanceof RecyclerView list && host.getHeight() <= MAX_HEIGHT
+                && list.getHeight() <= MAX_HEIGHT && TAG != 0) {
+            // Each cell is laid out before the list has positioned all its siblings.
+            restore(host);
+            if (pending.put(list, true) == null) {
+                list.post(() -> {
+                    pending.remove(list);
+                    compactList(list);
+                });
+            }
+            return;
+        }
         if (ElementHostsPatch.isLithoHost(host)) {
             if (!compact || TAG == 0) return;
             restore(host);
@@ -83,6 +97,63 @@ final class ActionButtonSpacing {
             rows.put(bytes, actions);
         }
         if (!actions.isEmpty()) updateNodes(host, actions, compact, iconsOnly, 0);
+    }
+
+    private static void compactList(RecyclerView list) {
+        if (!list.isAttachedToWindow() || list.getHeight() > MAX_HEIGHT || list.getChildCount() < 2) return;
+        List<View> cells = new ArrayList<>();
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View cell = list.getChildAt(i);
+            restore(cell);
+            if (cell.getVisibility() == View.VISIBLE && cell.getWidth() >= MIN_WIDTH) cells.add(cell);
+        }
+        if (cells.size() < 2 || PlayerType.getCurrent() != PlayerType.WATCH_WHILE_MAXIMIZED) return;
+        boolean rtl = ViewDirection.isRightToLeft(list);
+        cells.sort(rtl ? Comparator.comparingInt(View::getLeft).reversed() : Comparator.comparingInt(View::getLeft));
+        // The rating pair shares a cell. The remaining cells include 8 dp of trailing
+        // padding, so comparing their outer bounds alone reports a zero gap.
+        int first = -1;
+        for (int i = 0; i < cells.size(); i++) {
+            if (hasRating(cells.get(i), 0)) {
+                first = i;
+                break;
+            }
+        }
+        if (first < 0) return;
+        int shift = 0;
+        for (int i = first; i + 1 < cells.size(); i++) {
+            View cell = cells.get(i);
+            View next = cells.get(i + 1);
+            if (cell.getTop() != next.getTop() || next.getTranslationX() != 0) break;
+            View content = cell;
+            for (int depth = 0; depth < 3 && content instanceof ViewGroup group
+                    && group.getChildCount() == 1; depth++) {
+                View child = group.getChildAt(0);
+                if (child.getWidth() < MIN_WIDTH || child.getHeight() < MIN_WIDTH) break;
+                content = child;
+                if (content.getWidth() < cell.getWidth()) break;
+            }
+            android.graphics.Rect bounds = new android.graphics.Rect(0, 0, content.getWidth(), content.getHeight());
+            if (content != cell) ((ViewGroup) cell).offsetDescendantRectToMyCoords(content, bounds);
+            int end = cell.getLeft() + (rtl ? bounds.left : bounds.right);
+            shift = ActionButtonGeometry.offset(shift, end, rtl ? next.getRight() : next.getLeft(),
+                    rtl, GAP, MAX_GAP);
+            if (shift != 0) {
+                next.setTranslationX(shift);
+                shifts.put(next, (float) shift);
+            }
+        }
+    }
+
+    private static boolean hasRating(View view, int depth) {
+        Object tag = view.getTag(TAG);
+        if (tag != null && tag.toString().startsWith("id.video.like")) return true;
+        if (depth < 6 && view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (hasRating(group.getChildAt(i), depth + 1)) return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isVideoButton(View view, int depth) {
