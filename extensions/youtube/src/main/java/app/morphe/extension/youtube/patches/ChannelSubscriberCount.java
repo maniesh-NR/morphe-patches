@@ -11,14 +11,15 @@ import static app.morphe.extension.shared.StringRef.str;
 
 import android.graphics.Paint;
 import android.graphics.Rect;
-import android.text.Spannable;
 import android.text.SpannableString;
 import android.text.Spanned;
+import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.LineHeightSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import java.lang.ref.WeakReference;
@@ -60,11 +61,6 @@ final class ChannelSubscriberCount implements LineHeightSpan {
     static CharSequence markName(CharSequence text) {
         String name = VideoInformation.getChannelName();
         String id = VideoInformation.getChannelId();
-        if (!text.toString().equals(name) && SHORT_COUNT.matcher(text).matches()) {
-            // Keep the count mutable so Litho can hide the inline copy only after
-            // both the channel and the subscription control have been located.
-            return new SpannableString(text);
-        }
         // The verification badge can be an inline attachment after the name.
         if (name.isEmpty() || !text.toString().replace("\uFFFC", "").trim().equals(name)
                 || !id.startsWith("UC") || id.length() != 24) {
@@ -89,15 +85,17 @@ final class ChannelSubscriberCount implements LineHeightSpan {
         metrics.bottom = Math.max(metrics.bottom, metrics.descent);
     }
 
-    private static final Map<ViewGroup, WeakReference<Spannable>> inlineCounts = new WeakHashMap<>();
     private static final Map<ViewGroup, WeakReference<View>> raisedControls = new WeakHashMap<>();
+    private static final Map<ViewGroup, WeakReference<View>> clippedHeaders = new WeakHashMap<>();
+    private static final Map<ViewGroup, WeakReference<TextView>> nameLabels = new WeakHashMap<>();
 
     static void onLayout(ViewGroup host) {
-        var inline = inlineCounts.remove(host);
-        Spannable old = inline == null ? null : inline.get();
-        if (old != null) {
-            for (var span : old.getSpans(0, old.length(), HiddenCount.class)) old.removeSpan(span);
-        }
+        var clipped = clippedHeaders.remove(host);
+        View header = clipped == null ? null : clipped.get();
+        if (header != null) header.setClipBounds(null);
+        var previousName = nameLabels.remove(host);
+        TextView name = previousName == null ? null : previousName.get();
+        if (name != null) host.getOverlay().remove(name);
         var raised = raisedControls.remove(host);
         View control = raised == null ? null : raised.get();
         if (control != null && control.getTranslationY() == -Dim.dp(6)) control.setTranslationY(0);
@@ -127,31 +125,58 @@ final class ChannelSubscriberCount implements LineHeightSpan {
     }
 
     private static boolean moveLithoCount(ViewGroup row) {
-        // The channel host draws the name and count itself. Its sibling contains
-        // the native Subscribe button or bell. Match the row before changing either.
+        // Litho can flatten both strings into immutable text on the avatar host.
+        // The original host remains the click and accessibility target.
+        boolean rtl = ViewDirection.isRightToLeft(row);
         for (int i = 0; i < 2; i++) {
-            View header = row.getChildAt(i);
+            if (!(row.getChildAt(i) instanceof ViewGroup header) || !header.isClickable()
+                    || header.getChildCount() != 1 || !(header.getChildAt(0) instanceof ImageView avatar)
+                    || avatar.getWidth() < Dim.dp(24) || header.getClipBounds() != null) continue;
             View end = row.getChildAt(1 - i);
-            CharSequence description = header.getContentDescription();
-            if (description == null || !header.isClickable() || end.getWidth() == 0 || end.getWidth() >= row.getWidth() / 2
-                    || end.getTranslationY() != 0 || end.getVisibility() != View.VISIBLE) continue;
-            boolean rtl = ViewDirection.isRightToLeft(row);
+            if (end.getWidth() == 0 || end.getWidth() >= row.getWidth() / 2 || end.getTranslationY() != 0
+                    || end.getVisibility() != View.VISIBLE || !(end instanceof ViewGroup controls)
+                    || controls.getChildCount() != 1 || !controls.getChildAt(0).isClickable()) continue;
             if (rtl ? end.getRight() > header.getLeft() : end.getLeft() < header.getRight()) continue;
-            List<CharSequence> texts = ElementHostsPatch.getTexts(header);
-            if (texts.size() < 2 || texts.get(0) == null || !description.toString().contains(texts.get(0))) continue;
-            for (int j = 1; j < texts.size(); j++) {
-                if (!(texts.get(j) instanceof Spannable count) || !SHORT_COUNT.matcher(count).matches()
-                        || !description.toString().contains(count)) continue;
-                count.setSpan(new HiddenCount(), 0, count.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                inlineCounts.put(row, new WeakReference<>(count));
-                header.invalidate();
-                if (row.getHeight() < ROW_HEIGHT) {
-                    end.setTranslationY(-Dim.dp(6));
-                    raisedControls.put(row, new WeakReference<>(end));
-                }
-                showLabel(row, row, count.toString());
-                return true;
+            String name = VideoInformation.getChannelName();
+            String value = "";
+            for (CharSequence item : ElementHostsPatch.getTexts(header)) {
+                if (item == null) continue;
+                String text = item.toString().trim();
+                if (SHORT_COUNT.matcher(text).matches() && !text.equals(name)) value = text;
+                else if (name.isEmpty()) name = text;
             }
+            CharSequence description = header.getContentDescription();
+            if (description != null && !name.isEmpty() && description.toString().startsWith(name)) {
+                var matcher = SHORT_COUNT.matcher(description.toString().substring(name.length()).trim());
+                if (value.isEmpty() && matcher.lookingAt()) value = matcher.group().trim().split(" ")[0];
+            }
+            if (value.isEmpty() || name.isEmpty()
+                    || (description != null && !description.toString().contains(name))) continue;
+            int start = rtl ? end.getRight() : header.getLeft() + avatar.getRight() + Dim.dp(12);
+            int stop = rtl ? header.getLeft() + avatar.getLeft() - Dim.dp(12) : end.getLeft();
+            if (stop - start < Dim.dp(24)) continue;
+            TextView title = new TextView(row.getContext());
+            title.setText(name);
+            title.setSingleLine();
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            title.setTextColor(ThemeUtils.getAppForegroundColor());
+            title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
+            title.setTextSize(14);
+            title.setGravity(Gravity.CENTER_VERTICAL | (rtl ? Gravity.RIGHT : Gravity.LEFT));
+            title.measure(View.MeasureSpec.makeMeasureSpec(stop - start, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(row.getHeight(), View.MeasureSpec.EXACTLY));
+            title.layout(start, 0, stop, row.getHeight());
+            header.setClipBounds(new Rect(rtl ? avatar.getLeft() : 0, 0,
+                    rtl ? header.getWidth() : avatar.getRight(), header.getHeight()));
+            clippedHeaders.put(row, new WeakReference<>(header));
+            row.getOverlay().add(title);
+            nameLabels.put(row, new WeakReference<>(title));
+            if (row.getHeight() < ROW_HEIGHT) {
+                end.setTranslationY(-Dim.dp(6));
+                raisedControls.put(row, new WeakReference<>(end));
+            }
+            showLabel(row, row, value);
+            return true;
         }
         return false;
     }
