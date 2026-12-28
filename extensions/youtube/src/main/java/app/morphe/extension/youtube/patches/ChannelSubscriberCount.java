@@ -89,7 +89,31 @@ final class ChannelSubscriberCount implements LineHeightSpan {
     private static final Map<ViewGroup, WeakReference<View>> clippedHeaders = new WeakHashMap<>();
     private static final Map<ViewGroup, WeakReference<TextView>> nameLabels = new WeakHashMap<>();
 
+    private static final Map<ViewGroup, Boolean> pendingRows = new WeakHashMap<>();
+    private static final Pattern ENGLISH_HEADER = Pattern.compile("(.+?)\\s+([0-9][0-9.,]*[KMB]?) subscribers?");
+
     static void onLayout(ViewGroup host) {
+        // ComponentHost.onLayout runs before Litho finishes mounting the child views
+        // and their text drawables. Inspect the current children after that traversal.
+        if (ElementHostsPatch.isLithoHost(host) && host.getWidth() >= Dim.dp(200)
+                && host.getHeight() >= Dim.dp(44) && host.getHeight() <= ROW_HEIGHT * 2) {
+            if (pendingRows.put(host, true) == null) {
+                host.post(() -> {
+                    pendingRows.remove(host);
+                    if (!host.isAttachedToWindow()) return;
+                    try {
+                        updateRow(host);
+                    } catch (Exception ex) {
+                        Logger.printException(() -> "Portrait channel layout failure", ex);
+                    }
+                });
+            }
+            return;
+        }
+        updateRow(host);
+    }
+
+    private static void updateRow(ViewGroup host) {
         var clipped = clippedHeaders.remove(host);
         View header = clipped == null ? null : clipped.get();
         if (header != null) header.setClipBounds(null);
@@ -137,18 +161,27 @@ final class ChannelSubscriberCount implements LineHeightSpan {
                     || end.getVisibility() != View.VISIBLE || !(end instanceof ViewGroup controls)
                     || controls.getChildCount() != 1 || !controls.getChildAt(0).isClickable()) continue;
             if (rtl ? end.getRight() > header.getLeft() : end.getLeft() < header.getRight()) continue;
-            String name = VideoInformation.getChannelName();
+            String name = "";
             String value = "";
             for (CharSequence item : ElementHostsPatch.getTexts(header)) {
                 if (item == null) continue;
                 String text = item.toString().trim();
-                if (SHORT_COUNT.matcher(text).matches() && !text.equals(name)) value = text;
-                else if (name.isEmpty()) name = text;
+                if (text.isEmpty()) continue;
+                if (name.isEmpty()) name = text;
+                else if (SHORT_COUNT.matcher(text).matches()) value = text;
             }
             CharSequence description = header.getContentDescription();
-            if (description != null && !name.isEmpty() && description.toString().startsWith(name)) {
-                var matcher = SHORT_COUNT.matcher(description.toString().substring(name.length()).trim());
-                if (value.isEmpty() && matcher.lookingAt()) value = matcher.group().trim().split(" ")[0];
+            if (description == null && value.isEmpty()) {
+                var node = header.createAccessibilityNodeInfo();
+                description = node.getContentDescription();
+                node.recycle();
+            }
+            if (description != null && value.isEmpty()) {
+                var matcher = ENGLISH_HEADER.matcher(description);
+                if (matcher.matches()) {
+                    name = matcher.group(1);
+                    value = matcher.group(2);
+                }
             }
             if (value.isEmpty() || name.isEmpty()
                     || (description != null && !description.toString().contains(name))) continue;
