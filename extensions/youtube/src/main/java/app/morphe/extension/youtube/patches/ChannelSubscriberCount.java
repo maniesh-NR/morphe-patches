@@ -13,6 +13,7 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.text.SpannableString;
 import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.text.style.LineHeightSpan;
 import android.view.Gravity;
 import android.view.View;
@@ -25,6 +26,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.regex.Pattern;
 
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
@@ -33,9 +35,11 @@ import app.morphe.extension.shared.theme.ThemeUtils;
 import app.morphe.extension.shared.ui.Dim;
 import app.morphe.extension.shared.ui.ViewDirection;
 import app.morphe.extension.youtube.patches.ghostplay.GhostChannelSearchApi;
+import app.morphe.extension.youtube.patches.utils.FeedVideoCardsPatch;
 
 /** The name span reserves room beneath the centered native Subscribe button or notification bell. */
 final class ChannelSubscriberCount implements LineHeightSpan {
+    private static final Pattern SHORT_COUNT = Pattern.compile("\\p{Nd}+[.,\\p{Nd}\\h]*\\p{L}{0,3}");
     private static final int ROW_HEIGHT = Dim.dp(68);
     private static final int END_INSET = Dim.dp(16);
     private static final int COUNT_HEIGHT = Dim.dp(14);
@@ -88,15 +92,68 @@ final class ChannelSubscriberCount implements LineHeightSpan {
                 row.getOverlay().remove(count);
             }
         }
-        if (host.getHeight() < ROW_HEIGHT || host.getHeight() > ROW_HEIGHT * 2) return;
-        for (CharSequence text : ElementHostsPatch.getTexts(host)) {
+        if (host.getHeight() > ROW_HEIGHT * 2) return;
+        View root = ElementHostsPatch.getRootView(host);
+        if (root != null) {
+            if (root != host || host.getHeight() < Dim.dp(54)) return;
+            byte[] bytes = ElementHostsPatch.getRootViewElement(host);
+            if (bytes == null || !FeedVideoCardsPatch.getElementText(bytes).contains("compact_channel_bar.e")) return;
+            // RenderNext may draw the native short count beside the name in a separate
+            // paint unit. Reuse that localized value instead of fetching a second count.
+            if (moveNativeCount(host, host, 0)) return;
+        }
+        if (host.getHeight() < ROW_HEIGHT) return;
+        bindMarkedName(host, host, root == null ? 0 : 6);
+    }
+
+    private static boolean bindMarkedName(ViewGroup host, View view, int depth) {
+        for (CharSequence text : ElementHostsPatch.getTexts(view)) {
             if (!(text instanceof Spanned marked)) continue;
             var names = marked.getSpans(0, marked.length(), ChannelSubscriberCount.class);
             if (names.length == 1 && names[0].channelId.equals(VideoInformation.getChannelId())) {
                 names[0].bind(host);
-                return;
+                return true;
             }
         }
+        if (depth > 0 && view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (bindMarkedName(host, group.getChildAt(i), depth - 1)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static final class HiddenCount extends ForegroundColorSpan {
+        HiddenCount() {
+            super(android.graphics.Color.TRANSPARENT);
+        }
+    }
+
+    private static boolean moveNativeCount(ViewGroup row, View view, int depth) {
+        for (var drawn : ElementHostsPatch.getDrawnTexts(view)) {
+            String value = drawn.text().toString().trim();
+            if (value.isEmpty() || !SHORT_COUNT.matcher(value).matches()
+                    || value.equals(VideoInformation.getChannelName())) continue;
+            var layout = ElementHostsPatch.getTextLayout(drawn.unit());
+            if (layout == null) continue;
+            // Keep the text and its measured width across subsequent layouts.
+            CharSequence original = layout.getText();
+            if (!(original instanceof Spanned styled)
+                    || styled.getSpans(0, styled.length(), HiddenCount.class).length == 0) {
+                if (original.length() == 0) continue;
+                var hidden = new SpannableString(original);
+                hidden.setSpan(new HiddenCount(), 0, hidden.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                if (!ElementHostsPatch.replaceText(view, drawn.unit(), layout, hidden, false)) continue;
+            }
+            showLabel(row, row, value);
+            return true;
+        }
+        if (depth < 6 && view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (moveNativeCount(row, group.getChildAt(i), depth + 1)) return true;
+            }
+        }
+        return false;
     }
 
     private void bind(ViewGroup host) {
@@ -121,6 +178,10 @@ final class ChannelSubscriberCount implements LineHeightSpan {
                 && parent.getHeight() <= ROW_HEIGHT * 2) {
             row = parent;
         }
+        showLabel(row, host, value);
+    }
+
+    private static void showLabel(ViewGroup row, ViewGroup host, String value) {
         TextView label = new TextView(row.getContext());
         label.setText(value);
         label.setContentDescription(str("morphe_action_button_subscribers", value));
@@ -140,7 +201,7 @@ final class ChannelSubscriberCount implements LineHeightSpan {
             center = rtl ? inset : row.getWidth() - inset;
         }
         final int left = Math.max(0, Math.min(row.getWidth() - width, center - width / 2));
-        final int bottom = (row.getHeight() + ROW_HEIGHT) / 2;
+        final int bottom = Math.min(row.getHeight(), (row.getHeight() + ROW_HEIGHT) / 2);
         label.layout(left, bottom - COUNT_HEIGHT, left + width, bottom);
         label.setTag(new WeakReference<>(row));
         row.getOverlay().add(label);

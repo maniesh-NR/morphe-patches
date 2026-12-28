@@ -21,8 +21,10 @@ final class PortraitButtonLayout {
 
     static VideoActionBarViewModel customize(VideoActionBarViewModel bar, boolean compact, boolean iconsOnly) {
         VideoActionBarViewModel.Builder result = null;
-        if (compact && bar.hasSize() && bar.getSize().getButtonSpacing() > 0) {
-            result = bar.toBuilder().setSize(bar.getSize().toBuilder().clearButtonSpacing());
+        // An omitted spacing field selects the template's default 8 dp gap.
+        int spacing = bar.getSize().getButtonSpacing();
+        if (compact && bar.getActionsCount() > 0 && (spacing == 0 || spacing > 2)) {
+            result = bar.toBuilder().setSize(bar.getSize().toBuilder().setButtonSpacing(2));
         }
         if (iconsOnly) {
             for (int i = 0; i < bar.getActionsCount(); i++) {

@@ -118,6 +118,22 @@ final class ActionButtonSpacing {
                 hideExternalLabel(child, 0);
             }
         }
+        if (compact && buttons.isEmpty() && group.getChildCount() == actions.size()
+                && actions.size() >= 2 && group.getHeight() <= Dim.dp(64)) {
+            // Some versions omit the node key paths. Only accept a complete horizontal
+            // row of action cells, never a nested pair of Like and Dislike controls.
+            boolean rtl = ViewDirection.isRightToLeft(group);
+            for (int i = 0; i < actions.size(); i++) {
+                View cell = group.getChildAt(i);
+                if (!(cell instanceof ViewGroup) || cell.getWidth() < MIN_WIDTH
+                        || cell.getHeight() < MIN_WIDTH || cell.getVisibility() != View.VISIBLE) return;
+                if (i > 0) {
+                    View previous = group.getChildAt(i - 1);
+                    if (rtl ? previous.getLeft() < cell.getRight() : previous.getRight() > cell.getLeft()) return;
+                }
+                if (!actions.get(i).getContent().hasSubscribeButton()) buttons.add(cell);
+            }
+        }
         if (buttons.size() >= 2) closeGaps(buttons, ViewDirection.isRightToLeft(group));
     }
 

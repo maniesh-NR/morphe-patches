@@ -38,7 +38,7 @@ public class PortraitButtonLayoutTest {
         assertSame(row, PortraitButtonLayout.customize(row, false, false));
 
         var compact = PortraitButtonLayout.customize(row, true, false);
-        assertEquals(0, compact.getSize().getButtonSpacing());
+        assertEquals(2, compact.getSize().getButtonSpacing());
         assertEquals(5, compact.getSize().getMaxVisibleButtons());
         assertEquals(report, compact.getActions(0).getContent().getButton());
 
@@ -81,7 +81,11 @@ public class PortraitButtonLayoutTest {
             row.addActions(item(VideoActionBarItemContent.newBuilder().setButton(button)));
         }
         var original = row.build();
-        assertSame(original, PortraitButtonLayout.customize(original, true, true));
+        assertSame(original, PortraitButtonLayout.customize(original, false, true));
+        var compact = PortraitButtonLayout.customize(original, true, true);
+        assertEquals(2, compact.getSize().getButtonSpacing());
+        assertEquals(original.getActionsList(), compact.getActionsList());
+        assertSame(compact, PortraitButtonLayout.customize(compact, true, true));
     }
 
     @Test
