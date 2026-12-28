@@ -7,6 +7,7 @@
 
 package app.morphe.extension.youtube.patches;
 
+import android.graphics.Rect;
 import android.support.v7.widget.RecyclerView;
 import android.view.View;
 import android.view.ViewGroup;
@@ -49,10 +50,14 @@ final class ActionButtonSpacing {
     }
 
     static void onLayout(ViewGroup host, boolean compact, boolean iconsOnly) throws InvalidProtocolBufferException {
-        if (compact && host.getParent() instanceof RecyclerView list && host.getHeight() <= MAX_HEIGHT
+        // Litho mounts each action inside a wrapper owned by the RecyclerView.
+        // Some app versions use the host itself as the list item.
+        View cell = host.getParent() instanceof ViewGroup wrapper && wrapper.getParent() instanceof RecyclerView
+                ? wrapper : host;
+        if (compact && cell.getParent() instanceof RecyclerView list && host.getHeight() <= MAX_HEIGHT
                 && list.getHeight() <= MAX_HEIGHT && TAG != 0) {
             // Each cell is laid out before the list has positioned all its siblings.
-            restore(host);
+            restore(cell);
             if (pending.put(list, true) == null) {
                 list.post(() -> {
                     pending.remove(list);
@@ -133,7 +138,7 @@ final class ActionButtonSpacing {
                 content = child;
                 if (content.getWidth() < cell.getWidth()) break;
             }
-            android.graphics.Rect bounds = new android.graphics.Rect(0, 0, content.getWidth(), content.getHeight());
+            Rect bounds = new Rect(0, 0, content.getWidth(), content.getHeight());
             if (content != cell) ((ViewGroup) cell).offsetDescendantRectToMyCoords(content, bounds);
             int end = cell.getLeft() + (rtl ? bounds.left : bounds.right);
             shift = ActionButtonGeometry.offset(shift, end, rtl ? next.getRight() : next.getLeft(),
