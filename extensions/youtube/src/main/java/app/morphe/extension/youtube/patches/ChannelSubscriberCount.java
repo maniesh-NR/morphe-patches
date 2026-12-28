@@ -166,10 +166,24 @@ final class ChannelSubscriberCount implements LineHeightSpan {
         if (row.getChildCount() != 2) return false;
         for (int i = 0; i < 2; i++) {
             if (row.getChildAt(i) instanceof ViewGroup header && header.isClickable()
-                    && header.getChildCount() == 1 && header.getChildAt(0) instanceof ImageView avatar
-                    && avatar.getWidth() >= Dim.dp(24)) return true;
+                    && findAvatar(header) != null) return true;
         }
         return false;
+    }
+
+    /** The live-channel avatar has a small wrapper containing the ring and image. */
+    private static View findAvatar(ViewGroup header) {
+        if (header.getChildCount() != 1) return null;
+        View candidate = header.getChildAt(0);
+        if (candidate.getWidth() < Dim.dp(24) || candidate.getWidth() > Dim.dp(56)) return null;
+        if (candidate instanceof ImageView) return candidate;
+        if (candidate instanceof ViewGroup group && group.getChildCount() >= 1 && group.getChildCount() <= 2) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (!(group.getChildAt(i) instanceof ImageView)) return null;
+            }
+            return candidate;
+        }
+        return null;
     }
 
     // The end control can be wrapped by an extra host when playback is unavailable
@@ -190,8 +204,9 @@ final class ChannelSubscriberCount implements LineHeightSpan {
         boolean rtl = ViewDirection.isRightToLeft(row);
         for (int i = 0; i < 2; i++) {
             if (!(row.getChildAt(i) instanceof ViewGroup header) || !header.isClickable()
-                    || header.getChildCount() != 1 || !(header.getChildAt(0) instanceof ImageView avatar)
-                    || avatar.getWidth() < Dim.dp(24) || header.getClipBounds() != null) continue;
+                    || header.getClipBounds() != null) continue;
+            View avatar = findAvatar(header);
+            if (avatar == null) continue;
             View end = row.getChildAt(1 - i);
             if (end.getWidth() == 0 || end.getWidth() >= row.getWidth() / 2 || end.getTranslationY() != 0
                     || end.getVisibility() != View.VISIBLE) continue;
