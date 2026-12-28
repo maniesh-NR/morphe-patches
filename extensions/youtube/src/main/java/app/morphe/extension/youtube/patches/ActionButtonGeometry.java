@@ -41,11 +41,19 @@ final class ActionButtonGeometry {
 
     // Sizes in final screen coordinates, before compensating for the parent's scale.
     static float compactBellSize(float width, float height) {
-        return Math.min(width * 0.8f, height * 0.68f);
+        return Math.min(width * 0.86f, height * 0.80f);
     }
 
-    static float compactArrowSize(float width, float height) {
-        return Math.min(width * 0.3f, height * 0.23f);
+    static float compactArrowWidth(float width, float height) {
+        return Math.min(width * 0.68f, height * 0.56f);
+    }
+
+    static float compactArrowHeight(float width, float height) {
+        return Math.min(width * 0.20f, height * 0.15f);
+    }
+
+    static float compactBellGap(float height) {
+        return height * 0.02f;
     }
 
     // Keep the subscription control within the channel row while leaving a gap

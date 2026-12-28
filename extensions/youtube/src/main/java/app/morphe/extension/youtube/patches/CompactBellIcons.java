@@ -46,17 +46,19 @@ final class CompactBellIcons extends Drawable implements View.OnAttachStateChang
         float height = control.getHeight() * scaleY;
         float width = control.getWidth() * scaleX;
         float bellSize = ActionButtonGeometry.compactBellSize(width, height);
-        float arrowSize = ActionButtonGeometry.compactArrowSize(width, height);
-        float gap = height * 0.04f;
-        float top = (height - bellSize - arrowSize - gap) / 2;
-        bellBounds = iconBounds(width, top, bellSize, scaleX, scaleY);
-        arrowBounds = iconBounds(width, top + bellSize + gap, arrowSize, scaleX, scaleY);
+        float arrowWidth = ActionButtonGeometry.compactArrowWidth(width, height);
+        float arrowHeight = ActionButtonGeometry.compactArrowHeight(width, height);
+        float gap = ActionButtonGeometry.compactBellGap(height);
+        float top = (height - bellSize - arrowHeight - gap) / 2;
+        bellBounds = iconBounds(width, top, bellSize, bellSize, scaleX, scaleY);
+        arrowBounds = iconBounds(width, top + bellSize + gap, arrowWidth, arrowHeight, scaleX, scaleY);
         setBounds(0, 0, control.getWidth(), control.getHeight());
     }
 
-    private static RectF iconBounds(float width, float top, float size, float scaleX, float scaleY) {
-        return new RectF((width - size) / (2 * scaleX), top / scaleY,
-                (width + size) / (2 * scaleX), (top + size) / scaleY);
+    private static RectF iconBounds(float width, float top, float iconWidth, float iconHeight,
+                                    float scaleX, float scaleY) {
+        return new RectF((width - iconWidth) / (2 * scaleX), top / scaleY,
+                (width + iconWidth) / (2 * scaleX), (top + iconHeight) / scaleY);
     }
 
     static void apply(View control, float scaleX, float scaleY) {
@@ -122,11 +124,11 @@ final class CompactBellIcons extends Drawable implements View.OnAttachStateChang
     @Override public void onViewDetachedFromWindow(View view) { restore(view); }
 
     @Override public void draw(@NonNull Canvas canvas) {
-        drawIcon(canvas, bell.get(), bellBounds);
-        drawIcon(canvas, arrow.get(), arrowBounds);
+        drawIcon(canvas, bell.get(), bellBounds, true);
+        drawIcon(canvas, arrow.get(), arrowBounds, false);
     }
 
-    private static void drawIcon(Canvas canvas, ImageView image, RectF target) {
+    private static void drawIcon(Canvas canvas, ImageView image, RectF target, boolean preserveAspect) {
         if (image == null || image.getDrawable() == null) return;
         Drawable drawable = image.getDrawable();
         Rect nativeBounds = drawable.getBounds();
@@ -134,8 +136,9 @@ final class CompactBellIcons extends Drawable implements View.OnAttachStateChang
         // Canvas scaling leaves the drawable's native state, tint and bounds unchanged.
         int save = canvas.save();
         float aspect = nativeBounds.width() / (float) nativeBounds.height();
-        float width = target.width() * Math.min(1f, aspect);
-        float height = target.height() * Math.min(1f, 1f / aspect);
+        // The bell remains proportional; the chevron deliberately fills a wide, shallow box.
+        float width = target.width() * (preserveAspect ? Math.min(1f, aspect) : 1f);
+        float height = target.height() * (preserveAspect ? Math.min(1f, 1f / aspect) : 1f);
         canvas.translate(target.centerX() - width / 2, target.centerY() - height / 2);
         canvas.scale(width / nativeBounds.width(), height / nativeBounds.height());
         canvas.translate(-nativeBounds.left, -nativeBounds.top);

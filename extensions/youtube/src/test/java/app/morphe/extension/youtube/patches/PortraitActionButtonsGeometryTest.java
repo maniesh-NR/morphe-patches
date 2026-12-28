@@ -63,10 +63,13 @@ public class PortraitActionButtonsGeometryTest {
         for (float width : new float[]{20, 36, 56}) {
             for (float height : new float[]{22, 28, 32}) {
                 float bell = ActionButtonGeometry.compactBellSize(width, height);
-                float arrow = ActionButtonGeometry.compactArrowSize(width, height);
-                org.junit.Assert.assertTrue(bell > arrow * 2);
-                org.junit.Assert.assertTrue(bell + arrow + height * 0.04f < height);
-                org.junit.Assert.assertTrue(bell < width && arrow < width);
+                float arrowWidth = ActionButtonGeometry.compactArrowWidth(width, height);
+                float arrowHeight = ActionButtonGeometry.compactArrowHeight(width, height);
+                org.junit.Assert.assertTrue(bell > Math.min(width * 0.8f, height * 0.68f));
+                org.junit.Assert.assertTrue(arrowWidth > Math.min(width * 0.3f, height * 0.23f));
+                org.junit.Assert.assertTrue(arrowWidth > arrowHeight * 3);
+                org.junit.Assert.assertTrue(bell + arrowHeight + ActionButtonGeometry.compactBellGap(height) < height);
+                org.junit.Assert.assertTrue(bell < width && arrowWidth < width);
             }
         }
     }
