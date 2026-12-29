@@ -99,6 +99,8 @@ public final class FeedFlyoutOrderPatch {
                     if (row.getVisibility() != View.VISIBLE) continue;
                     String label = injectedLabels.get(row);
                     if (label == null || label.isEmpty()) label = rowLabel(row);
+                    // The overlay hides the entire injected list. Skipping an unidentified
+                    // visible row would remove access to that action, so keep the native layout.
                     if (label.isEmpty()) return;
                     items.add(new Item(labelKey("morphe:", label), label, row, injectedList, i));
                 }
@@ -109,7 +111,10 @@ public final class FeedFlyoutOrderPatch {
             if (nativeList.getChildCount() == 0) return;
             for (int i = 0; i < nativeList.getChildCount(); i++) {
                 View row = nativeList.getChildAt(i);
-                if (row.getVisibility() != View.VISIBLE || row.getHeight() <= 0) continue;
+                if (row.getVisibility() != View.VISIBLE) continue;
+                // A visible row that has not been laid out or identified cannot be safely
+                // represented in the overlay. Preserve all original actions until it is ready.
+                if (row.getHeight() <= 0) return;
                 String label = rowLabel(row);
                 if (label.isEmpty()) return;
                 items.add(new Item(nativeKey(label, nativeLabels), label, row, nativeList, i));
