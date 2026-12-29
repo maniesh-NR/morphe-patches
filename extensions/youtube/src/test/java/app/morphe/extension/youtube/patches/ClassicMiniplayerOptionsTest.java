@@ -6,6 +6,8 @@
 
 package app.morphe.extension.youtube.patches;
 
+import android.media.session.PlaybackState;
+
 import org.junit.Test;
 
 import static app.morphe.extension.youtube.patches.ClassicMiniplayerOptions.*;
@@ -51,6 +53,22 @@ public class ClassicMiniplayerOptionsTest {
             }
         }
         assertEquals(0, footerSize(170, 0, 40, 48));
+    }
+
+    @Test
+    public void queueAvailabilityFollowsOnlyTheMatchingNativeAction() {
+        long next = PlaybackState.ACTION_SKIP_TO_NEXT;
+        long previous = PlaybackState.ACTION_SKIP_TO_PREVIOUS;
+        long unrelated = PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SEEK_TO;
+        assertFalse(supportsQueueAction(0, next));
+        assertFalse(supportsQueueAction(unrelated, previous));
+        assertTrue(supportsQueueAction(next | unrelated, next));
+        assertFalse(supportsQueueAction(next | unrelated, previous));
+        assertTrue(supportsQueueAction(previous | unrelated, previous));
+        assertFalse(supportsQueueAction(previous | unrelated, next));
+        assertTrue(supportsQueueAction(previous | next, next));
+        assertTrue(supportsQueueAction(previous | next, previous));
+        assertFalse(supportsQueueAction(-1L, 0));
     }
 
     @Test

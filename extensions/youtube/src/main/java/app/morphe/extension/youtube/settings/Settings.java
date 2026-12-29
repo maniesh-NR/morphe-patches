@@ -54,6 +54,7 @@ import app.morphe.extension.youtube.ambientlight.AmbientLightController.AmbientP
 import app.morphe.extension.youtube.ambientlight.AmbientLightController.BatterySaving;
 import app.morphe.extension.youtube.ambientlight.AmbientSettingsMigration;
 import app.morphe.extension.youtube.cast.CastCodecs;
+import app.morphe.extension.youtube.cast.CastMinimumQuality;
 import app.morphe.extension.youtube.cast.CastQuality;
 import app.morphe.extension.youtube.holdgesture.HoldGestureController.Sensitivity;
 import app.morphe.extension.youtube.holdgesture.HoldGestureController.SpeedStep;
@@ -300,6 +301,7 @@ public class Settings extends SharedYouTubeSettings {
     public static final BooleanSetting POST_TRANSLATE = new BooleanSetting("morphe_post_translate", TRUE, true);
     public static final BooleanSetting FEED_VIEW_COUNT = new BooleanSetting("morphe_feed_view_count", FALSE, true);
     public static final StringSetting FEED_VIEW_COUNT_PATHS = new StringSetting("morphe_feed_view_count_paths", "", false, ImportExport.EXCLUDE);
+    public static final BooleanSetting FEED_SHORTS_DURATION = new BooleanSetting("morphe_feed_shorts_duration", TRUE, true);
     public static final BooleanSetting FEED_GLASS_BADGES = new BooleanSetting("morphe_feed_glass_badges", FALSE, true, new GlassMenusAvailability());
 
     // AiSList (Feed)
@@ -816,7 +818,9 @@ public class Settings extends SharedYouTubeSettings {
     public static final BooleanSetting DISABLE_TV_AUTOCONNECT = new BooleanSetting("morphe_disable_tv_autoconnect", FALSE);
     public static final BooleanSetting CAST_AD_FREE_CAST_MENU = new BooleanSetting("morphe_cast_ad_free_cast_menu", TRUE, true);
     public static final EnumSetting<CastCodecs> CAST_AD_FREE_CODECS = new EnumSetting<>("morphe_cast_ad_free_codecs", CastCodecs.VP9, parent(CAST_AD_FREE_CAST_MENU));
+    public static final EnumSetting<CastMinimumQuality> CAST_AD_FREE_MIN_QUALITY = new EnumSetting<>("morphe_cast_ad_free_min_quality", CastMinimumQuality.P480, parent(CAST_AD_FREE_CAST_MENU));
     public static final EnumSetting<CastQuality> CAST_AD_FREE_QUALITY = new EnumSetting<>("morphe_cast_ad_free_quality", CastQuality.P1080, parent(CAST_AD_FREE_CAST_MENU));
+    public static final BooleanSetting CAST_AD_FREE_READ_AHEAD = new BooleanSetting("morphe_cast_ad_free_read_ahead", TRUE, parent(CAST_AD_FREE_CAST_MENU));
 
     // Comments (Player)
     public static final BooleanSetting DISABLE_COMMENT_REPLIES_COLLAPSE = new BooleanSetting("morphe_disable_comment_replies_collapse", FALSE, true);
@@ -1011,6 +1015,7 @@ public class Settings extends SharedYouTubeSettings {
     public static final BooleanSetting LIQUID_GLASS_SWIPE_OVERLAY = new BooleanSetting("morphe_liquid_glass_swipe_overlay", TRUE, parentsAll(LIQUID_GLASS, GLASS_PLAYER_CONTROL_BUTTONS, GLASS_PLAYER_CONTROLS_SWIPE_OVERLAY));
     public static final BooleanSetting LIQUID_GLASS_HEATMAP = new BooleanSetting("morphe_liquid_glass_heatmap", TRUE, parentsAll(LIQUID_GLASS, GLASS_PLAYER_CONTROL_BUTTONS, GLASS_PLAYER_CONTROLS_HEATMAP));
     public static final BooleanSetting LIQUID_GLASS_SNACKBAR = new BooleanSetting("morphe_liquid_glass_snackbar", TRUE, parentsAll(LIQUID_GLASS, SNACKBAR_GLASS));
+    public static final BooleanSetting LIQUID_GLASS_TOP_BAR = new BooleanSetting("morphe_liquid_glass_top_bar", TRUE, parentsAll(LIQUID_GLASS, TOP_BAR_GLASS));
     public static final BooleanSetting LIQUID_GLASS_DETACHED_SEARCH = new BooleanSetting("morphe_liquid_glass_detached_search", TRUE, parentsAll(LIQUID_GLASS, NAVIGATION_BAR_GLASS, LIQUID_GLASS_NAVIGATION_BAR));
     public static final BooleanSetting LIQUID_GLASS_HOLD_DRAG_TABS = new BooleanSetting("morphe_liquid_glass_hold_drag_tabs", TRUE, parentsAll(LIQUID_GLASS, NAVIGATION_BAR_GLASS, LIQUID_GLASS_NAVIGATION_BAR));
     public static final BooleanSetting PLAYER_TOP_BUTTONS_BACKGROUND = new BooleanSetting("morphe_player_top_buttons_background", FALSE);
@@ -1226,6 +1231,7 @@ public class Settings extends SharedYouTubeSettings {
     public static final BooleanSetting SB_USER_IS_VIP = new BooleanSetting("morphe_sb_user_is_vip", FALSE);
     public static final IntegerSetting SB_LOCAL_TIME_SAVED_NUMBER_SEGMENTS = new IntegerSetting("morphe_sb_local_time_saved_number_segments", 0, parent(SB_ENABLED));
     public static final LongSetting SB_LOCAL_TIME_SAVED_MILLISECONDS = new LongSetting("morphe_sb_local_time_saved_milliseconds", 0L, parent(SB_ENABLED));
+    public static final StringSetting SB_UPVOTED_SEGMENTS = new StringSetting("morphe_sb_upvoted_segments", "", false, ImportExport.EXCLUDE);
     public static final StringSetting SB_DOWNVOTED_SEGMENTS = new StringSetting("morphe_sb_downvoted_segments", "", false, ImportExport.EXCLUDE);
     public static final LongSetting SB_LAST_VIP_CHECK = new LongSetting("morphe_sb_last_vip_check", 0L, false, ImportExport.EXCLUDE);
     public static final BooleanSetting SB_HIDE_EXPORT_WARNING = new BooleanSetting("morphe_sb_hide_export_warning", FALSE, false, ImportExport.EXCLUDE);

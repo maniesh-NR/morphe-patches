@@ -34,6 +34,8 @@ import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.ShapeDrawable;
 import android.graphics.drawable.shapes.OvalShape;
+import android.media.session.MediaController;
+import android.media.session.PlaybackState;
 import android.os.Build;
 import android.view.DisplayCutout;
 import android.view.MotionEvent;
@@ -61,6 +63,8 @@ import app.morphe.extension.shared.ResourceType;
 import app.morphe.extension.shared.ResourceUtils;
 import app.morphe.extension.shared.StringRef;
 import app.morphe.extension.shared.Utils;
+import app.morphe.extension.shared.patches.MediaNotificationControlsPatch;
+import app.morphe.extension.shared.patches.MediaSessionPatch;
 import app.morphe.extension.shared.patches.VideoFormat;
 import app.morphe.extension.shared.settings.preference.SeekBarPreference;
 import app.morphe.extension.shared.theme.ThemeUtils;
@@ -700,8 +704,8 @@ public final class MinimalMiniplayerPatch {
                         classic.close.setOnClickListener(v -> {
                             if (isPlayerMinimized() && !morphing) closeBar();
                         });
-                        classic.next.setOnClickListener(v -> clickClassicQueueButton("player_control_next_button"));
-                        classic.previous.setOnClickListener(v -> clickClassicQueueButton("player_control_previous_button"));
+                        classic.next.setOnClickListener(v -> clickClassicQueueButton(true));
+                        classic.previous.setOnClickListener(v -> clickClassicQueueButton(false));
                         classic.setClickable(true);
                         classic.setOnClickListener(v -> {
                             if (isPlayerMinimized() && !morphing) controlsLayout.performClick();
@@ -710,7 +714,7 @@ public final class MinimalMiniplayerPatch {
                         for (View button : new View[]{classic.playPause, classic.close, classic.next, classic.previous}) {
                             button.setOnTouchListener(gesture);
                         }
-                        if (dragCorners) classic.allowDisabledCornerDrags(gesture);
+                        classic.setDisabledQueueGesture(gesture);
                         shownTitle = null;
                         restoreBadgeShown = false;
                         refreshContents();
@@ -1365,6 +1369,9 @@ public final class MinimalMiniplayerPatch {
      */
     public static void setBoundsController(MiniplayerBoundsController controller) {
         // Also kept for the other miniplayer types, to move them above the keyboard.
+        if (CLASSIC_SELECTED && boundsControllerRef.get() != controller) {
+            Logger.printDebug(() -> "Classic miniplayer bounds controller: " + controller.getClass().getName());
+        }
         boundsControllerRef = new WeakReference<>(controller);
     }
 
@@ -1760,7 +1767,8 @@ public final class MinimalMiniplayerPatch {
     }
 
     @Nullable
-    private static View classicQueueButton(String name) {
+    private static View classicQueueButton(boolean next) {
+        String name = next ? "player_control_next_button" : "player_control_previous_button";
         View group = findInWindow("controls_button_group_layout");
         View button = group == null ? null : Utils.getChildViewByResourceName(group, name);
         if (button == null) button = findInWindow(name);
@@ -1768,19 +1776,60 @@ public final class MinimalMiniplayerPatch {
                 && button.hasOnClickListeners() ? button : null;
     }
 
-    private static void clickClassicQueueButton(String name) {
+    /**
+     * The expanded controls may be detached while minimized. Use the app's own
+     * media session (never global media keys), and only send advertised actions.
+     * Notification seek mode replaces native skip callbacks with relative seeks,
+     * so in that mode do not use the media session as a queue-control fallback.
+     */
+    @Nullable
+    private static MediaController classicQueueController() {
+        try {
+            return MediaNotificationControlsPatch.seekInsteadOfSkip()
+                    ? null : MediaSessionPatch.getController();
+        } catch (Exception ex) {
+            Logger.printDebug(() -> "Classic media session unavailable");
+            return null;
+        }
+    }
+
+    private static boolean canSkipClassic(@Nullable MediaController controller, boolean next) {
+        if (controller == null) return false;
+        try {
+            PlaybackState state = controller.getPlaybackState();
+            return state != null && ClassicMiniplayerOptions.supportsQueueAction(state.getActions(),
+                    next ? PlaybackState.ACTION_SKIP_TO_NEXT : PlaybackState.ACTION_SKIP_TO_PREVIOUS);
+        } catch (Exception ex) {
+            Logger.printDebug(() -> "Classic media session actions unavailable");
+            return false;
+        }
+    }
+
+    private static void clickClassicQueueButton(boolean next) {
         if (!isPlayerMinimized() || morphing) return;
-        View button = classicQueueButton(name);
-        if (button != null) button.performClick();
-        updateClassicActions();
+        try {
+            View button = classicQueueButton(next);
+            if (button != null && button.performClick()) return;
+            // Availability may change between the last tick and the tap.
+            MediaController controller = classicQueueController();
+            if (canSkipClassic(controller, next)) {
+                if (next) controller.getTransportControls().skipToNext();
+                else controller.getTransportControls().skipToPrevious();
+            }
+        } catch (Exception ex) {
+            Logger.printException(() -> "Classic queue action failure", ex);
+        } finally {
+            updateClassicActions();
+        }
     }
 
     private static void updateClassicActions() {
         if (!CLASSIC_SELECTED) return;
         ClassicMiniplayerLayout classic = classicRef.get();
         if (classic != null) {
-            classic.updateActions(classicQueueButton("player_control_next_button") != null,
-                    classicQueueButton("player_control_previous_button") != null,
+            MediaController controller = classicQueueController();
+            classic.updateActions(classicQueueButton(true) != null || canSkipClassic(controller, true),
+                    classicQueueButton(false) != null || canSkipClassic(controller, false),
                     VideoInformation.getVideoTime(), VideoInformation.getVideoLength());
         }
     }

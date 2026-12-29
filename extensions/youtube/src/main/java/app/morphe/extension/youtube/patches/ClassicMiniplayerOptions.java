@@ -26,6 +26,10 @@ final class ClassicMiniplayerOptions {
         return buttonCount <= 0 ? 0 : Math.max(0, Math.min(preferred, (width - Math.min(width / 3, labelRoom)) / buttonCount));
     }
 
+    static boolean supportsQueueAction(long actions, long requiredAction) {
+        return requiredAction != 0 && (actions & requiredAction) == requiredAction;
+    }
+
     static float progress(long time, long duration) {
         return duration <= 0 ? 0f : (float) Math.max(0, Math.min(duration, time)) / duration;
     }

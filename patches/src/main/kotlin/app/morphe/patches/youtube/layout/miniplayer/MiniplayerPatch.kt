@@ -23,6 +23,7 @@ import app.morphe.patcher.util.proxy.mutableTypes.MutableField.Companion.toMutab
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.smali.ExternalLabel
 import app.morphe.patches.shared.misc.fix.proto.fixProtoLibraryPatch
+import app.morphe.patches.shared.misc.mediasession.mediaSessionHookPatch
 import app.morphe.patches.shared.misc.settings.preference.BasePreference
 import app.morphe.patches.shared.misc.settings.preference.InputType
 import app.morphe.patches.shared.misc.settings.preference.ListPreference
@@ -101,6 +102,7 @@ val miniplayerPatch = patch(
         commandRouterHookPatch,
         videoInformationPatch,
         fixProtoLibraryPatch,
+        mediaSessionHookPatch,
     )
 
     compatibleWith(COMPATIBILITY_YOUTUBE)

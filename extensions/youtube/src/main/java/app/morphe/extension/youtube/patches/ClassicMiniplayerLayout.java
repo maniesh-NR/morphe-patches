@@ -119,7 +119,7 @@ final class ClassicMiniplayerLayout extends FrameLayout {
     }
 
     // Android skips OnTouchListener for disabled views. Keep unavailable queue
-    // controls disabled for accessibility and clicks, while allowing corner drags.
+    // controls disabled for accessibility and clicks, while sharing the gesture path.
     static final class ControlButton extends ImageView {
         private OnTouchListener disabledGesture;
 
@@ -140,8 +140,8 @@ final class ClassicMiniplayerLayout extends FrameLayout {
         }
     }
 
-    void allowDisabledCornerDrags(OnTouchListener gesture) {
-        if (nextCorner) next.setDisabledGesture(gesture);
+    void setDisabledQueueGesture(OnTouchListener gesture) {
+        next.setDisabledGesture(gesture);
         previous.setDisabledGesture(gesture);
     }
 
