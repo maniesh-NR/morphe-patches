@@ -27,6 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.ResourceUtils;
@@ -46,6 +47,9 @@ public final class FeedFlyoutOrderPatch {
     public static final Map<String, String> discovered =
             ButtonsOrder.loadDiscovered(Settings.FEED_FLYOUT_ORDER_DISCOVERED);
     public static final List<String> shown = new ArrayList<>();
+    // A menu can be rebound asynchronously. At most one overlay may own its rows.
+    private static final Set<LinearLayout> activeMenus =
+            java.util.Collections.newSetFromMap(new WeakHashMap<>());
     private static final int TEXT_ID = ResourceUtils.getIdIdentifier("list_item_text");
 
     // Only a label fallback is locale-specific; native enum keys don't change with translation.
@@ -110,7 +114,7 @@ public final class FeedFlyoutOrderPatch {
     public static void apply(LinearLayout menu, ViewGroup nativeList,
                              @Nullable ViewGroup injectedList, @Nullable View divider,
                              Map<String, String> nativeLabels, Map<View, String> injectedLabels) {
-        if (!isPatchIncluded() || !menu.isAttachedToWindow()) return;
+        if (!isPatchIncluded() || !menu.isAttachedToWindow() || activeMenus.contains(menu)) return;
         try {
             List<Item> items = new ArrayList<>();
             if (injectedList != null) {
@@ -203,8 +207,10 @@ public final class FeedFlyoutOrderPatch {
                     view.setImportantForAccessibility(accessibility.get(view));
                 }
                 if (overlay.getParent() == parent) parent.removeView(overlay);
+                activeMenus.remove(menu);
             };
             host.addView(overlay, params);
+            activeMenus.add(menu);
             for (View view : hidden) {
                 view.setAlpha(0f);
                 view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
