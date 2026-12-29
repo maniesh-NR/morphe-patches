@@ -414,11 +414,6 @@ public final class MinimalMiniplayerPatch {
         }
     }
 
-    /** Some accounts using the second controller skip the legacy controls creation. */
-    public static boolean skipLegacyControls(boolean original) {
-        return original && !ENABLED;
-    }
-
     /**
      * Injection point.
      * <p>
