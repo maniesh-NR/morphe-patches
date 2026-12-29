@@ -9,6 +9,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.view.ViewTreeObserver;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.AbsListView;
 import android.widget.Button;
@@ -44,8 +45,18 @@ public final class FeedFlyoutOrderPatch {
 
     public static boolean isPatchIncluded() { return false; }
 
+    private static final int PLACEHOLDER = ResourceUtils.getStringIdentifier("menu_offline_placeholder");
     public static final Map<String, String> discovered =
-            ButtonsOrder.loadDiscovered(Settings.FEED_FLYOUT_ORDER_DISCOVERED);
+            loadActions();
+
+    private static Map<String, String> loadActions() {
+        Map<String, String> actions = ButtonsOrder.loadDiscovered(Settings.FEED_FLYOUT_ORDER_DISCOVERED);
+        // Older builds persisted the temporary download status as an action.
+        String placeholder = PLACEHOLDER == 0 ? "" : ResourceUtils.getString("menu_offline_placeholder");
+        actions.entrySet().removeIf(e -> FeedMenuStatus.isLoading(e.getKey(), e.getValue(), placeholder));
+        return actions;
+    }
+
     public static final List<String> shown = new ArrayList<>();
     // A menu can be rebound asynchronously. At most one overlay may own its rows.
     private static final Set<LinearLayout> activeMenus =
@@ -58,7 +69,7 @@ public final class FeedFlyoutOrderPatch {
                 .encodeToString(label.getBytes(StandardCharsets.UTF_8));
     }
 
-    private record Item(String id, String label, View source, ViewGroup owner, int index) {
+    private record Item(String id, String label, View source, ViewGroup owner, boolean loading) {
         boolean isStillBound() {
             if (source.getParent() != owner || !source.isAttachedToWindow()
                     || !isVisibleRow(source, id.startsWith("native:")) || source.getHeight() <= 0) return false;
@@ -110,6 +121,10 @@ public final class FeedFlyoutOrderPatch {
         return match == null ? labelKey("native:text:", label) : "native:" + match;
     }
 
+    public static boolean hasOverlay(LinearLayout menu) {
+        return activeMenus.contains(menu);
+    }
+
     /** Called after the flyout rows have been laid out. The default order is untouched. */
     public static void apply(LinearLayout menu, ViewGroup nativeList,
                              @Nullable ViewGroup injectedList, @Nullable View divider,
@@ -126,13 +141,14 @@ public final class FeedFlyoutOrderPatch {
                     // The overlay hides the entire injected list. Skipping an unidentified
                     // visible row would remove access to that action, so keep the native layout.
                     if (label.isEmpty()) return;
-                    items.add(new Item(labelKey("morphe:", label), label, row, injectedList, i));
+                    items.add(new Item(labelKey("morphe:", label), label, row, injectedList, false));
                 }
             }
             // Recycling off-screen rows would invalidate click targets. Leave those menus untouched.
             if (nativeList.canScrollVertically(-1) || nativeList.canScrollVertically(1)) return;
             if (nativeList instanceof AbsListView list && list.getCount() != list.getChildCount()) return;
             if (nativeList.getChildCount() == 0) return;
+            String placeholder = PLACEHOLDER == 0 ? "" : nativeList.getResources().getString(PLACEHOLDER);
             for (int i = 0; i < nativeList.getChildCount(); i++) {
                 View row = nativeList.getChildAt(i);
                 if (!isVisibleRow(row, true)) continue;
@@ -141,7 +157,8 @@ public final class FeedFlyoutOrderPatch {
                 if (row.getHeight() <= 0) return;
                 String label = rowLabel(row);
                 if (label.isEmpty()) return;
-                items.add(new Item(nativeKey(label, nativeLabels), label, row, nativeList, i));
+                String id = nativeKey(label, nativeLabels);
+                items.add(new Item(id, label, row, nativeList, FeedMenuStatus.isLoading(id, label, placeholder)));
             }
             Set<String> unique = new HashSet<>();
             for (Item item : items) {
@@ -149,7 +166,10 @@ public final class FeedFlyoutOrderPatch {
             }
             List<String> original = new ArrayList<>();
             for (Item item : items) {
-                original.add(item.id());
+                // A null sort key keeps the status visible in its native slot without
+                // exposing it as an action or consuming a saved Download position.
+                original.add(item.loading() ? null : item.id());
+                if (item.loading()) continue;
                 ButtonsOrder.discover(Settings.FEED_FLYOUT_ORDER_DISCOVERED, discovered, item.id(), item.label());
             }
             List<Item> sorted = new ArrayList<>(items);
@@ -227,21 +247,26 @@ public final class FeedFlyoutOrderPatch {
             // unmodified menu on any structural change, rather than invoking a recycled target.
             final Set<View> originalSources = new HashSet<>();
             for (Item item : items) originalSources.add(item.source());
-            overlay.post(new Runnable() {
-                @Override public void run() {
-                    if (!overlay.isAttachedToWindow()) return;
-                    for (Item item : items) if (!item.isStillBound()) { restore.run(); return; }
-                    // Asynchronous conditional items can appear after the overlay is drawn.
-                    // Never leave a new or restored action behind an invisible original list.
+            // Validate before drawing. A new adapter binding must replace the old overlay
+            // in the same traversal, without a frame of native ordering in between.
+            ViewTreeObserver observer = menu.getViewTreeObserver();
+            observer.addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+                @Override public boolean onPreDraw() {
+                    if (!overlay.isAttachedToWindow() || !menu.isAttachedToWindow()) {
+                        if (observer.isAlive()) observer.removeOnPreDrawListener(this);
+                        return true;
+                    }
                     if (!coversVisibleRows(nativeList, true, originalSources)
                             || (injectedList != null && !coversVisibleRows(injectedList, false, originalSources))
                             || nativeList.canScrollVertically(-1) || nativeList.canScrollVertically(1)
-                            || (nativeList instanceof AbsListView list && list.getCount() != list.getChildCount())) {
+                            || (nativeList instanceof AbsListView list && list.getCount() != list.getChildCount())
+                            || items.stream().anyMatch(item -> !item.isStillBound())) {
+                        observer.removeOnPreDrawListener(this);
                         restore.run();
-                        return;
+                        return false;
                     }
                     for (int i = 0; i < rows.getChildCount(); i++) ((ActionRow) rows.getChildAt(i)).sync();
-                    overlay.postDelayed(this, 150);
+                    return true;
                 }
             });
         } catch (Exception ex) {
@@ -262,8 +287,7 @@ public final class FeedFlyoutOrderPatch {
             sync();
         }
         void sync() {
-            setEnabled(item.source().isEnabled());
-            invalidate();
+            setEnabled(!item.loading() && item.source().isEnabled());
         }
         @Override protected void onDraw(Canvas canvas) {
             if (!item.isStillBound()) return;
@@ -279,7 +303,7 @@ public final class FeedFlyoutOrderPatch {
             info.setText(item.label());
         }
         @Override public boolean performClick() {
-            if (!item.isStillBound() || !item.source().isEnabled()) return false;
+            if (item.loading() || !item.isStillBound() || !item.source().isEnabled()) return false;
             super.performClick();
             if (item.owner() instanceof AbsListView list) {
                 int position = list.getPositionForView(item.source());
