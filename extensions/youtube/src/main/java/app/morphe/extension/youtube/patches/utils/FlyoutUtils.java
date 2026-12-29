@@ -67,6 +67,7 @@ import app.morphe.extension.shared.ui.Dim;
 import app.morphe.extension.shared.ui.ViewParents;
 import app.morphe.extension.shared.ui.WindowListeners;
 import app.morphe.extension.youtube.patches.AddToQueuePatch;
+import app.morphe.extension.youtube.patches.FeedFlyoutOrderPatch;
 import app.morphe.extension.youtube.patches.FeedVideoActionsPatch;
 import app.morphe.extension.youtube.patches.LocalQueuePatch;
 import app.morphe.extension.youtube.patches.LoopCountPatch;
@@ -1010,6 +1011,8 @@ public final class FlyoutUtils {
         PlayerFlyoutMenuComponentsFilter.resetTopFlyoutMenuVisible();
     }
 
+    private static final Map<View, String> feedOrderInjectedLabels = new java.util.WeakHashMap<>();
+
     private static void addFlyoutElements(Object flyoutPanel) {
         int nextButtonIndex = 0;
 
@@ -1029,6 +1032,15 @@ public final class FlyoutUtils {
 
         if (nextButtonIndex > 0) {
             addFlyoutMenuItem(flyoutPanel, null, null, null, nextButtonIndex, true, null, null, true);
+        }
+
+        if (FeedFlyoutOrderPatch.isPatchIncluded() && !isShortsPlayerFlyout
+                && !getFlyoutVideoId().isEmpty() && !PlayerFlyoutMenuComponentsFilter.getTopFlyoutMenuVisible()) {
+            FlyoutMenuInfo info = getFlyoutMenuInfo(flyoutPanel);
+            if (info != null) {
+                LinearLayout menu = info.menuContainer();
+                menu.postDelayed(() -> applyFeedOrder(flyoutPanel), 200);
+            }
         }
 
         // Reset 'topFlyoutMenuVisible' field, once the buttons have been injected into the player's
@@ -1277,6 +1289,25 @@ public final class FlyoutUtils {
      * Idempotent, so it can run on every layout pass and reapply itself after the app
      * binds the list again.
      */
+    private static void applyFeedOrder(Object flyoutPanel) {
+        if (flyoutElementsPanelRef.get() != flyoutPanel) return;
+        FlyoutMenuInfo info = getFlyoutMenuInfo(flyoutPanel);
+        if (info == null) return;
+        LinearLayout menu = info.menuContainer();
+        if (menu.getChildCount() == 0) return;
+        View last = menu.getChildAt(menu.getChildCount() - 1);
+        InjectedItemsScrollView injected = null;
+        for (int i = 0; i < menu.getChildCount(); i++) {
+            if (menu.getChildAt(i) instanceof InjectedItemsScrollView scroll) injected = scroll;
+        }
+        if (injected != null && injected.appList != null) last = injected.appList;
+        if (!(last instanceof ViewGroup nativeList)) return;
+        FeedFlyoutOrderPatch.apply(menu, nativeList,
+                injected == null ? null : injected.itemsContainer,
+                injected == null ? null : injected.divider,
+                new HashMap<>(visibleFlyoutButtonTexts), feedOrderInjectedLabels);
+    }
+
     private static void onFlyoutListBound(Object flyoutPanel) {
         try {
             FlyoutMenuInfo menuInfo = getFlyoutMenuInfo(flyoutPanel);
@@ -1489,18 +1520,12 @@ public final class FlyoutUtils {
                             context, menuInfo, getDragHandleHeight(menuContainer));
                 }
 
-                currentInjectedItems.itemsContainer.addView(
-                        addFlyoutButton(
-                                context,
-                                currentInjectedItems.itemsContainer,
-                                icon,
-                                text,
-                                clickListener,
-                                buttonResource,
-                                endView,
-                                enabled
-                        )
-                );
+                View item = addFlyoutButton(context, currentInjectedItems.itemsContainer, icon,
+                        text, clickListener, buttonResource, endView, enabled);
+                if (FeedFlyoutOrderPatch.isPatchIncluded() && text != null) {
+                    feedOrderInjectedLabels.put(item, text);
+                }
+                currentInjectedItems.itemsContainer.addView(item);
             }
 
             PopupWindow popupWindow = menuInfo.popupWindow();
