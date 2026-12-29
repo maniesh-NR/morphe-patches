@@ -972,6 +972,17 @@ public final class FlyoutUtils {
             public void onViewAttachedToWindow(@NonNull View view) {
                 // After the current layout pass, that binds the items of the menu.
                 view.post(addElements);
+                if (FeedFlyoutOrderPatch.isPatchIncluded() && !Settings.FEED_FLYOUT_ORDER.get().isEmpty()
+                        && !getFlyoutVideoId().isEmpty()) {
+                    // The posted injection needs the initial layout, but the unmodified
+                    // menu must not be rendered before that callback runs.
+                    view.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+                        @Override public boolean onPreDraw() {
+                            view.getViewTreeObserver().removeOnPreDrawListener(this);
+                            return flyoutElementsPanelRef.get() == flyoutPanel;
+                        }
+                    });
+                }
             }
 
             @Override
@@ -1054,19 +1065,19 @@ public final class FlyoutUtils {
             FlyoutMenuInfo info = getFlyoutMenuInfo(flyoutPanel);
             if (info != null) {
                 LinearLayout menu = info.menuContainer();
-                // A filtered popup can bind its conditional native rows after the first
-                // layout (for example Download). Retry while this exact menu is open.
-                // apply() is idempotent while its overlay owns the original rows, and
-                // releases ownership if the adapter changes. Then retry the new binding.
-                menu.postDelayed(new Runnable() {
-                    @Override public void run() {
-                        if (!menu.isAttachedToWindow() || flyoutElementsPanelRef.get() != flyoutPanel) return;
-                        applyFeedOrder(flyoutPanel);
-                        if (!Settings.FEED_FLYOUT_ORDER.get().isEmpty()) {
-                            menu.postDelayed(this, 300);
+                ViewTreeObserver observer = menu.getViewTreeObserver();
+                observer.addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+                    @Override public boolean onPreDraw() {
+                        if (!menu.isAttachedToWindow() || flyoutElementsPanelRef.get() != flyoutPanel) {
+                            if (observer.isAlive()) observer.removeOnPreDrawListener(this);
+                            return true;
                         }
+                        if (FeedFlyoutOrderPatch.hasOverlay(menu)) return true;
+                        applyFeedOrder(flyoutPanel);
+                        // A newly added overlay needs one layout pass before it can draw.
+                        return !FeedFlyoutOrderPatch.hasOverlay(menu);
                     }
-                }, 200);
+                });
             }
         }
 
