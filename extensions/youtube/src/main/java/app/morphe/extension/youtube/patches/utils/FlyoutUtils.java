@@ -1054,7 +1054,19 @@ public final class FlyoutUtils {
             FlyoutMenuInfo info = getFlyoutMenuInfo(flyoutPanel);
             if (info != null) {
                 LinearLayout menu = info.menuContainer();
-                menu.postDelayed(() -> applyFeedOrder(flyoutPanel), 200);
+                // A filtered popup can bind its conditional native rows after the first
+                // layout (for example Download). Retry while this exact menu is open.
+                // apply() is idempotent while its overlay owns the original rows, and
+                // releases ownership if the adapter changes. Then retry the new binding.
+                menu.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (!menu.isAttachedToWindow() || flyoutElementsPanelRef.get() != flyoutPanel) return;
+                        applyFeedOrder(flyoutPanel);
+                        if (!Settings.FEED_FLYOUT_ORDER.get().isEmpty()) {
+                            menu.postDelayed(this, 300);
+                        }
+                    }
+                }, 200);
             }
         }
 
