@@ -31,6 +31,7 @@ import java.util.Set;
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.ResourceUtils;
 import app.morphe.extension.shared.patches.ButtonsOrder;
+import app.morphe.extension.youtube.patches.components.LayoutComponentsFilter;
 import app.morphe.extension.youtube.settings.Settings;
 
 /**
@@ -55,7 +56,8 @@ public final class FeedFlyoutOrderPatch {
 
     private record Item(String id, String label, View source, ViewGroup owner, int index) {
         boolean isStillBound() {
-            if (source.getParent() != owner || !source.isAttachedToWindow()) return false;
+            if (source.getParent() != owner || !source.isAttachedToWindow()
+                    || !isVisibleRow(source, id.startsWith("native:")) || source.getHeight() <= 0) return false;
             // A native adapter may recycle a row. Never dispatch to a different action.
             return !id.startsWith("native:") || label.equals(rowLabel(source));
         }
@@ -73,6 +75,24 @@ public final class FeedFlyoutOrderPatch {
             }
         }
         return "";
+    }
+
+    /** Tablet menus can hide a row by setting its layout height to zero instead of GONE. */
+    private static boolean isVisibleRow(View row, boolean nativeRow) {
+        if (row.getVisibility() != View.VISIBLE) return false;
+        ViewGroup.LayoutParams params = row.getLayoutParams();
+        // A zero-height unbound row is not evidence of filtering. Only skip rows
+        // explicitly collapsed by the existing hide setting, with a matching label.
+        return !nativeRow || params == null || params.height != 0
+                || !LayoutComponentsFilter.shouldHideFeedFlyoutItem(rowLabel(row));
+    }
+
+    private static boolean coversVisibleRows(ViewGroup group, boolean nativeRows, Set<View> sources) {
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View row = group.getChildAt(i);
+            if (isVisibleRow(row, nativeRows) && !sources.contains(row)) return false;
+        }
+        return true;
     }
 
     private static String nativeKey(String label, Map<String, String> labels) {
@@ -96,7 +116,7 @@ public final class FeedFlyoutOrderPatch {
             if (injectedList != null) {
                 for (int i = 0; i < injectedList.getChildCount(); i++) {
                     View row = injectedList.getChildAt(i);
-                    if (row.getVisibility() != View.VISIBLE) continue;
+                    if (!isVisibleRow(row, false)) continue;
                     String label = injectedLabels.get(row);
                     if (label == null || label.isEmpty()) label = rowLabel(row);
                     // The overlay hides the entire injected list. Skipping an unidentified
@@ -111,7 +131,7 @@ public final class FeedFlyoutOrderPatch {
             if (nativeList.getChildCount() == 0) return;
             for (int i = 0; i < nativeList.getChildCount(); i++) {
                 View row = nativeList.getChildAt(i);
-                if (row.getVisibility() != View.VISIBLE) continue;
+                if (!isVisibleRow(row, true)) continue;
                 // A visible row that has not been laid out or identified cannot be safely
                 // represented in the overlay. Preserve all original actions until it is ready.
                 if (row.getHeight() <= 0) return;
@@ -123,7 +143,6 @@ public final class FeedFlyoutOrderPatch {
             for (Item item : items) {
                 if (!unique.add(item.id()) || item.source().getHeight() <= 0) return;
             }
-            if (items.size() < 2) return;
             List<String> original = new ArrayList<>();
             for (Item item : items) {
                 original.add(item.id());
@@ -134,7 +153,7 @@ public final class FeedFlyoutOrderPatch {
             List<String> ids = ButtonsOrder.sort(sorted, original.toArray(new String[0]), order);
             shown.clear();
             shown.addAll(ids);
-            if (order.isEmpty() || sorted.equals(items)) return;
+            if (items.size() < 2 || order.isEmpty() || sorted.equals(items)) return;
 
             // The overlay is a sibling of the menu, leaving the app's actual row layout intact.
             FrameLayout host = null;
@@ -200,10 +219,21 @@ public final class FeedFlyoutOrderPatch {
             });
             // A resource can change an injected item's enabled state or remove it. Restore the
             // unmodified menu on any structural change, rather than invoking a recycled target.
+            final Set<View> originalSources = new HashSet<>();
+            for (Item item : items) originalSources.add(item.source());
             overlay.post(new Runnable() {
                 @Override public void run() {
                     if (!overlay.isAttachedToWindow()) return;
                     for (Item item : items) if (!item.isStillBound()) { restore.run(); return; }
+                    // Asynchronous conditional items can appear after the overlay is drawn.
+                    // Never leave a new or restored action behind an invisible original list.
+                    if (!coversVisibleRows(nativeList, true, originalSources)
+                            || (injectedList != null && !coversVisibleRows(injectedList, false, originalSources))
+                            || nativeList.canScrollVertically(-1) || nativeList.canScrollVertically(1)
+                            || (nativeList instanceof AbsListView list && list.getCount() != list.getChildCount())) {
+                        restore.run();
+                        return;
+                    }
                     for (int i = 0; i < rows.getChildCount(); i++) ((ActionRow) rows.getChildAt(i)).sync();
                     overlay.postDelayed(this, 150);
                 }

@@ -2683,6 +2683,12 @@ public final class LayoutComponentsFilter extends Filter {
      * or the items of a downloaded video. The placeholder is therefore never filtered, otherwise the menu
      * leaves it out and never shows the items it is replaced with. Those items are filtered instead.
      */
+    public static boolean shouldHideFeedFlyoutItem(String menuTitle) {
+        return isPatchIncluded() && Settings.HIDE_FEED_FLYOUT_MENU.get()
+                && isFlyoutMenuFiltered(menuTitle);
+    }
+
+    /** Exact case-insensitive match against the existing feed filter entries. */
     public static boolean isFlyoutMenuFiltered(String menuTitle) {
         for (String filter : flyoutMenuFilterStrings) {
             if (menuTitle.equalsIgnoreCase(filter)) {

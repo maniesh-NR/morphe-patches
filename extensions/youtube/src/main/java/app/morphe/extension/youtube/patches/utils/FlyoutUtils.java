@@ -78,6 +78,7 @@ import app.morphe.extension.youtube.patches.ShortsAutoplayPatch;
 import app.morphe.extension.youtube.patches.VideoDelayPatch;
 import app.morphe.extension.youtube.patches.VideoInformation;
 import app.morphe.extension.youtube.patches.captions.CopyTranscriptPatch;
+import app.morphe.extension.youtube.patches.components.LayoutComponentsFilter;
 import app.morphe.extension.youtube.patches.components.PlayerFlyoutMenuComponentsFilter;
 import app.morphe.extension.youtube.patches.dearrow.DeArrowTitleIcon;
 import app.morphe.extension.youtube.patches.ghostplay.GhostPlayPatch;
@@ -1018,6 +1019,8 @@ public final class FlyoutUtils {
     }
 
     private static final Map<View, String> feedOrderInjectedLabels = new java.util.WeakHashMap<>();
+    // Scope the feed filter to the primary video menu, not player/nested menus.
+    private static boolean addingFeedVideoButtons;
 
     private static void addFlyoutElements(Object flyoutPanel) {
         int nextButtonIndex = 0;
@@ -1030,7 +1033,13 @@ public final class FlyoutUtils {
         if (isShortsPlayerFlyout) {
             nextButtonIndex = addShortsPlayerFlyoutButtons(flyoutPanel, nextButtonIndex);
         } else {
-            nextButtonIndex = addVideoFlyoutButtons(flyoutPanel, nextButtonIndex);
+            addingFeedVideoButtons = !getFlyoutVideoId().isEmpty()
+                    && !PlayerFlyoutMenuComponentsFilter.getTopFlyoutMenuVisible();
+            try {
+                nextButtonIndex = addVideoFlyoutButtons(flyoutPanel, nextButtonIndex);
+            } finally {
+                addingFeedVideoButtons = false;
+            }
         }
         // Menus opened without an element, such as the player settings menu, do not set the sender.
         // Otherwise, they get the items of the post the previous menu was opened from.
@@ -1388,7 +1397,7 @@ public final class FlyoutUtils {
             boolean isDownload
     ) {
         final int nextIndex = addFlyoutButton(flyoutPanel, icon, text, clickListener, index);
-        if (nextIndex >= 0 && !customItemTextRefs.isEmpty()) {
+        if (nextIndex > index && !customItemTextRefs.isEmpty()) {
             WeakReference<View> injectedRef = new WeakReference<>(customItemTextRefs.get(customItemTextRefs.size() - 1).get());
             if (isDownload) {
                 injectedDownloadButtonRef = injectedRef;
@@ -1478,6 +1487,14 @@ public final class FlyoutUtils {
             boolean enabled
     ) {
         try {
+            // Use the same exact, case-insensitive label filter as the native menu.
+            // Skipping insertion avoids empty containers and orphaned dividers when all
+            // Morphe actions are hidden. The next insertion index must not advance.
+            if (!isDivider && addingFeedVideoButtons && text != null
+                    && LayoutComponentsFilter.shouldHideFeedFlyoutItem(text)) {
+                return index;
+            }
+
             FlyoutMenuInfo menuInfo = getFlyoutMenuInfo(flyoutPanel);
             if (menuInfo == null) {
                 return -1;
