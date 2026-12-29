@@ -87,6 +87,31 @@ public class MoveChapterTitlePatchTest {
     }
 
     @Test
+    public void adaptiveSizeChoosesLargestFittingSize() {
+        assertEquals(28, MoveChapterTitlePatch.largestFittingTextSize(14, 50, size -> size <= 28));
+        assertEquals(50, MoveChapterTitlePatch.largestFittingTextSize(14, 50, size -> true));
+    }
+
+    @Test
+    public void adaptiveSizeNeverShrinksNativeText() {
+        assertEquals(14, MoveChapterTitlePatch.largestFittingTextSize(14, 50, size -> false));
+        assertEquals(14, MoveChapterTitlePatch.largestFittingTextSize(14, 10, size -> true));
+    }
+
+    @Test
+    public void adaptiveSizeReclaimsExtraSpaceWhenMoreVideosIsHidden() {
+        ActionSpan visible = MoveChapterTitlePatch.actionGap(800, 8, 96,
+                List.of(new ActionSpan(0, 320), new ActionSpan(640, 800)));
+        ActionSpan hidden = MoveChapterTitlePatch.actionGap(800, 8, 96,
+                List.of(new ActionSpan(0, 320)));
+        int visibleSize = MoveChapterTitlePatch.largestFittingTextSize(14, 48,
+                size -> size * 12 <= visible.end() - visible.start());
+        int hiddenSize = MoveChapterTitlePatch.largestFittingTextSize(14, 48,
+                size -> size * 12 <= hidden.end() - hidden.start());
+        assertTrue(hiddenSize > visibleSize);
+    }
+
+    @Test
     public void modernLayoutAlignsWithTimestampLeftMargin() {
         MoveChapterTitlePatch.LayoutConfig config = MoveChapterTitlePatch.computeLayoutConfig(
                 true, 48, 40, 24, 32, 16, 4

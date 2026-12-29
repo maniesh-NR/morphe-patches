@@ -11,6 +11,14 @@ import android.content.res.Configuration;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
+import android.text.Editable;
+import android.text.Layout;
+import android.text.StaticLayout;
+import android.text.TextPaint;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.text.method.TransformationMethod;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -25,6 +33,7 @@ import androidx.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.IntPredicate;
 
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.ResourceType;
@@ -68,6 +77,21 @@ public final class MoveChapterTitlePatch {
         @Override
         public List<Setting<?>> getParentSettings() {
             return List.of(Settings.MOVE_CHAPTER_TITLE_ABOVE_TIMESTAMP, Settings.CHAPTER_TITLE_LANDSCAPE_POSITION);
+        }
+    }
+
+    /** Typography options apply only to the title actually beside the actions. */
+    public static final class BesideTextAvailability implements Setting.Availability {
+        @Override
+        public boolean isAvailable() {
+            return new SwapAvailability().isAvailable()
+                    && !Settings.SWAP_CHAPTER_TITLE_QUICK_ACTIONS.get();
+        }
+
+        @Override
+        public List<Setting<?>> getParentSettings() {
+            return List.of(Settings.MOVE_CHAPTER_TITLE_ABOVE_TIMESTAMP,
+                    Settings.CHAPTER_TITLE_LANDSCAPE_POSITION, Settings.SWAP_CHAPTER_TITLE_QUICK_ACTIONS);
         }
     }
 
@@ -288,7 +312,7 @@ public final class MoveChapterTitlePatch {
                     }
                 } else if (actions != null) {
                     if (slot == null) {
-                        slot = ActionSlot.create(actions, chip);
+                        slot = ActionSlot.create(actions, chip, chapterTitleView);
                     }
                     if (slot != null) slot.update();
                 }
@@ -624,6 +648,152 @@ public final class MoveChapterTitlePatch {
         }
     }
 
+    /**
+     * Find the largest whole-pixel size that fits, without shrinking below the native size.
+     * If the normal size does not fit, the TextView truncates rather than overlapping controls.
+     */
+    static int largestFittingTextSize(int normal, int maximum, IntPredicate fits) {
+        if (maximum <= normal || !fits.test(normal)) return normal;
+        int low = normal;
+        int high = maximum;
+        while (low < high) {
+            int mid = low + (high - low + 1) / 2;
+            if (fits.test(mid)) low = mid;
+            else high = mid - 1;
+        }
+        return low;
+    }
+
+    /** Owns the optional typography changes only while the chip occupies a measured action gap. */
+    private static final class BesideTextStyle implements TextWatcher {
+        final TextView text;
+        final boolean wrap;
+        final boolean adaptive;
+        final float originalSize;
+        final int originalMaxWidth;
+        final int originalMaxEms;
+        final int originalMaxLines;
+        final int originalMaxHeight;
+        final int originalMinLines;
+        final int originalMinHeight;
+        final boolean originalHorizontalScroll;
+        final TextUtils.TruncateAt originalEllipsize;
+        final TransformationMethod originalTransformation;
+        int lastWidth = -1;
+        int lastHeight = -1;
+        boolean dirty = true;
+
+        BesideTextStyle(TextView text, boolean wrap, boolean adaptive) {
+            this.text = text;
+            this.wrap = wrap;
+            this.adaptive = adaptive;
+            originalSize = text.getTextSize();
+            originalMaxWidth = text.getMaxWidth();
+            originalMaxEms = text.getMaxEms();
+            originalMaxLines = text.getMaxLines();
+            originalMaxHeight = text.getMaxHeight();
+            originalMinLines = text.getMinLines();
+            originalMinHeight = text.getMinHeight();
+            originalHorizontalScroll = Build.VERSION.SDK_INT >= 29
+                    ? text.isHorizontallyScrollable() : originalMaxLines == 1;
+            originalEllipsize = text.getEllipsize();
+            originalTransformation = text.getTransformationMethod();
+            if (wrap) {
+                text.setSingleLine(false);
+                if (!(originalTransformation instanceof android.text.method.SingleLineTransformationMethod)) {
+                    text.setTransformationMethod(originalTransformation);
+                }
+            }
+            text.setHorizontallyScrolling(false);
+            text.setEllipsize(TextUtils.TruncateAt.END);
+            text.addTextChangedListener(this);
+        }
+
+        @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+        @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+            dirty = true;
+            // Even a same-width chapter change must re-evaluate how much it can grow.
+            text.requestLayout();
+        }
+        @Override public void afterTextChanged(Editable s) {}
+
+        void update(View chip, int width, int height) {
+            // The native chip can contain a separate arrow, padding and intermediate wrappers.
+            // Reserve their measured dimensions in addition to the TextView's compound padding.
+            int outerWidth = Math.max(0, chip.getMeasuredWidth() - text.getMeasuredWidth());
+            int outerHeight = Math.max(0, chip.getMeasuredHeight() - text.getMeasuredHeight());
+            int viewWidth = Math.max(1, width - outerWidth);
+            int availableWidth = viewWidth - text.getCompoundPaddingLeft() - text.getCompoundPaddingRight();
+            int availableHeight = height - outerHeight
+                    - text.getCompoundPaddingTop() - text.getCompoundPaddingBottom();
+            if (availableWidth <= 0 || availableHeight <= 0) return;
+            if (!dirty && lastWidth == availableWidth && lastHeight == availableHeight) return;
+            dirty = false;
+            lastWidth = availableWidth;
+            lastHeight = availableHeight;
+
+            TextPaint paint = new TextPaint(text.getPaint());
+            // Two lines are optional, and only when two normal-size lines fit vertically.
+            paint.setTextSize(originalSize);
+            int lines = wrap && layout("M\nM", paint, availableWidth, 2).getHeight() <= availableHeight
+                    ? 2 : 1;
+            if (text.getMaxLines() != lines) text.setMaxLines(lines);
+            if (text.getMaxWidth() != viewWidth) text.setMaxWidth(viewWidth);
+
+            float size = originalSize;
+            CharSequence content = text.getText();
+            if (text.getTransformationMethod() != null) {
+                content = text.getTransformationMethod().getTransformation(content, text);
+            }
+            if (adaptive && content != null && content.length() != 0) {
+                final CharSequence title = content;
+                // A single glyph cannot occupy more than the available row height at a larger
+                // normal font size. Use the measured height as the finite search ceiling.
+                int normal = (int) Math.ceil(originalSize);
+                int fitted = largestFittingTextSize(normal, Math.max(normal, availableHeight), candidate -> {
+                    paint.setTextSize(candidate);
+                    StaticLayout layout = layout(title, paint, availableWidth, lines);
+                    if (layout.getHeight() > availableHeight || layout.getLineCount() > lines
+                            || layout.getLineEnd(layout.getLineCount() - 1) < title.length()) return false;
+                    for (int i = 0; i < layout.getLineCount(); i++) {
+                        if (layout.getLineWidth(i) > availableWidth) return false;
+                    }
+                    return true;
+                });
+                if (fitted > normal) size = fitted;
+            }
+            if (text.getTextSize() != size) text.setTextSize(TypedValue.COMPLEX_UNIT_PX, size);
+        }
+
+        private StaticLayout layout(CharSequence content, TextPaint paint, int width, int maxLines) {
+            return StaticLayout.Builder.obtain(content, 0, content.length(), paint, width)
+                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                    .setIncludePad(text.getIncludeFontPadding())
+                    .setLineSpacing(text.getLineSpacingExtra(), text.getLineSpacingMultiplier())
+                    .setBreakStrategy(text.getBreakStrategy())
+                    .setHyphenationFrequency(text.getHyphenationFrequency())
+                    .setMaxLines(maxLines)
+                    .build();
+        }
+
+        void restore() {
+            text.removeTextChangedListener(this);
+            if (wrap) {
+                text.setSingleLine(originalMaxLines == 1 && originalHorizontalScroll);
+                text.setTransformationMethod(originalTransformation);
+            }
+            if (originalMaxLines >= 0) text.setMaxLines(originalMaxLines);
+            else text.setMaxHeight(originalMaxHeight);
+            if (originalMinLines >= 0) text.setMinLines(originalMinLines);
+            else text.setMinHeight(originalMinHeight);
+            text.setHorizontallyScrolling(originalHorizontalScroll);
+            text.setEllipsize(originalEllipsize);
+            if (originalMaxEms >= 0) text.setMaxEms(originalMaxEms);
+            else text.setMaxWidth(originalMaxWidth);
+            text.setTextSize(TypedValue.COMPLEX_UNIT_PX, originalSize);
+        }
+    }
+
     private static final class ActionSlot {
         final View actions;
         final View chip;
@@ -634,11 +804,13 @@ public final class MoveChapterTitlePatch {
         final FrameLayout slot;
         final ViewGroup.MarginLayoutParams margins;
         final int gap;
+        final View title;
+        BesideTextStyle textStyle;
         final int[] rowLocation = new int[2];
         final int[] hostLocation = new int[2];
 
         @Nullable
-        static ActionSlot create(View actions, View chip) {
+        static ActionSlot create(View actions, View chip, View title) {
             if (!(actions.getLayoutParams() instanceof ViewGroup.MarginLayoutParams margins)
                     || !(chip.getParent() instanceof ViewGroup home)
                     || actions.getWidth() == 0 || !chip.isShown()) return null;
@@ -646,17 +818,18 @@ public final class MoveChapterTitlePatch {
             ViewParent parent = actions.getParent();
             while (parent instanceof ViewGroup group) {
                 if (group instanceof FrameLayout host) {
-                    return new ActionSlot(actions, chip, home, host, margins);
+                    return new ActionSlot(actions, chip, title, home, host, margins);
                 }
                 parent = group.getParent();
             }
             return null;
         }
 
-        private ActionSlot(View actions, View chip, ViewGroup home, FrameLayout host,
+        private ActionSlot(View actions, View chip, View title, ViewGroup home, FrameLayout host,
                            ViewGroup.MarginLayoutParams margins) {
             this.actions = actions;
             this.chip = chip;
+            this.title = title;
             this.home = home;
             this.host = host;
             this.margins = margins;
@@ -711,9 +884,19 @@ public final class MoveChapterTitlePatch {
             slot.setVisibility(View.VISIBLE);
             slot.setX(x);
             slot.setY(y);
+            boolean wrap = Settings.WRAP_CHAPTER_TITLE_BESIDE_ACTIONS.get();
+            boolean adaptive = Settings.ADAPTIVE_CHAPTER_TITLE_SIZE.get();
+            if (textStyle == null && title instanceof TextView text && (wrap || adaptive)) {
+                textStyle = new BesideTextStyle(text, wrap, adaptive);
+            }
+            if (textStyle != null) textStyle.update(chip, width, height);
         }
 
         void remove() {
+            if (textStyle != null) {
+                textStyle.restore();
+                textStyle = null;
+            }
             if (slot.getParent() != null) {
                 slot.removeView(chip);
                 home.addView(chip, Math.min(index, home.getChildCount()), chipParams);

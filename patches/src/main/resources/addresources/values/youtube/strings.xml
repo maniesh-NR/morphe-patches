@@ -1990,6 +1990,10 @@ To show the \'Audio Track\' menu, change \'Spoof video streams\' to any client e
     <string name="morphe_chapter_title_landscape_position_beside_actions">Beside fullscreen quick actions</string>
     <string name="morphe_swap_chapter_title_quick_actions_title">Swap chapter title and quick actions</string>
     <string name="morphe_swap_chapter_title_quick_actions_summary">In landscape, moves Like, Dislike, Share and other quick actions between the video time and player controls. The chapter title takes their place</string>
+    <string name="morphe_wrap_chapter_title_beside_actions_title">Wrap chapter title to two lines</string>
+    <string name="morphe_wrap_chapter_title_beside_actions_summary">Allows up to two lines when the chapter title is beside fullscreen quick actions and there is sufficient vertical space</string>
+    <string name="morphe_adaptive_chapter_title_size_title">Adaptive chapter title size</string>
+    <string name="morphe_adaptive_chapter_title_size_summary">Enlarges the chapter title when there is enough horizontal and vertical space beside fullscreen quick actions</string>
 
     <!-- layout.player.fullscreen.disableFullscreenGesturesPatch -->
     <string name="morphe_disable_fullscreen_dragged_down_gesture_title">Disable landscape swipe-down gesture</string>
