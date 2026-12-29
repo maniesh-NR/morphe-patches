@@ -8,18 +8,22 @@
 package app.morphe.extension.youtube.patches;
 
 import android.content.res.Configuration;
+import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
+import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.ViewTreeObserver;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
 import androidx.annotation.Nullable;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 import app.morphe.extension.shared.Logger;
@@ -498,16 +502,128 @@ public final class MoveChapterTitlePatch {
         return Math.max(0, timeRight - rowLeft);
     }
 
-    // Leave at least two thirds of the row for YouTube's own responsive action layout.
-    static int actionSlotWidth(int rowWidth, int minimum, int maximum) {
-        int width = Math.min(rowWidth / 3, maximum);
-        return width < minimum ? 0 : width;
+    // Logical coordinates within the quick-actions row (start to end, including RTL).
+    record ActionSpan(int start, int end) {}
+
+    /**
+     * Find space immediately after the leading action buttons. A trailing More videos
+     * button limits that space; when hidden, the title can extend to the row's end.
+     */
+    @Nullable
+    static ActionSpan actionGap(int rowWidth, int gap, int minimum, List<ActionSpan> controls) {
+        if (controls.isEmpty() || rowWidth <= 0) return null;
+        List<ActionSpan> sorted = new ArrayList<>(controls);
+        sorted.sort(Comparator.comparingInt(ActionSpan::start));
+        int end = 0;
+        boolean seenControl = false;
+        for (ActionSpan control : sorted) {
+            int start = Math.max(0, control.start());
+            int right = Math.min(rowWidth, control.end());
+            if (right <= start) continue;
+            if (seenControl && start - end - 2 * gap >= minimum) {
+                return new ActionSpan(end + gap, start - gap);
+            }
+            end = Math.max(end, right);
+            seenControl = true;
+        }
+        if (!seenControl || rowWidth - end - gap < minimum) return null;
+        return new ActionSpan(end + gap, rowWidth);
     }
 
     /**
-     * Keep both ConstraintLayout children in place. Only the existing clickable chip moves
-     * into a sibling overlay, outside the subtree YouTube rebuilds for quick actions.
+     * Collect occupied intervals, not the bounds of the match-parent Litho wrapper.
+     * If a virtual accessibility tree cannot be inspected, do not assume its space is empty.
      */
+    private static final class ActionBounds {
+        final View row;
+        final int[] rowScreen = new int[2];
+        final int[] location = new int[2];
+        final List<ActionSpan> spans = new ArrayList<>();
+        final boolean rtl;
+        int remainingNodes = 128;
+
+        ActionBounds(View row) {
+            this.row = row;
+            row.getLocationOnScreen(rowScreen);
+            rtl = row.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        }
+
+        void add(Rect bounds) {
+            int left = Math.max(0, bounds.left - rowScreen[0]);
+            int right = Math.min(row.getWidth(), bounds.right - rowScreen[0]);
+            if (right <= left) return;
+            spans.add(rtl ? new ActionSpan(row.getWidth() - right, row.getWidth() - left)
+                          : new ActionSpan(left, right));
+        }
+
+        void add(View view) {
+            Rect bounds = new Rect();
+            if (!view.getLocalVisibleRect(bounds)) return;
+            view.getLocationOnScreen(location);
+            bounds.offset(location[0], location[1]);
+            add(bounds);
+        }
+
+        boolean collect(View view) {
+            if (!view.isShown() || view.getAlpha() == 0 || view.getWidth() == 0
+                    || view.getHeight() == 0) return true;
+            if (--remainingNodes < 0) return false;
+            int before = spans.size();
+            if (view instanceof ViewGroup group) {
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    if (!collect(group.getChildAt(i))) return false;
+                }
+            }
+            // Litho may draw buttons on a single host and expose them as virtual views.
+            // Query that host only if the real view hierarchy did not already expose its controls.
+            if (spans.size() == before && view.getAccessibilityNodeProvider() != null) {
+                if (Build.VERSION.SDK_INT < 34 || !collectVirtual(view)) {
+                    // A narrow opaque host is safe to reserve in full; a full-width one
+                    // will leave no gap, so we fall back to the above-time layout.
+                    add(view);
+                }
+            }
+            if (spans.size() == before && (view.isClickable() || view.isLongClickable()
+                    || !(view instanceof ViewGroup))) {
+                add(view);
+            }
+            return true;
+        }
+
+        @android.annotation.TargetApi(34)
+        boolean collectVirtual(View view) {
+            int before = spans.size();
+            try {
+                AccessibilityNodeInfo info = view.createAccessibilityNodeInfo();
+                if (info != null) {
+                    info.setQueryFromAppProcessEnabled(view, true);
+                    if (collectNode(info) && spans.size() > before) return true;
+                }
+            } catch (RuntimeException ignored) {
+                // Some hosts do not support direct queries.
+            }
+            spans.subList(before, spans.size()).clear();
+            return false;
+        }
+
+        boolean collectNode(AccessibilityNodeInfo info) {
+            if (--remainingNodes < 0) return false;
+            if (!info.isVisibleToUser()) return true;
+            int before = spans.size();
+            for (int i = 0; i < info.getChildCount(); i++) {
+                AccessibilityNodeInfo child = info.getChild(i);
+                if (child == null || !collectNode(child)) return false;
+            }
+            if (spans.size() == before && (info.isClickable() || info.isLongClickable()
+                    || info.getChildCount() == 0)) {
+                Rect rect = new Rect();
+                info.getBoundsInScreen(rect);
+                add(rect);
+            }
+            return true;
+        }
+    }
+
     private static final class ActionSlot {
         final View actions;
         final View chip;
@@ -517,12 +633,9 @@ public final class MoveChapterTitlePatch {
         final FrameLayout host;
         final FrameLayout slot;
         final ViewGroup.MarginLayoutParams margins;
-        final int originalEnd;
         final int gap;
         final int[] rowLocation = new int[2];
         final int[] hostLocation = new int[2];
-        int reserved;
-        int unavailableAtWidth = -1;
 
         @Nullable
         static ActionSlot create(View actions, View chip) {
@@ -547,7 +660,6 @@ public final class MoveChapterTitlePatch {
             this.home = home;
             this.host = host;
             this.margins = margins;
-            originalEnd = margins.getMarginEnd();
             index = home.indexOfChild(chip);
             chipParams = chip.getLayoutParams();
             slot = new FrameLayout(host.getContext());
@@ -555,50 +667,44 @@ public final class MoveChapterTitlePatch {
         }
 
         void update() {
-            // Base the reservation on the parent. The row itself shrinks when its margin changes.
-            if (!(actions.getParent() instanceof ViewGroup parent)) return;
-            int available = parent.getWidth();
-            if (available == unavailableAtWidth) return;
-            unavailableAtWidth = -1;
-            int width = actionSlotWidth(available, Dim.dp16 * 6, Dim.dp16 * 16);
-            if (width == 0 || chip.getVisibility() != View.VISIBLE) {
+            if (chip.getVisibility() != View.VISIBLE) {
                 remove();
                 return;
             }
-            if (reserved != width) {
-                reserved = width;
-                margins.setMarginEnd(originalEnd + width);
-                actions.setLayoutParams(margins);
-                return; // Wait for the action row to be measured with its new end margin.
+            ActionBounds bounds = new ActionBounds(actions);
+            ActionSpan space = bounds.collect(actions)
+                    ? actionGap(actions.getWidth(), gap, Dim.dp16 * 6, bounds.spans) : null;
+            if (space == null) {
+                // Never cover an unknown or crowded action row. Keep the title above time.
+                remove();
+                return;
             }
 
             actions.getLocationInWindow(rowLocation);
             host.getLocationInWindow(hostLocation);
             int start = rowLocation[0] - hostLocation[0];
-            int x = actions.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL
-                    ? start - width : start + actions.getWidth() + gap;
+            int width = space.end() - space.start();
+            int x = bounds.rtl ? start + actions.getWidth() - space.end() : start + space.start();
             int y = rowLocation[1] - hostLocation[1];
             int height = actions.getHeight();
-            if (x < 0 || x + width - gap > host.getWidth() || actions.getWidth() == 0) {
-                // Fixed-width rows may ignore the margin. Do not overlap controls or retry every layout.
-                unavailableAtWidth = available;
+            if (x < 0 || x + width > host.getWidth()) {
                 remove();
                 return;
             }
             if (y < 0 || y + height > host.getHeight()) {
-                slot.setVisibility(View.INVISIBLE);
+                remove();
                 return;
             }
 
             if (slot.getParent() == null) {
-                host.addView(slot, new FrameLayout.LayoutParams(width - gap, height));
+                host.addView(slot, new FrameLayout.LayoutParams(width, height));
                 home.removeView(chip);
                 slot.addView(chip, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL));
             }
             ViewGroup.LayoutParams params = slot.getLayoutParams();
-            if (params.width != width - gap || params.height != height) {
-                params.width = width - gap;
+            if (params.width != width || params.height != height) {
+                params.width = width;
                 params.height = height;
                 slot.setLayoutParams(params);
             }
@@ -613,11 +719,7 @@ public final class MoveChapterTitlePatch {
                 home.addView(chip, Math.min(index, home.getChildCount()), chipParams);
                 host.removeView(slot);
             }
-            if (reserved != 0) {
-                margins.setMarginEnd(originalEnd);
-                if (actions.getLayoutParams() == margins) actions.setLayoutParams(margins);
-                reserved = 0;
-            }
         }
     }
 }
+

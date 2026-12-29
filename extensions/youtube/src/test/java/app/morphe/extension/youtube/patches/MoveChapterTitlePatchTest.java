@@ -6,6 +6,10 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
+import java.util.List;
+
+import app.morphe.extension.youtube.patches.MoveChapterTitlePatch.ActionSpan;
+
 import app.morphe.extension.youtube.patches.MoveChapterTitlePatch.LandscapePosition;
 import app.morphe.extension.youtube.patches.MoveChapterTitlePatch.Placement;
 
@@ -54,11 +58,32 @@ public class MoveChapterTitlePatchTest {
     }
 
     @Test
-    public void actionSlotFitsRowAndFallsBackOnNarrowScreens() {
-        assertEquals(0, MoveChapterTitlePatch.actionSlotWidth(287, 96, 256));
-        assertEquals(96, MoveChapterTitlePatch.actionSlotWidth(288, 96, 256));
-        assertEquals(200, MoveChapterTitlePatch.actionSlotWidth(600, 96, 256));
-        assertEquals(256, MoveChapterTitlePatch.actionSlotWidth(1200, 96, 256));
+    public void besideActionsUsesEntireFreedSpaceWhenMoreVideosIsHidden() {
+        List<ActionSpan> buttons = List.of(new ActionSpan(0, 80), new ActionSpan(88, 160),
+                new ActionSpan(168, 240), new ActionSpan(248, 320));
+        assertEquals(new ActionSpan(328, 800), MoveChapterTitlePatch.actionGap(800, 8, 96, buttons));
+    }
+
+    @Test
+    public void besideActionsStopsBeforeTrailingMoreVideos() {
+        assertEquals(new ActionSpan(328, 632), MoveChapterTitlePatch.actionGap(800, 8, 96,
+                List.of(new ActionSpan(640, 800), new ActionSpan(0, 320))));
+    }
+
+    @Test
+    public void besideActionsRejectsOpaqueCrowdedOrEmptyRows() {
+        assertEquals(null, MoveChapterTitlePatch.actionGap(800, 8, 96, List.of()));
+        assertEquals(null, MoveChapterTitlePatch.actionGap(800, 8, 96,
+                List.of(new ActionSpan(0, 800))));
+        assertEquals(null, MoveChapterTitlePatch.actionGap(400, 8, 96,
+                List.of(new ActionSpan(0, 320))));
+    }
+
+    @Test
+    public void besideActionsAccountsForOverlappingAndClippedControls() {
+        assertEquals(new ActionSpan(328, 800), MoveChapterTitlePatch.actionGap(800, 8, 96,
+                List.of(new ActionSpan(100, 320), new ActionSpan(-20, 200),
+                        new ActionSpan(810, 860))));
     }
 
     @Test
@@ -112,3 +137,4 @@ public class MoveChapterTitlePatchTest {
         assertTrue(config.clearLeadingDrawable);
     }
 }
+
