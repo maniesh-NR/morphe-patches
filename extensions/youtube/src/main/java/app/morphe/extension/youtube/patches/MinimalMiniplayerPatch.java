@@ -709,6 +709,7 @@ public final class MinimalMiniplayerPatch {
                         for (View button : new View[]{classic.playPause, classic.close, classic.next, classic.previous}) {
                             button.setOnTouchListener(gesture);
                         }
+                        if (dragCorners) classic.allowDisabledCornerDrags(gesture);
                         shownTitle = null;
                         restoreBadgeShown = false;
                         refreshContents();

@@ -20,6 +20,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -35,8 +36,8 @@ final class ClassicMiniplayerLayout extends FrameLayout {
     final TextView subtitle;
     final ImageView playPause;
     final ImageView close;
-    final ImageView next;
-    final ImageView previous;
+    final ControlButton next;
+    final ControlButton previous;
     private final LinearLayout footer;
     private final FrameLayout video;
     private final View progress;
@@ -105,8 +106,8 @@ final class ClassicMiniplayerLayout extends FrameLayout {
         return text;
     }
 
-    private static ImageView button(Context context, String description, int icon) {
-        ImageView view = new ImageView(context);
+    private static ControlButton button(Context context, String description, int icon) {
+        ControlButton view = new ControlButton(context);
         view.setImageDrawable(new ControlIcon(icon));
         view.setScaleType(ImageView.ScaleType.FIT_CENTER);
         view.setImageTintList(ColorStateList.valueOf(Color.WHITE));
@@ -115,6 +116,33 @@ final class ClassicMiniplayerLayout extends FrameLayout {
         view.setClickable(true);
         view.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), null, null));
         return view;
+    }
+
+    // Android skips OnTouchListener for disabled views. Keep unavailable queue
+    // controls disabled for accessibility and clicks, while allowing corner drags.
+    static final class ControlButton extends ImageView {
+        private OnTouchListener disabledGesture;
+
+        ControlButton(Context context) {
+            super(context);
+        }
+
+        void setDisabledGesture(OnTouchListener gesture) {
+            disabledGesture = gesture;
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            if (!isEnabled() && disabledGesture != null) {
+                return disabledGesture.onTouch(this, event);
+            }
+            return super.onTouchEvent(event);
+        }
+    }
+
+    void allowDisabledCornerDrags(OnTouchListener gesture) {
+        if (nextCorner) next.setDisabledGesture(gesture);
+        previous.setDisabledGesture(gesture);
     }
 
     private void place(ImageView button, ClassicMiniplayerOptions.Position position, int gravity) {
