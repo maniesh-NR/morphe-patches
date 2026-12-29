@@ -7,6 +7,7 @@
 
 package app.morphe.extension.youtube.patches;
 
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.PixelFormat;
@@ -37,6 +38,8 @@ final class CompactBellIcons extends Drawable implements View.OnAttachStateChang
     private final float arrowAlpha;
     private final RectF bellBounds;
     private final RectF arrowBounds;
+    private final Rect bellInk;
+    private final Rect arrowInk;
     // Standalone layout owns its horizontal scale; the single-row layout manages its own.
     private final float originalScaleX;
     private final float appliedScaleX;
@@ -50,6 +53,8 @@ final class CompactBellIcons extends Drawable implements View.OnAttachStateChang
         appliedScaleX = scaleX;
         bellAlpha = bell.getAlpha();
         arrowAlpha = arrow.getAlpha();
+        bellInk = artworkBounds(bell);
+        arrowInk = artworkBounds(arrow);
         float height = control.getHeight() * scaleY;
         float width = control.getWidth() * scaleX;
         float bellSize = ActionButtonGeometry.compactBellSize(width, height);
@@ -175,11 +180,50 @@ final class CompactBellIcons extends Drawable implements View.OnAttachStateChang
     @Override public void onViewDetachedFromWindow(View view) { restore(view); }
 
     @Override public void draw(@NonNull Canvas canvas) {
-        drawIcon(canvas, bell.get(), bellBounds, true);
-        drawIcon(canvas, arrow.get(), arrowBounds, false);
+        drawIcon(canvas, bell.get(), bellBounds, bellInk, true);
+        drawIcon(canvas, arrow.get(), arrowBounds, arrowInk, false);
     }
 
-    private static void drawIcon(Canvas canvas, ImageView image, RectF target, boolean preserveAspect) {
+    /**
+     * The native icon drawable can include transparent insets (notably the chevron).
+     * Measure the ink once so the compact geometry sizes the artwork, not its padding.
+     */
+    private static Rect artworkBounds(ImageView image) {
+        Drawable drawable = image.getDrawable();
+        if (drawable == null) return new Rect(0, 0, image.getWidth(), image.getHeight());
+        Rect original = new Rect(drawable.getBounds());
+        if (original.isEmpty()) drawable.setBounds(0, 0, image.getWidth(), image.getHeight());
+        Rect bounds = new Rect(drawable.getBounds());
+        if (bounds.isEmpty() || bounds.width() > 512 || bounds.height() > 512) {
+            drawable.setBounds(original);
+            return bounds;
+        }
+        Bitmap bitmap = Bitmap.createBitmap(bounds.width(), bounds.height(), Bitmap.Config.ARGB_8888);
+        try {
+            Canvas canvas = new Canvas(bitmap);
+            canvas.translate(-bounds.left, -bounds.top);
+            drawable.draw(canvas);
+            int[] pixels = new int[bounds.width() * bounds.height()];
+            bitmap.getPixels(pixels, 0, bounds.width(), 0, 0, bounds.width(), bounds.height());
+            int left = bounds.width(), top = bounds.height(), right = 0, bottom = 0;
+            for (int y = 0; y < bounds.height(); y++) {
+                for (int x = 0; x < bounds.width(); x++) {
+                    if ((pixels[y * bounds.width() + x] >>> 24) < 24) continue;
+                    left = Math.min(left, x);
+                    top = Math.min(top, y);
+                    right = Math.max(right, x + 1);
+                    bottom = Math.max(bottom, y + 1);
+                }
+            }
+            return right > left && bottom > top ? new Rect(bounds.left + left, bounds.top + top,
+                    bounds.left + right, bounds.top + bottom) : bounds;
+        } finally {
+            bitmap.recycle();
+            if (original.isEmpty()) drawable.setBounds(original);
+        }
+    }
+
+    private static void drawIcon(Canvas canvas, ImageView image, RectF target, Rect ink, boolean preserveAspect) {
         if (image == null || image.getWidth() <= 0 || image.getHeight() <= 0) return;
         Drawable drawable = image.getDrawable();
         if (drawable == null) {
@@ -196,7 +240,7 @@ final class CompactBellIcons extends Drawable implements View.OnAttachStateChang
         if (restoreBounds) {
             drawable.setBounds(0, 0, Math.max(1, image.getWidth()), Math.max(1, image.getHeight()));
         }
-        Rect bounds = drawable.getBounds();
+        Rect bounds = ink.isEmpty() ? drawable.getBounds() : ink;
         // Canvas scaling leaves the drawable's native state, tint and bounds unchanged.
         int save = canvas.save();
         float aspect = bounds.width() / (float) bounds.height();
