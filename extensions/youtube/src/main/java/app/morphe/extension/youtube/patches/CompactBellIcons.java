@@ -144,7 +144,7 @@ final class CompactBellIcons extends Drawable implements View.OnAttachStateChang
         if ((!nativeNotification && ElementHostsPatch.getTexts(view).stream().anyMatch(text -> text != null && !text.toString().isBlank()))
                 || view instanceof android.widget.TextView text && text.length() != 0) return false;
         if (view instanceof ImageView image) {
-            if (image.getDrawable() != null && image.getWidth() > 0 && image.getHeight() > 0) {
+            if (image.getWidth() > 0 && image.getHeight() > 0) {
                 icons.add(image);
             }
             return icons.size() <= 2;
@@ -180,8 +180,17 @@ final class CompactBellIcons extends Drawable implements View.OnAttachStateChang
     }
 
     private static void drawIcon(Canvas canvas, ImageView image, RectF target, boolean preserveAspect) {
-        if (image == null || image.getDrawable() == null) return;
+        if (image == null || image.getWidth() <= 0 || image.getHeight() <= 0) return;
         Drawable drawable = image.getDrawable();
+        if (drawable == null) {
+            // Some native ImageView subclasses render via their own canvas implementation.
+            int save = canvas.save();
+            canvas.translate(target.left, target.top);
+            canvas.scale(target.width() / image.getWidth(), target.height() / image.getHeight());
+            image.draw(canvas);
+            canvas.restoreToCount(save);
+            return;
+        }
         Rect nativeBounds = new Rect(drawable.getBounds());
         boolean restoreBounds = nativeBounds.isEmpty();
         if (restoreBounds) {

@@ -183,8 +183,14 @@ final class ChannelSubscriberCount implements LineHeightSpan {
 
     /** The live-channel avatar has a small wrapper containing the ring and image. */
     private static View findAvatar(ViewGroup header) {
-        if (header.getChildCount() != 1) return null;
-        View candidate = header.getChildAt(0);
+        View candidate = null;
+        for (int i = 0; i < header.getChildCount(); i++) {
+            View child = header.getChildAt(i);
+            if (child.getVisibility() != View.VISIBLE || child.getWidth() == 0 || child.getHeight() == 0) continue;
+            if (candidate != null) return null;
+            candidate = child;
+        }
+        if (candidate == null) return null;
         if (candidate.getWidth() < Dim.dp(24) || candidate.getWidth() > Dim.dp(56)) return null;
         if (candidate instanceof ImageView) return candidate;
         if (candidate instanceof ViewGroup group && group.getChildCount() >= 1 && group.getChildCount() <= 2) {
@@ -199,13 +205,33 @@ final class ChannelSubscriberCount implements LineHeightSpan {
     // The end control can be wrapped by an extra host when playback is unavailable
     // or the native subscription component uses a different template.
     private static View findSubscriptionControl(View end) {
-        View candidate = end;
-        for (int depth = 0; depth < 4; depth++) {
-            if (candidate.isClickable()) return candidate;
-            if (!(candidate instanceof ViewGroup group) || group.getChildCount() != 1) return null;
-            candidate = group.getChildAt(0);
+        return findSubscriptionControl(end, 0);
+    }
+
+    private static View findSubscriptionControl(View candidate, int depth) {
+        if (depth > 5 || candidate.getVisibility() != View.VISIBLE || candidate.getWidth() <= 0
+                || candidate.getHeight() <= 0) return null;
+        if (candidate.isClickable() && isSubscriptionControl(candidate)) return candidate;
+        if (candidate instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View found = findSubscriptionControl(group.getChildAt(i), depth + 1);
+                if (found != null) return found;
+            }
         }
         return null;
+    }
+
+    private static boolean isSubscriptionControl(View control) {
+        CharSequence description = channelDescription(control);
+        if (description == null) return false;
+        String desc = description.toString();
+        if (desc.startsWith("Subscribe to ") || desc.contains("Tap to change your notification setting for ")) return true;
+        // The native accessibility description also contains the channel name in localized
+        // templates; never accept a generic clickable button such as Edit channel.
+        String name = VideoInformation.getChannelName();
+        return !name.isEmpty() && desc.contains(name) && (CompactBellIcons.isSupported(control)
+                || ElementHostsPatch.getTexts(control).stream().anyMatch(text -> text != null && !text.toString().isBlank()));
+
     }
 
     private static boolean moveLithoCount(ViewGroup row) {
@@ -469,12 +495,17 @@ final class ChannelSubscriberCount implements LineHeightSpan {
 
     private static ChannelCell findChannelCell(ViewGroup group, int depth) {
         if (depth > 6) return null;
-        if (group.getChildCount() == 2) {
+        List<View> visible = new ArrayList<>(2);
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child.getVisibility() == View.VISIBLE && child.getWidth() > 0 && child.getHeight() > 0) visible.add(child);
+        }
+        if (visible.size() == 2) {
             for (int i = 0; i < 2; i++) {
-                if (!(group.getChildAt(i) instanceof ViewGroup header)) continue;
+                if (!(visible.get(i) instanceof ViewGroup header)) continue;
                 View avatar = findAvatar(header);
                 if (avatar == null) continue;
-                View control = findSubscriptionControl(group.getChildAt(1 - i));
+                View control = findSubscriptionControl(visible.get(1 - i));
                 if (control == null || control.getWidth() < Dim.dp(24) || control.getHeight() < Dim.dp(24)
                         || control.getHeight() > Dim.dp(48)) continue;
                 String name = VideoInformation.getChannelName();
@@ -486,7 +517,7 @@ final class ChannelSubscriberCount implements LineHeightSpan {
                         || (!name.isEmpty() && desc.toString().contains(name)));
                 boolean controlMatches = controlDesc != null && ((!name.isEmpty() && controlDesc.toString().contains(name))
                         || controlDesc.toString().contains("Tap to change your notification setting for "));
-                if (!(headerMatches && header.isClickable()) && !controlMatches) continue;
+                if (!(headerMatches && header.isClickable()) && !controlMatches && !isSubscriptionControl(control)) continue;
                 return new ChannelCell(header, avatar, control);
             }
         }
