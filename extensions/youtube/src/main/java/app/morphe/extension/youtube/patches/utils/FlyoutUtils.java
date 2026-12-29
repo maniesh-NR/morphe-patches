@@ -1287,6 +1287,7 @@ public final class FlyoutUtils {
         FlyoutMenuInfo info = getFlyoutMenuInfo(flyoutPanel);
         if (info == null) return;
         LinearLayout menu = info.menuContainer();
+        if (menu.getChildCount() == 0) return;
         View last = menu.getChildAt(menu.getChildCount() - 1);
         InjectedItemsScrollView injected = null;
         for (int i = 0; i < menu.getChildCount(); i++) {
