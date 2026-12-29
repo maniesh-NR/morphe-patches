@@ -71,6 +71,18 @@ public class MoveChapterTitlePatchTest {
     }
 
     @Test
+    public void besideActionsReservesFullClickableBoundsFromLivePlayer() {
+        // Limrun 1616x720: row x=94, overflow ends x=705, More videos starts x=1211.
+        // Reserving only their smaller child images would overlap both hit areas.
+        List<ActionSpan> controls = List.of(
+                new ActionSpan(21, 611), new ActionSpan(1117, 1407));
+        ActionSpan span = MoveChapterTitlePatch.actionGap(1428, 14, 96, controls);
+        assertEquals(new ActionSpan(625, 1103), span);
+        assertTrue(span.start() + 94 > 705);
+        assertTrue(span.end() + 94 < 1211);
+    }
+
+    @Test
     public void besideActionsRejectsOpaqueCrowdedOrEmptyRows() {
         assertEquals(null, MoveChapterTitlePatch.actionGap(800, 8, 96, List.of()));
         assertEquals(null, MoveChapterTitlePatch.actionGap(800, 8, 96,

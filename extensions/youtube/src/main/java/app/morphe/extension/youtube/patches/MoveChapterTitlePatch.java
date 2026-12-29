@@ -617,6 +617,12 @@ public final class MoveChapterTitlePatch {
             if (!view.isShown() || view.getAlpha() == 0 || view.getWidth() == 0
                     || view.getHeight() == 0) return true;
             if (--remainingNodes < 0) return false;
+            // A clickable container owns the whole hit area, not just its icon/thumbnail.
+            // A leaf-only walk underestimates More videos and the overflow button.
+            if (view.isClickable() || view.isLongClickable()) {
+                add(view);
+                return true;
+            }
             int before = spans.size();
             if (view instanceof ViewGroup group) {
                 for (int i = 0; i < group.getChildCount(); i++) {
@@ -632,8 +638,7 @@ public final class MoveChapterTitlePatch {
                     add(view);
                 }
             }
-            if (spans.size() == before && (view.isClickable() || view.isLongClickable()
-                    || !(view instanceof ViewGroup))) {
+            if (spans.size() == before && !(view instanceof ViewGroup)) {
                 add(view);
             }
             return true;
@@ -659,13 +664,20 @@ public final class MoveChapterTitlePatch {
         boolean collectNode(AccessibilityNodeInfo info) {
             if (--remainingNodes < 0) return false;
             if (!info.isVisibleToUser()) return true;
+            // Virtual clickable parents also own the full hit area even if they expose
+            // smaller non-clickable image descendants.
+            if (info.isClickable() || info.isLongClickable()) {
+                Rect rect = new Rect();
+                info.getBoundsInScreen(rect);
+                add(rect);
+                return true;
+            }
             int before = spans.size();
             for (int i = 0; i < info.getChildCount(); i++) {
                 AccessibilityNodeInfo child = info.getChild(i);
                 if (child == null || !collectNode(child)) return false;
             }
-            if (spans.size() == before && (info.isClickable() || info.isLongClickable()
-                    || info.getChildCount() == 0)) {
+            if (spans.size() == before && info.getChildCount() == 0) {
                 Rect rect = new Rect();
                 info.getBoundsInScreen(rect);
                 add(rect);
