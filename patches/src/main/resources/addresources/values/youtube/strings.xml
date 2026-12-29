@@ -1994,6 +1994,8 @@ To show the \'Audio Track\' menu, change \'Spoof video streams\' to any client e
     <string name="morphe_wrap_chapter_title_beside_actions_summary">Allows up to two lines when the chapter title is beside fullscreen quick actions and there is sufficient vertical space</string>
     <string name="morphe_adaptive_chapter_title_size_title">Adaptive chapter title size</string>
     <string name="morphe_adaptive_chapter_title_size_summary">Enlarges the chapter title when there is enough horizontal and vertical space beside fullscreen quick actions</string>
+    <string name="morphe_maximize_chapter_title_height_title">Maximize chapter title height</string>
+    <string name="morphe_maximize_chapter_title_height_summary">Uses the full available quick-actions row height. When off, matches the vertical bounds of the neighboring action buttons</string>
 
     <!-- layout.player.fullscreen.disableFullscreenGesturesPatch -->
     <string name="morphe_disable_fullscreen_dragged_down_gesture_title">Disable landscape swipe-down gesture</string>

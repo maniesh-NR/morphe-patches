@@ -555,6 +555,29 @@ public final class MoveChapterTitlePatch {
     }
 
     /**
+     * Choose a vertical interval in the action row. Match only the leading controls next to
+     * the title, not trailing More videos. Full height remains inside the native row.
+     */
+    static ActionSpan chapterHeight(int rowHeight, boolean maximize, int titleStart,
+                                    List<ActionSpan> horizontal, List<ActionSpan> vertical) {
+        ActionSpan full = new ActionSpan(0, Math.max(0, rowHeight));
+        if (maximize || horizontal.size() != vertical.size()) return full;
+        int top = rowHeight;
+        int bottom = 0;
+        for (int i = 0; i < horizontal.size(); i++) {
+            if (horizontal.get(i).end() > titleStart) continue;
+            ActionSpan bounds = vertical.get(i);
+            int start = Math.max(0, bounds.start());
+            int end = Math.min(rowHeight, bounds.end());
+            if (end <= start) continue;
+            top = Math.min(top, start);
+            bottom = Math.max(bottom, end);
+        }
+        // Unknown vertical bounds cannot safely determine a smaller interval.
+        return bottom > top ? new ActionSpan(top, bottom) : full;
+    }
+
+    /**
      * Collect occupied intervals, not the bounds of the match-parent Litho wrapper.
      * If a virtual accessibility tree cannot be inspected, do not assume its space is empty.
      */
@@ -563,6 +586,7 @@ public final class MoveChapterTitlePatch {
         final int[] rowScreen = new int[2];
         final int[] location = new int[2];
         final List<ActionSpan> spans = new ArrayList<>();
+        final List<ActionSpan> verticalSpans = new ArrayList<>();
         final boolean rtl;
         int remainingNodes = 128;
 
@@ -578,6 +602,7 @@ public final class MoveChapterTitlePatch {
             if (right <= left) return;
             spans.add(rtl ? new ActionSpan(row.getWidth() - right, row.getWidth() - left)
                           : new ActionSpan(left, right));
+            verticalSpans.add(new ActionSpan(bounds.top - rowScreen[1], bounds.bottom - rowScreen[1]));
         }
 
         void add(View view) {
@@ -627,6 +652,7 @@ public final class MoveChapterTitlePatch {
                 // Some hosts do not support direct queries.
             }
             spans.subList(before, spans.size()).clear();
+            verticalSpans.subList(before, verticalSpans.size()).clear();
             return false;
         }
 
@@ -858,13 +884,16 @@ public final class MoveChapterTitlePatch {
             int start = rowLocation[0] - hostLocation[0];
             int width = space.end() - space.start();
             int x = bounds.rtl ? start + actions.getWidth() - space.end() : start + space.start();
-            int y = rowLocation[1] - hostLocation[1];
-            int height = actions.getHeight();
+            ActionSpan vertical = chapterHeight(actions.getHeight(),
+                    Settings.MAXIMIZE_CHAPTER_TITLE_HEIGHT.get(), space.start(),
+                    bounds.spans, bounds.verticalSpans);
+            int y = rowLocation[1] - hostLocation[1] + vertical.start();
+            int height = vertical.end() - vertical.start();
             if (x < 0 || x + width > host.getWidth()) {
                 remove();
                 return;
             }
-            if (y < 0 || y + height > host.getHeight()) {
+            if (height <= 0 || y < 0 || y + height > host.getHeight()) {
                 remove();
                 return;
             }

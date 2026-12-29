@@ -594,6 +594,7 @@ public class Settings extends SharedYouTubeSettings {
     public static final BooleanSetting SWAP_CHAPTER_TITLE_QUICK_ACTIONS = new BooleanSetting("morphe_swap_chapter_title_quick_actions", FALSE, true, new SwapAvailability());
     public static final BooleanSetting WRAP_CHAPTER_TITLE_BESIDE_ACTIONS = new BooleanSetting("morphe_wrap_chapter_title_beside_actions", FALSE, true, new BesideTextAvailability());
     public static final BooleanSetting ADAPTIVE_CHAPTER_TITLE_SIZE = new BooleanSetting("morphe_adaptive_chapter_title_size", FALSE, true, new BesideTextAvailability());
+    public static final BooleanSetting MAXIMIZE_CHAPTER_TITLE_HEIGHT = new BooleanSetting("morphe_maximize_chapter_title_height", FALSE, true, new BesideTextAvailability());
     public static final BooleanSetting SANITIZE_VIDEO_SUBTITLE = new BooleanSetting("morphe_sanitize_video_subtitle", FALSE);
     public static final EnumSetting<OpenFullscreenMode> OPEN_VIDEOS_FULLSCREEN = new EnumSetting<>("morphe_open_videos_fullscreen", OpenFullscreenMode.DISABLED);
     public static final EnumSetting<PlayerIcons.Style> PLAYER_ICON_STYLE = new EnumSetting<>("morphe_player_icon_style", PlayerIcons.Style.AUTO, true);

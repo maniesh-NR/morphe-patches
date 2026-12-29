@@ -161,5 +161,46 @@ public class MoveChapterTitlePatchTest {
         assertEquals(4, config.chapterBottomPadding);
         assertTrue(config.clearLeadingDrawable);
     }
+
+    @Test
+    public void matchChapterHeightToLeadingActions() {
+        assertEquals(new ActionSpan(10, 50), MoveChapterTitlePatch.chapterHeight(64, false, 330,
+                List.of(new ActionSpan(0, 150), new ActionSpan(160, 320), new ActionSpan(650, 800)),
+                List.of(new ActionSpan(12, 48), new ActionSpan(10, 50), new ActionSpan(0, 64))));
+    }
+
+    @Test
+    public void maximizeChapterHeightUsesFullRow() {
+        assertEquals(new ActionSpan(0, 64), MoveChapterTitlePatch.chapterHeight(64, true, 330,
+                List.of(new ActionSpan(0, 320)), List.of(new ActionSpan(10, 50))));
+    }
+
+    @Test
+    public void matchedChapterHeightClipsToNativeRow() {
+        assertEquals(new ActionSpan(0, 64), MoveChapterTitlePatch.chapterHeight(64, false, 330,
+                List.of(new ActionSpan(0, 150), new ActionSpan(160, 320)),
+                List.of(new ActionSpan(-10, 40), new ActionSpan(30, 70))));
+    }
+
+    @Test
+    public void unknownChapterHeightUsesNativeRow() {
+        assertEquals(new ActionSpan(0, 64), MoveChapterTitlePatch.chapterHeight(64, false, 330,
+                List.of(new ActionSpan(0, 320)), List.of(new ActionSpan(70, 90))));
+        assertEquals(new ActionSpan(0, 64), MoveChapterTitlePatch.chapterHeight(64, false, 330,
+                List.of(new ActionSpan(0, 320)), List.of()));
+    }
+
+    @Test
+    public void maximizingHeightAllowsLargerAdaptiveText() {
+        List<ActionSpan> controls = List.of(new ActionSpan(0, 320));
+        List<ActionSpan> bounds = List.of(new ActionSpan(10, 50));
+        ActionSpan matched = MoveChapterTitlePatch.chapterHeight(64, false, 330, controls, bounds);
+        ActionSpan full = MoveChapterTitlePatch.chapterHeight(64, true, 330, controls, bounds);
+        int matchedSize = MoveChapterTitlePatch.largestFittingTextSize(14, matched.end() - matched.start(), size -> true);
+        int fullSize = MoveChapterTitlePatch.largestFittingTextSize(14, full.end() - full.start(), size -> true);
+        assertEquals(40, matchedSize);
+        assertEquals(64, fullSize);
+        assertTrue(fullSize > matchedSize);
+    }
 }
 

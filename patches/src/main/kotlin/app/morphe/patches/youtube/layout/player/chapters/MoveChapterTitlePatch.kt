@@ -45,6 +45,7 @@ val moveChapterTitlePatch = patch(
             SwitchPreference("morphe_swap_chapter_title_quick_actions", summary = true),
             SwitchPreference("morphe_wrap_chapter_title_beside_actions", summary = true),
             SwitchPreference("morphe_adaptive_chapter_title_size", summary = true),
+            SwitchPreference("morphe_maximize_chapter_title_height", summary = true),
         )
 
         var patchedLayoutCount = 0
