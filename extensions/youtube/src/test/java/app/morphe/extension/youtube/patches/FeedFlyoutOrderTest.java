@@ -47,4 +47,38 @@ public class FeedFlyoutOrderTest {
         ButtonsOrder.sort(items, ids, List.of());
         assertEquals(List.of("Open channel", "Share"), items);
     }
+
+    @Test public void temporaryDownloadTextNeverBecomesAnAction() {
+        for (String text : List.of("Loading downloads state…", "Loading downloads state...")) {
+            assertEquals(true, FeedMenuStatus.isLoading("native:text:old", text));
+            assertEquals(false, FeedMenuStatus.isLoading("morphe:custom", text));
+        }
+        assertEquals(true, FeedMenuStatus.isLoading("native:OFFLINE_LOADING", "Chargement"));
+        assertEquals(false, FeedMenuStatus.isLoading("native:OFFLINE", "Download"));
+        assertEquals(false, FeedMenuStatus.isLoading("native:OFFLINE", "Remove download"));
+    }
+
+    @Test public void optionalActionsAndDownloadRebindingKeepShareFirst() {
+        var optional = List.of("Open channel", "Ghost play", "Mark as watched", "Add to queue");
+        var order = new ArrayList<>(List.of("Share"));
+        order.addAll(optional);
+        order.addAll(List.of("Save", "Download"));
+        for (int mask = 0; mask < 16; mask++) {
+            var actions = new ArrayList<String>();
+            for (int i = 0; i < optional.size(); i++) {
+                if ((mask & (1 << i)) != 0) actions.add(optional.get(i));
+            }
+            for (boolean loading : List.of(true, false)) {
+                var rows = new ArrayList<>(actions);
+                rows.addAll(List.of("Save", loading ? "Loading downloads state…" : "Download", "Share"));
+                var ids = rows.toArray(new String[0]);
+                if (loading) ids[ids.length - 2] = null;
+                var shown = ButtonsOrder.sort(rows, ids, order);
+                assertEquals("Share", rows.get(0));
+                assertEquals(!loading, shown.contains("Download"));
+                assertEquals(false, shown.contains("Loading downloads state…"));
+                assertEquals(actions.size() + 3, rows.size());
+            }
+        }
+    }
 }
