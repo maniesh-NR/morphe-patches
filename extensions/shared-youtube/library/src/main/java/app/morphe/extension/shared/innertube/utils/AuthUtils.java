@@ -88,6 +88,10 @@ public class AuthUtils {
         return authorization;
     }
 
+    public static String getVisitorId() {
+        return visitorId;
+    }
+
     public static boolean isNotLoggedIn() {
         return authorization.isEmpty() || (pageId.isEmpty() && incognitoStatus);
     }
