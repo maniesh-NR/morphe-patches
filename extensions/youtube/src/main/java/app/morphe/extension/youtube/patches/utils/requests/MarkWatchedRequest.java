@@ -90,8 +90,8 @@ public final class MarkWatchedRequest {
             return;
         }
         // The headers of the account that is signed in now, not when the request runs.
-        Map<String, String> authHeaders = AuthUtils.getRequestHeader();
         Object requestAccountEpoch = AuthUtils.getAccountEpoch();
+        Map<String, String> authHeaders = AuthUtils.getRequestHeader();
         Utils.runOnBackgroundThread(() -> {
             // A queued offline report must never be sent after changing account or
             // entering incognito, even if it was accepted before the transition.
@@ -111,12 +111,19 @@ public final class MarkWatchedRequest {
         Utils.verifyOffMainThread();
 
         try {
-            JSONObject player = PlaylistRoutes.sendOrThrow(PlaylistRoutes.GET_PLAYBACK_TRACKING,
-                    PlaylistRoutes.videoBody(videoId), authHeaders, "Playback tracking");
-            if (player == null) {
+            byte[] requestBody = PlaylistRoutes.videoBody(videoId);
+            HttpURLConnection connection = PlaylistRoutes.getConnection(
+                    PlaylistRoutes.GET_PLAYBACK_TRACKING, authHeaders);
+            connection.setFixedLengthStreamingMode(requestBody.length);
+            connection.getOutputStream().write(requestBody);
+
+            final int responseCode = connection.getResponseCode();
+            if (responseCode != Requester.HTTP_STATUS_CODE_SUCCESS) {
+                Logger.printInfo(() -> "Playback tracking failed with code: " + responseCode);
                 return false;
             }
 
+            JSONObject player = Requester.parseJSONObjectAndDisconnect(connection);
             JSONObject playbackTracking = player.optJSONObject("playbackTracking");
             if (playbackTracking == null) {
                 Logger.printInfo(() -> "No playback tracking: " + videoId);
@@ -219,7 +226,12 @@ public final class MarkWatchedRequest {
         HttpURLConnection connection = Requester.openConnection(builder.build().toString());
         try {
             connection.setRequestProperty("User-Agent", PlaylistRoutes.getUserAgent());
-            Requester.setHeaders(connection, authHeaders);
+            for (Map.Entry<String, String> header : authHeaders.entrySet()) {
+                String value = header.getValue();
+                if (value != null && !value.isEmpty()) {
+                    connection.setRequestProperty(header.getKey(), value);
+                }
+            }
             connection.setUseCaches(false);
             connection.setConnectTimeout(CONNECTION_TIMEOUT_MILLISECONDS);
             connection.setReadTimeout(CONNECTION_TIMEOUT_MILLISECONDS);
@@ -243,5 +255,4 @@ public final class MarkWatchedRequest {
         return cpn.toString();
     }
 }
-
 
