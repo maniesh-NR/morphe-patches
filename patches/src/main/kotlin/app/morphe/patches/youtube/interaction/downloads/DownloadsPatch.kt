@@ -54,6 +54,7 @@ import app.morphe.patches.youtube.misc.settings.settingsPatch
 import app.morphe.patches.youtube.misc.spoof.dimensions.spoofDeviceDimensionsPatch
 import app.morphe.patches.youtube.shared.Constants.COMPATIBILITY_YOUTUBE
 import app.morphe.patches.youtube.video.information.videoInformationPatch
+import app.morphe.patches.youtube.video.information.videoTimeHook
 import app.morphe.util.ResourceGroup
 import app.morphe.util.copyResources
 import app.morphe.util.findInstructionIndicesReversedOrThrow
@@ -332,8 +333,10 @@ val downloadsPatch = patch(
             }
         }
 
-        // Start saved videos played from Downloads at the position saved in Downloads.
+        // Start saved videos played from Downloads at the position saved in Downloads,
+        // and report the exact playback position back to watch history.
         hookOfflineDownloadResume()
+        videoTimeHook(EXTENSION_IN_APP_DOWNLOADS_CLASS, "onPlaybackTime")
 
         // Keep saved videos playable, if the server disables them when they are refreshed.
         UpdateOfflineVideoPolicyFingerprint.matchAll().forEach { match ->
@@ -515,9 +518,6 @@ val downloadsPatch = patch(
                         invoke-static { p3, p4, p5 }, $EXTENSION_IN_APP_DOWNLOADS_CLASS->selectDownloadAudioStream(${EXTENSION_FORMAT_STREAM_INTERFACE}${EXTENSION_FORMAT_STREAM_INTERFACE}${EXTENSION_STREAMING_DATA_INTERFACE})${EXTENSION_FORMAT_STREAM_INTERFACE}
                         move-result-object v$audioStreamRegister
                         check-cast v$audioStreamRegister, $streamType
-
-                        move-object/from16 p3, v$audioStreamRegister
-                        invoke-static { p3 }, $EXTENSION_IN_APP_DOWNLOADS_CLASS->markDownloadWatched(${EXTENSION_FORMAT_STREAM_INTERFACE})V
                     """
                 )
             }
