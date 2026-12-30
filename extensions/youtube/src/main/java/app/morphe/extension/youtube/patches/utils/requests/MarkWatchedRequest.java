@@ -82,8 +82,8 @@ public final class MarkWatchedRequest {
     private static void markWatched(String videoId, long positionMillis,
                                     @Nullable Consumer<Boolean> onResult, boolean notifySignedOut) {
         Objects.requireNonNull(videoId);
-        if (AuthUtils.isNotLoggedIn()) {
-            Logger.printDebug(() -> "Not logged in, not marking as watched: " + videoId);
+        if (AuthUtils.isNotLoggedIn() || (notifySignedOut && AuthUtils.isIncognito())) {
+            Logger.printDebug(() -> "Not signed in or incognito, not marking as watched: " + videoId);
             if (notifySignedOut && onResult != null) {
                 Utils.runOnMainThread(() -> onResult.accept(false));
             }
@@ -91,8 +91,13 @@ public final class MarkWatchedRequest {
         }
         // The headers of the account that is signed in now, not when the request runs.
         Map<String, String> authHeaders = AuthUtils.getRequestHeader();
+        Object requestAccountEpoch = AuthUtils.getAccountEpoch();
         Utils.runOnBackgroundThread(() -> {
-            final boolean marked = sendRequest(videoId, positionMillis, authHeaders);
+            // A queued offline report must never be sent after changing account or
+            // entering incognito, even if it was accepted before the transition.
+            final boolean marked = notifySignedOut
+                    && (AuthUtils.isIncognito() || requestAccountEpoch != AuthUtils.getAccountEpoch())
+                    ? false : sendRequest(videoId, positionMillis, authHeaders);
             if (onResult != null) {
                 Utils.runOnMainThread(() -> onResult.accept(marked));
             }
@@ -106,19 +111,12 @@ public final class MarkWatchedRequest {
         Utils.verifyOffMainThread();
 
         try {
-            byte[] requestBody = PlaylistRoutes.videoBody(videoId);
-            HttpURLConnection connection = PlaylistRoutes.getConnection(
-                    PlaylistRoutes.GET_PLAYBACK_TRACKING, authHeaders);
-            connection.setFixedLengthStreamingMode(requestBody.length);
-            connection.getOutputStream().write(requestBody);
-
-            final int responseCode = connection.getResponseCode();
-            if (responseCode != Requester.HTTP_STATUS_CODE_SUCCESS) {
-                Logger.printInfo(() -> "Playback tracking failed with code: " + responseCode);
+            JSONObject player = PlaylistRoutes.sendOrThrow(PlaylistRoutes.GET_PLAYBACK_TRACKING,
+                    PlaylistRoutes.videoBody(videoId), authHeaders, "Playback tracking");
+            if (player == null) {
                 return false;
             }
 
-            JSONObject player = Requester.parseJSONObjectAndDisconnect(connection);
             JSONObject playbackTracking = player.optJSONObject("playbackTracking");
             if (playbackTracking == null) {
                 Logger.printInfo(() -> "No playback tracking: " + videoId);
@@ -221,12 +219,7 @@ public final class MarkWatchedRequest {
         HttpURLConnection connection = Requester.openConnection(builder.build().toString());
         try {
             connection.setRequestProperty("User-Agent", PlaylistRoutes.getUserAgent());
-            for (Map.Entry<String, String> header : authHeaders.entrySet()) {
-                String value = header.getValue();
-                if (value != null && !value.isEmpty()) {
-                    connection.setRequestProperty(header.getKey(), value);
-                }
-            }
+            Requester.setHeaders(connection, authHeaders);
             connection.setUseCaches(false);
             connection.setConnectTimeout(CONNECTION_TIMEOUT_MILLISECONDS);
             connection.setReadTimeout(CONNECTION_TIMEOUT_MILLISECONDS);
@@ -250,4 +243,5 @@ public final class MarkWatchedRequest {
         return cpn.toString();
     }
 }
+
 
