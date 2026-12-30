@@ -9,7 +9,10 @@ package app.morphe.extension.youtube.patches;
 
 import androidx.annotation.Nullable;
 
+import java.util.ArrayDeque;
 import java.util.Objects;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Tracks exact playback position for videos played from YouTube Downloads ({@code PPSV})
@@ -37,22 +40,45 @@ final class OfflineWatchHistoryTracker {
 
     @FunctionalInterface
     interface ReportSink {
-        void report(String videoId, long positionMillis);
+        void report(String videoId, long positionMillis, Consumer<Boolean> onResult);
+    }
+
+    private static final class Playback {
+        final String videoId;
+        final Object accountEpoch;
+        long positionMs;
+        long durationMs;
+        @Nullable Report latestReport;
+
+        Playback(String videoId, Object accountEpoch) {
+            this.videoId = videoId;
+            this.accountEpoch = accountEpoch;
+        }
+    }
+
+    private static final class Report {
+        final Playback playback;
+        final long positionMs;
+        final boolean ended;
+        int attempts;
+        boolean failed;
+
+        Report(Playback playback, long positionMs, boolean ended) {
+            this.playback = playback;
+            this.positionMs = positionMs;
+            this.ended = ended;
+        }
     }
 
     private final ReportSink reportSink;
+    private final Supplier<Object> accountEpoch;
+    private final ArrayDeque<Report> pendingReports = new ArrayDeque<>();
+    @Nullable private Playback trackedPlayback;
+    @Nullable private Report inFlight;
 
-    @Nullable
-    private String trackedVideoId;
-    private long trackedPositionMs;
-    private long trackedDurationMs;
-    @Nullable
-    private String lastReportedVideoId;
-    private long lastReportedPositionMs = -1L;
-    private boolean lastReportedEnded;
-
-    OfflineWatchHistoryTracker(ReportSink reportSink) {
+    OfflineWatchHistoryTracker(ReportSink reportSink, Supplier<Object> accountEpoch) {
         this.reportSink = Objects.requireNonNull(reportSink);
+        this.accountEpoch = Objects.requireNonNull(accountEpoch);
     }
 
     /**
@@ -63,29 +89,30 @@ final class OfflineWatchHistoryTracker {
                                      @Nullable String playlistId,
                                      long positionMs,
                                      long durationMs) {
+        if (trackedPlayback != null && trackedPlayback.accountEpoch != accountEpoch.get()) {
+            trackedPlayback = null;
+        }
         if (!inAppMode || !isDownloadPlayback(videoId, playlistId)) {
-            if (trackedVideoId != null) {
+            if (trackedPlayback != null) {
                 flushLocked(true);
             }
             return;
         }
 
-        if (!videoId.equals(trackedVideoId)) {
+        if (trackedPlayback == null || !videoId.equals(trackedPlayback.videoId)) {
             flushLocked(true);
-            trackedVideoId = videoId;
-            trackedPositionMs = 0L;
-            trackedDurationMs = 0L;
+            trackedPlayback = new Playback(videoId, accountEpoch.get());
         }
 
         if (positionMs >= 0L) {
-            trackedPositionMs = positionMs;
+            trackedPlayback.positionMs = positionMs;
         }
         if (durationMs > 0L) {
-            trackedDurationMs = durationMs;
+            trackedPlayback.durationMs = durationMs;
         }
 
         if (shouldReportPeriodicLocked()) {
-            sendReportLocked(trackedPositionMs, false);
+            sendReportLocked(trackedPlayback.positionMs, false);
         }
     }
 
@@ -100,12 +127,12 @@ final class OfflineWatchHistoryTracker {
      * Called when playback ends.
      */
     synchronized void onEnded() {
-        if (trackedVideoId == null) {
+        if (trackedPlayback == null) {
             return;
         }
-        long endPosition = trackedDurationMs > 0L ? trackedDurationMs : trackedPositionMs;
-        if (endPosition > trackedPositionMs) {
-            trackedPositionMs = endPosition;
+        long endPosition = trackedPlayback.durationMs > 0L ? trackedPlayback.durationMs : trackedPlayback.positionMs;
+        if (endPosition > trackedPlayback.positionMs) {
+            trackedPlayback.positionMs = endPosition;
         }
         sendReportLocked(endPosition, true);
     }
@@ -122,7 +149,7 @@ final class OfflineWatchHistoryTracker {
      * before resetting for the new video.
      */
     synchronized void onVideoIdChanged(@Nullable String newVideoId) {
-        if (trackedVideoId != null && !trackedVideoId.equals(newVideoId)) {
+        if (trackedPlayback != null && !trackedPlayback.videoId.equals(newVideoId)) {
             flushLocked(true);
         }
     }
@@ -132,46 +159,77 @@ final class OfflineWatchHistoryTracker {
     }
 
     private void flushLocked(boolean clearTracked) {
-        if (trackedVideoId != null) {
-            sendReportLocked(trackedPositionMs, false);
+        if (trackedPlayback != null) {
+            sendReportLocked(trackedPlayback.positionMs, false);
         }
         if (clearTracked) {
-            trackedVideoId = null;
-            trackedPositionMs = 0L;
-            trackedDurationMs = 0L;
+            trackedPlayback = null;
         }
     }
 
     private boolean shouldReportPeriodicLocked() {
-        if (trackedPositionMs < PERIODIC_REPORT_DELTA_MS) {
+        if (trackedPlayback == null || trackedPlayback.positionMs < PERIODIC_REPORT_DELTA_MS) {
             return false;
         }
-        if (!trackedVideoId.equals(lastReportedVideoId)) {
-            return true;
-        }
-        return Math.abs(trackedPositionMs - lastReportedPositionMs) >= PERIODIC_REPORT_DELTA_MS;
+        Report latest = trackedPlayback.latestReport;
+        return latest == null
+                || Math.abs(trackedPlayback.positionMs - latest.positionMs) >= PERIODIC_REPORT_DELTA_MS;
     }
 
     private void sendReportLocked(long positionMs, boolean ended) {
-        if (trackedVideoId == null) {
+        if (trackedPlayback == null || trackedPlayback.accountEpoch != accountEpoch.get() || (!ended && positionMs < MIN_REPORT_POSITION_MS)) {
             return;
         }
-        if (!ended && positionMs < MIN_REPORT_POSITION_MS) {
-            return;
-        }
-        if (trackedVideoId.equals(lastReportedVideoId)) {
-            if (ended && lastReportedEnded) {
+        Report latest = trackedPlayback.latestReport;
+        if (latest != null && !latest.failed) {
+            if (ended && latest.ended) {
                 return;
             }
-            if (!ended && Math.abs(positionMs - lastReportedPositionMs) < MIN_REPORT_DELTA_MS) {
+            if (!ended && Math.abs(positionMs - latest.positionMs) < MIN_REPORT_DELTA_MS) {
                 return;
             }
         }
 
-        String videoId = trackedVideoId;
-        lastReportedVideoId = videoId;
-        lastReportedPositionMs = Math.max(0L, positionMs);
-        lastReportedEnded = ended;
-        reportSink.report(videoId, lastReportedPositionMs);
+        Report report = new Report(trackedPlayback, Math.max(0L, positionMs), ended);
+        trackedPlayback.latestReport = report;
+        // Coalesce reports waiting for dispatch, keeping the latest position for this playback.
+        pendingReports.removeIf(pending -> pending.playback == report.playback);
+        pendingReports.addLast(report);
+        dispatchLocked();
+    }
+
+    private void dispatchLocked() {
+        if (inFlight != null) {
+            return;
+        }
+        // Do not submit queued playback from an earlier account or incognito session.
+        while (!pendingReports.isEmpty()) {
+            Report report = pendingReports.removeFirst();
+            if (report.playback.accountEpoch != accountEpoch.get()) {
+                continue;
+            }
+            inFlight = report;
+            int attempt = ++report.attempts;
+            reportSink.report(report.playback.videoId, report.positionMs,
+                    success -> onReportResult(report, attempt, success));
+            return;
+        }
+    }
+
+    private synchronized void onReportResult(Report report, int attempt, boolean success) {
+        if (inFlight != report || report.attempts != attempt) {
+            return;
+        }
+        inFlight = null;
+        if (!success) {
+            report.failed = true;
+            // Retry once even if the player has closed. A newer queued position supersedes
+            // the failed report. Serial dispatch prevents an older retry overwriting it.
+            if (report.attempts == 1 && report.playback.latestReport == report) {
+                report.failed = false;
+                pendingReports.addFirst(report);
+            }
+        }
+        dispatchLocked();
     }
 }

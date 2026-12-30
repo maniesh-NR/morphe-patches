@@ -13,6 +13,7 @@ import org.junit.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 public class OfflineWatchHistoryTrackerTest {
 
@@ -20,15 +21,16 @@ public class OfflineWatchHistoryTrackerTest {
         final List<String> events = new ArrayList<>();
 
         @Override
-        public void report(String videoId, long positionMillis) {
+        public void report(String videoId, long positionMillis, Consumer<Boolean> onResult) {
             events.add(videoId + "@" + positionMillis);
+            onResult.accept(true);
         }
     }
 
     @Test
     public void reportsExactPositionOnPauseAndCloseForDownloads() {
         RecordingSink sink = new RecordingSink();
-        OfflineWatchHistoryTracker tracker = new OfflineWatchHistoryTracker(sink);
+        OfflineWatchHistoryTracker tracker = new OfflineWatchHistoryTracker(sink, () -> sink);
 
         tracker.onPlaybackTime(true, "vid1", OfflineWatchHistoryTracker.DOWNLOADS_PLAYLIST_ID, 12_345L, 120_000L);
         tracker.onPaused();
@@ -47,7 +49,7 @@ public class OfflineWatchHistoryTrackerTest {
     @Test
     public void flushesPreviousDownloadOnVideoChange() {
         RecordingSink sink = new RecordingSink();
-        OfflineWatchHistoryTracker tracker = new OfflineWatchHistoryTracker(sink);
+        OfflineWatchHistoryTracker tracker = new OfflineWatchHistoryTracker(sink, () -> sink);
 
         tracker.onPlaybackTime(true, "vid1", OfflineWatchHistoryTracker.DOWNLOADS_PLAYLIST_ID, 18_000L, 90_000L);
         tracker.onVideoIdChanged("vid2");
@@ -62,7 +64,7 @@ public class OfflineWatchHistoryTrackerTest {
     @Test
     public void ignoresNonDownloadAndDisabledModeAndVeryShortPositions() {
         RecordingSink sink = new RecordingSink();
-        OfflineWatchHistoryTracker tracker = new OfflineWatchHistoryTracker(sink);
+        OfflineWatchHistoryTracker tracker = new OfflineWatchHistoryTracker(sink, () -> sink);
 
         // Non-PPSV video.
         tracker.onPlaybackTime(true, "online1", "PL123", 15_000L, 60_000L);
@@ -83,7 +85,7 @@ public class OfflineWatchHistoryTrackerTest {
     @Test
     public void reportsEndedAndPeriodicCheckpoints() {
         RecordingSink sink = new RecordingSink();
-        OfflineWatchHistoryTracker tracker = new OfflineWatchHistoryTracker(sink);
+        OfflineWatchHistoryTracker tracker = new OfflineWatchHistoryTracker(sink, () -> sink);
 
         tracker.onPlaybackTime(true, "vid1", OfflineWatchHistoryTracker.DOWNLOADS_PLAYLIST_ID, 35_000L, 100_000L);
         assertEquals(List.of("vid1@35000"), sink.events);
@@ -100,5 +102,112 @@ public class OfflineWatchHistoryTrackerTest {
         tracker.onEnded();
         tracker.onEnded();
         assertEquals(List.of("vid1@35000", "vid1@65000", "vid1@100000"), sink.events);
+    }
+
+    private static final class DeferredSink implements OfflineWatchHistoryTracker.ReportSink {
+        final List<String> events = new ArrayList<>();
+        final List<Consumer<Boolean>> callbacks = new ArrayList<>();
+        Object epoch = new Object();
+
+        @Override
+        public void report(String videoId, long positionMillis, Consumer<Boolean> onResult) {
+            events.add(videoId + "@" + positionMillis);
+            callbacks.add(onResult);
+        }
+
+        void complete(int index, boolean success) {
+            callbacks.get(index).accept(success);
+        }
+    }
+
+    @Test
+    public void retriesFailedReportEvenAfterClose() {
+        DeferredSink sink = new DeferredSink();
+        OfflineWatchHistoryTracker tracker = new OfflineWatchHistoryTracker(sink, () -> sink.epoch);
+        tracker.onPlaybackTime(true, "vid1", "PPSV", 12_345L, 120_000L);
+        tracker.onPaused();
+        tracker.onPlayerClosedOrVideoChanged();
+        assertEquals(List.of("vid1@12345"), sink.events);
+        sink.complete(0, false);
+        assertEquals(List.of("vid1@12345", "vid1@12345"), sink.events);
+        sink.complete(1, true);
+        assertEquals(2, sink.events.size());
+    }
+
+    @Test
+    public void stopsAfterOneAutomaticRetryAndRetriesOnNextFlush() {
+        DeferredSink sink = new DeferredSink();
+        OfflineWatchHistoryTracker tracker = new OfflineWatchHistoryTracker(sink, () -> sink.epoch);
+        tracker.onPlaybackTime(true, "vid1", "PPSV", 12_345L, 120_000L);
+        tracker.onPaused();
+        sink.complete(0, false);
+        sink.complete(1, false);
+        assertEquals(2, sink.events.size());
+        tracker.onPlayerClosedOrVideoChanged();
+        assertEquals(List.of("vid1@12345", "vid1@12345", "vid1@12345"), sink.events);
+        sink.complete(2, true);
+    }
+
+    @Test
+    public void newerBackwardSeekSupersedesFailedCheckpoint() {
+        DeferredSink sink = new DeferredSink();
+        OfflineWatchHistoryTracker tracker = new OfflineWatchHistoryTracker(sink, () -> sink.epoch);
+        tracker.onPlaybackTime(true, "vid1", "PPSV", 35_000L, 120_000L);
+        tracker.onPlaybackTime(true, "vid1", "PPSV", 9_500L, 120_000L);
+        tracker.onPaused();
+        tracker.onPaused();
+        assertEquals(List.of("vid1@35000"), sink.events);
+        sink.complete(0, false);
+        assertEquals(List.of("vid1@35000", "vid1@9500"), sink.events);
+        sink.complete(1, true);
+        tracker.onPlayerClosedOrVideoChanged();
+        assertEquals(2, sink.events.size());
+    }
+
+    @Test
+    public void preservesOrderingWhenSwitchingAndReopeningVideo() {
+        DeferredSink sink = new DeferredSink();
+        OfflineWatchHistoryTracker tracker = new OfflineWatchHistoryTracker(sink, () -> sink.epoch);
+        tracker.onPlaybackTime(true, "vid1", "PPSV", 12_345L, 120_000L);
+        tracker.onPaused();
+        tracker.onPlaybackTime(true, "vid2", "PPSV", 18_000L, 120_000L);
+        tracker.onVideoIdChanged("vid1");
+        tracker.onPlaybackTime(true, "vid1", "PPSV", 8_000L, 120_000L);
+        tracker.onPaused();
+        sink.complete(0, false);
+        sink.complete(1, true);
+        sink.complete(2, true);
+        sink.complete(3, true);
+        assertEquals(List.of("vid1@12345", "vid1@12345", "vid2@18000", "vid1@8000"), sink.events);
+    }
+
+    @Test
+    public void retriesCompletionAndIgnoresDuplicateCallbacks() {
+        DeferredSink sink = new DeferredSink();
+        OfflineWatchHistoryTracker tracker = new OfflineWatchHistoryTracker(sink, () -> sink.epoch);
+        tracker.onPlaybackTime(true, "vid1", "PPSV", 12_345L, 120_000L);
+        tracker.onEnded();
+        sink.complete(0, false);
+        sink.complete(0, false);
+        tracker.onEnded();
+        sink.complete(1, true);
+        tracker.onPlayerClosedOrVideoChanged();
+        assertEquals(List.of("vid1@120000", "vid1@120000"), sink.events);
+    }
+
+    @Test
+    public void discardsQueuedReportsWhenAccountChanges() {
+        DeferredSink sink = new DeferredSink();
+        OfflineWatchHistoryTracker tracker = new OfflineWatchHistoryTracker(sink, () -> sink.epoch);
+        tracker.onPlaybackTime(true, "vid1", "PPSV", 35_000L, 120_000L);
+        tracker.onPlaybackTime(true, "vid1", "PPSV", 60_000L, 120_000L);
+        tracker.onPaused();
+        sink.epoch = new Object();
+        sink.complete(0, false);
+        tracker.onPlayerClosedOrVideoChanged();
+        assertEquals(List.of("vid1@35000"), sink.events);
+        tracker.onPlaybackTime(true, "vid2", "PPSV", 25_000L, 120_000L);
+        tracker.onPaused();
+        assertEquals(List.of("vid1@35000", "vid2@25000"), sink.events);
     }
 }
