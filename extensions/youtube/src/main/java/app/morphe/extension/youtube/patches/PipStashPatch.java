@@ -63,15 +63,10 @@ public final class PipStashPatch {
     @RequiresApi(31)
     public static void onPipUiStateChanged(Activity activity, PictureInPictureUiState state) {
         try {
-            if (!enabled()) return;
-            if (state.isStashed()) {
-                if (!activity.isInPictureInPictureMode() || activity.isFinishing()) return;
-                owner = new WeakReference<>(activity);
-                output.setStashed(true);
-            } else if (owner.get() == activity) {
-                owner.clear();
-                output.setStashed(false);
-            }
+            // The AndroidX callback may be shared by other activities.
+            if (!enabled() || owner.get() != activity) return;
+            if (state.isStashed() && (!activity.isInPictureInPictureMode() || activity.isFinishing())) return;
+            output.setStashed(state.isStashed());
         } catch (Exception ex) {
             Logger.printException(() -> "onPipUiStateChanged failure", ex);
         }
@@ -80,7 +75,12 @@ public final class PipStashPatch {
     public static void onPipModeChanged(Activity activity, boolean entering) {
         try {
             if (!enabled()) return;
-            if (!entering && owner.get() == activity) {
+            if (entering) {
+                if (owner.get() != activity) {
+                    output.setStashed(false);
+                    owner = new WeakReference<>(activity);
+                }
+            } else if (owner.get() == activity) {
                 owner.clear();
                 if (activity.isFinishing() || activity.isDestroyed()) {
                     output.clear();

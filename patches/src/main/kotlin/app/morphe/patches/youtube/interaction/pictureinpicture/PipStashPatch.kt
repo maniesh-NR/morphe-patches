@@ -9,6 +9,8 @@ package app.morphe.patches.youtube.interaction.pictureinpicture
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.patch.classDefByOrNull
+import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.util.addMethod
 import app.morphe.patcher.util.addPatchInterface
@@ -18,6 +20,7 @@ import app.morphe.patches.youtube.misc.fix.pipchatbar.PipModeChangedFingerprint
 import app.morphe.patches.youtube.misc.settings.PreferenceScreen
 import app.morphe.patches.youtube.misc.settings.settingsPatch
 import app.morphe.patches.youtube.shared.Constants.COMPATIBILITY_YOUTUBE
+import com.android.tools.smali.dexlib2.iface.Method
 
 private const val EXTENSION_CLASS = "Lapp/morphe/extension/youtube/patches/PipStashPatch;"
 private const val OUTPUT = $$"Lapp/morphe/extension/youtube/patches/PipStashPatch$VideoOutput;"
@@ -59,11 +62,16 @@ val pipStashPatch = patch(
         val activity = PipModeChangedFingerprint.classDef
         val callbackName = "onPictureInPictureUiStateChanged"
         val hook = "invoke-static/range { p0 .. p1 }, $EXTENSION_CLASS->onPipUiStateChanged(Landroid/app/Activity;$UI_STATE)V"
-        val callback = activity.methods.singleOrNull {
-            it.name == callbackName && it.parameterTypes.map(CharSequence::toString) == listOf(UI_STATE)
-        }
-        if (callback != null) {
-            callback.addInstruction(0, hook)
+        // AndroidX can implement this callback as a final method on a superclass.
+        // Hook the nearest declaration instead of overriding it on MainActivity.
+        fun Method.isUiStateCallback() = name == callbackName && returnType == "V" &&
+                parameterTypes.singleOrNull()?.toString() == UI_STATE
+
+        val declaringClass = generateSequence(classDefByOrNull(activity.type)) { current ->
+            current.superclass?.let { classDefByOrNull(it) }
+        }.firstOrNull { current -> current.methods.any { it.isUiStateCallback() } }
+        if (declaringClass != null) {
+            mutableClassDefBy(declaringClass).methods.single { it.isUiStateCallback() }.addInstruction(0, hook)
         } else {
             // Only Android 12+ invokes this framework callback.
             activity.addMethod(
