@@ -362,6 +362,10 @@ Export folder: %s"</string>
     <string name="morphe_pip_action_left_title">Left button</string>
     <string name="morphe_pip_action_right_title">Right button</string>
 
+    <!-- interaction.pictureinpicture.pipStashPatch -->
+    <string name="morphe_pip_stash_audio_title">Audio only when PiP is stashed</string>
+    <string name="morphe_pip_stash_audio_summary">Slide the picture-in-picture window off either side to listen. Pull it back to restore video. Requires Android 12 or later.</string>
+
     <!-- interaction.pictureinpicture.pictureinPictureButtonPatch -->
     <string name="morphe_pip_button_flyout_title">Show Picture-in-Picture menu</string>
     <string name="morphe_pip_button_flyout_name">Switch to Picture-in-Picture</string>
