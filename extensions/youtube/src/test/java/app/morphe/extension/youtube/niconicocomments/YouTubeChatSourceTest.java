@@ -17,6 +17,8 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static app.morphe.extension.youtube.niconicocomments.NiconicoCommentsController.TimedCommentsMode.*;
 
+import app.morphe.extension.youtube.patches.utils.YouTubeWebPage;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
@@ -32,8 +34,8 @@ public class YouTubeChatSourceTest {
                 + "\"clientName\":\"WEB\",\"clientVersion\":\"1.2.3\"}}});</script>"
                 + "<script>var ytInitialData = {\"text\":\"escaped \\\" } brace\"};</script>";
 
-        JSONObject config = YouTubeChatSource.parseYoutubeConfig(html);
-        JSONObject initialData = YouTubeChatSource.parseMarkedObject(
+        JSONObject config = YouTubeWebPage.parseYoutubeConfig(html);
+        JSONObject initialData = YouTubeWebPage.parseMarkedObject(
                 html,
                 "var ytInitialData ="
         );
@@ -70,9 +72,9 @@ public class YouTubeChatSourceTest {
                 + "<script>var ytDataEl = document.getElementById('yt-initial-data');"
                 + " if (ytDataEl) {window['ytInitialData'] = JSON.parse(ytDataEl.textContent);}</script>";
 
-        JSONObject initialData = YouTubeChatSource.parseMarkedObject(
+        JSONObject initialData = YouTubeWebPage.parseMarkedObject(
                 html,
-                YouTubeChatSource.INITIAL_DATA_MARKERS
+                YouTubeWebPage.INITIAL_DATA_MARKERS
         );
 
         assertNotNull(initialData);

@@ -11,6 +11,10 @@
 
 package app.morphe.extension.youtube.niconicocomments;
 
+import static app.morphe.extension.youtube.patches.utils.YouTubeWebPage.INITIAL_DATA_MARKERS;
+import static app.morphe.extension.youtube.patches.utils.YouTubeWebPage.parseMarkedObject;
+import static app.morphe.extension.youtube.patches.utils.YouTubeWebPage.parseYoutubeConfig;
+
 import android.os.SystemClock;
 
 import androidx.annotation.Nullable;
@@ -86,16 +90,6 @@ final class YouTubeChatSource implements Runnable {
      * also shows them again.
      */
     private static final long TIMED_COMMENTS_SEEK_BACK_THRESHOLD_MS = 2_000;
-
-    /**
-     * The watch page sets ytInitialData in a script, or puts it in a JSON script element.
-     */
-    static final String[] INITIAL_DATA_MARKERS = {
-            "var ytInitialData =",
-            "ytInitialData =",
-            "window[\"ytInitialData\"] =",
-            "id=\"yt-initial-data\""
-    };
 
     private final String videoId;
     private final Listener listener;
@@ -764,81 +758,6 @@ final class YouTubeChatSource implements Runnable {
             result.add(comment);
         }
         return result;
-    }
-
-    static JSONObject parseYoutubeConfig(String html) throws JSONException {
-        JSONObject result = new JSONObject();
-        int searchIndex = 0;
-        while (searchIndex < html.length()) {
-            int markerIndex = html.indexOf("ytcfg.set(", searchIndex);
-            if (markerIndex < 0) {
-                break;
-            }
-            JSONObject value = parseObjectAt(html, markerIndex + "ytcfg.set(".length());
-            if (value != null) {
-                Iterator<String> keys = value.keys();
-                while (keys.hasNext()) {
-                    String key = keys.next();
-                    result.put(key, value.opt(key));
-                }
-            }
-            searchIndex = markerIndex + "ytcfg.set(".length();
-        }
-        return result;
-    }
-
-    static JSONObject parseMarkedObject(String text, String... markers) {
-        for (String marker : markers) {
-            int markerIndex = text.indexOf(marker);
-            if (markerIndex >= 0) {
-                JSONObject value = parseObjectAt(text, markerIndex + marker.length());
-                if (value != null) {
-                    return value;
-                }
-            }
-        }
-        return null;
-    }
-
-    static JSONObject parseObjectAt(String text, int startIndex) {
-        int start = text.indexOf('{', startIndex);
-        if (start < 0) {
-            return null;
-        }
-
-        int depth = 0;
-        boolean inString = false;
-        boolean escaped = false;
-        for (int index = start; index < text.length(); index++) {
-            char value = text.charAt(index);
-            if (inString) {
-                if (escaped) {
-                    escaped = false;
-                } else if (value == '\\') {
-                    escaped = true;
-                } else if (value == '"') {
-                    inString = false;
-                }
-                continue;
-            }
-
-            if (value == '"') {
-                inString = true;
-            } else if (value == '{') {
-                depth++;
-            } else if (value == '}') {
-                depth--;
-                if (depth == 0) {
-                    try {
-                        return new JSONObject(text.substring(start, index + 1));
-                    } catch (JSONException ex) {
-                        Logger.printInfo(() -> "Could not parse embedded JSON", ex);
-                        return null;
-                    }
-                }
-            }
-        }
-        return null;
     }
 
     private static JSONArray getReplayFilterItems(JSONObject data) {

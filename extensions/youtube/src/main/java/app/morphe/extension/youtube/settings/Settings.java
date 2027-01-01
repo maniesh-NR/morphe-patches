@@ -489,6 +489,8 @@ public class Settings extends SharedYouTubeSettings {
     public static final BooleanSetting COPY_POST_TEXT = new BooleanSetting("morphe_copy_post_text", FALSE, true);
     public static final BooleanSetting COPY_SELECT_TEXT = new BooleanSetting("morphe_copy_select_text", TRUE, true);
     public static final BooleanSetting COMMENT_SEARCH = new BooleanSetting("morphe_comment_search", TRUE);
+    public static final BooleanSetting COMMENT_SORT = new BooleanSetting("morphe_comment_sort", FALSE);
+    public static final BooleanSetting COMMENT_SORT_POSTS_AND_FEED = new BooleanSetting("morphe_comment_sort_posts_and_feed", FALSE);
     public static final EnumSetting<SearchbarType> SEARCHBAR_TYPE = new EnumSetting<>("morphe_searchbar_type", SearchbarType.DISABLED, true);
     public static final BooleanSetting CLEAR_SEARCH_ON_OPEN = new BooleanSetting("morphe_clear_search_on_open", FALSE);
 
