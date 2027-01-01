@@ -1,0 +1,6 @@
+{
+  "image": "mcr.microsoft.com/devcontainers/java:21",
+  "features": { "ghcr.io/devcontainers/features/github-cli:1": {} },
+  "runArgs": ["--privileged"],
+  "postCreateCommand": "bash sandbox/setup.sh"
+}
