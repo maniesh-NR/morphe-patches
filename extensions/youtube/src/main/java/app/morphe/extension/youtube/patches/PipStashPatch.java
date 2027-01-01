@@ -17,7 +17,10 @@ import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 
 import java.lang.ref.WeakReference;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 
 import app.morphe.extension.shared.Logger;
@@ -28,6 +31,24 @@ public final class PipStashPatch {
     public interface VideoOutput {
         void patch_setVideoSurface(@Nullable Surface surface);
     }
+
+    public interface VideoTrackControl {
+        /** Returns true only if this operation actually changed the disabled-track set. */
+        boolean patch_setVideoTrackDisabled(boolean disabled);
+    }
+
+    private static final TrackState<VideoOutput> tracks = new TrackState<>((player, disabled) -> {
+        if (!(player instanceof VideoTrackControl control)) return false;
+        try {
+            boolean changed = control.patch_setVideoTrackDisabled(disabled);
+            Logger.printDebug(() -> "PiP video track " + (disabled ? "disable" : "restore")
+                    + (changed ? " changed" : " unchanged"));
+            return changed;
+        } catch (Exception ex) {
+            Logger.printException(() -> "PiP video track change failure", ex);
+            return false;
+        }
+    });
 
     private static final OutputState<VideoOutput, Surface> output =
             new OutputState<>((player, surface) -> {
@@ -52,7 +73,11 @@ public final class PipStashPatch {
             if (output.stashed && (activity == null || activity.isDestroyed() || activity.isFinishing())) {
                 output.clear();
                 owner.clear();
+                tracks.restore();
             }
+            // New players or surfaces may arrive while PiP is stashed. Track selection
+            // belongs to the player, not the surface; a null surface must not forget it.
+            if (output.stashed && !output.switching && surface != null) tracks.suppress(player);
             return output.onSurface(player, surface);
         } catch (Exception ex) {
             Logger.printException(() -> "onSetSurface failure", ex);
@@ -66,7 +91,7 @@ public final class PipStashPatch {
             // The AndroidX callback may be shared by other activities.
             if (!enabled() || owner.get() != activity) return;
             if (state.isStashed() && (!activity.isInPictureInPictureMode() || activity.isFinishing())) return;
-            output.setStashed(state.isStashed());
+            setStashed(state.isStashed());
         } catch (Exception ex) {
             Logger.printException(() -> "onPipUiStateChanged failure", ex);
         }
@@ -77,19 +102,92 @@ public final class PipStashPatch {
             if (!enabled()) return;
             if (entering) {
                 if (owner.get() != activity) {
-                    output.setStashed(false);
+                    setStashed(false);
                     owner = new WeakReference<>(activity);
                 }
             } else if (owner.get() == activity) {
                 owner.clear();
                 if (activity.isFinishing() || activity.isDestroyed()) {
                     output.clear();
+                    tracks.restore();
                 } else {
-                    output.setStashed(false);
+                    setStashed(false);
                 }
             }
         } catch (Exception ex) {
             Logger.printException(() -> "onPipModeChanged failure", ex);
+        }
+    }
+
+    private static void setStashed(boolean stashed) {
+        if (stashed) {
+            // Keep the existing surface fallback for players that do not support
+            // changing track parameters. Neither operation seeks or forces play.
+            output.setStashed(true);
+            tracks.suppress(output.player.get());
+        } else {
+            try {
+                output.setStashed(false);
+            } finally {
+                // Restore even if the surface was destroyed or replaced.
+                tracks.restore();
+            }
+        }
+    }
+
+    /**
+     * Injection point used by the generated Media3 bridge. The caller copies the
+     * current parameters so audio, preferences and all other disabled types remain.
+     * Null means no change is necessary; never mutate the player's immutable set.
+     */
+    @Nullable
+    public static Set<Integer> withVideoTrackDisabled(Set<Integer> disabledTypes, boolean disabled) {
+        final int videoTrackType = 2; // Media3 C.TRACK_TYPE_VIDEO.
+        if (disabledTypes.contains(videoTrackType) == disabled) return null;
+        Set<Integer> updated = new HashSet<>(disabledTypes);
+        if (disabled) updated.add(videoTrackType);
+        else updated.remove(videoTrackType);
+        return updated;
+    }
+
+    /** Remembers only a video-disable change owned by this feature. */
+    static final class TrackState<P> {
+        private final BiPredicate<P, Boolean> change;
+        private WeakReference<P> owned = new WeakReference<>(null);
+        private WeakReference<P> attempted = new WeakReference<>(null);
+        private boolean switching;
+
+        TrackState(BiPredicate<P, Boolean> change) {
+            this.change = change;
+        }
+
+        void suppress(@Nullable P player) {
+            if (player == null || switching || attempted.get() == player) return;
+            switching = true;
+            try {
+                restoreInternal();
+                attempted = new WeakReference<>(player);
+                if (change.test(player, true)) owned = new WeakReference<>(player);
+            } finally {
+                switching = false;
+            }
+        }
+
+        private void restoreInternal() {
+            P player = owned.get();
+            owned.clear();
+            attempted.clear();
+            if (player != null) change.test(player, false);
+        }
+
+        void restore() {
+            if (switching) return;
+            switching = true;
+            try {
+                restoreInternal();
+            } finally {
+                switching = false;
+            }
         }
     }
 

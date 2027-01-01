@@ -15,6 +15,9 @@ import org.junit.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
 
 public class PipStashPatchTest {
     private final List<String> writes = new ArrayList<>();
@@ -73,5 +76,70 @@ public class PipStashPatchTest {
         output.setStashed(false);
         assertEquals(List.of("player=null", "player=null"), writes);
         assertSame("next", output.onSurface("player", "next"));
+    }
+
+    @Test
+    public void onlyVideoTrackTypeChangesAndOriginalSetIsImmutable() {
+        Set<Integer> original = Set.of(1, 3);
+        Set<Integer> disabled = PipStashPatch.withVideoTrackDisabled(original, true);
+        assertEquals(Set.of(1, 2, 3), disabled);
+        assertEquals(Set.of(1, 3), original);
+        assertNull(PipStashPatch.withVideoTrackDisabled(disabled, true));
+        assertEquals(original, PipStashPatch.withVideoTrackDisabled(disabled, false));
+        assertNull(PipStashPatch.withVideoTrackDisabled(original, false));
+    }
+
+    @Test
+    public void trackRestoreOnlyChangesOwnedVideoDisable() {
+        Map<String, Set<Integer>> types = new HashMap<>();
+        types.put("first", Set.of(3));
+        types.put("second", Set.of(2, 3)); // The host had already disabled video.
+        var track = new PipStashPatch.TrackState<String>((player, disabled) -> {
+            Set<Integer> next = PipStashPatch.withVideoTrackDisabled(types.get(player), disabled);
+            if (next == null) return false;
+            types.put(player, next);
+            return true;
+        });
+        track.suppress("first");
+        track.suppress("first");
+        assertEquals(Set.of(2, 3), types.get("first"));
+        track.suppress("second");
+        assertEquals(Set.of(3), types.get("first"));
+        track.restore();
+        track.restore();
+        assertEquals(Set.of(2, 3), types.get("second"));
+    }
+
+    @Test
+    public void restorePreservesOtherTrackChangesAndHandlesMissingSurface() {
+        Map<String, Set<Integer>> types = new HashMap<>();
+        types.put("player", Set.of());
+        var track = new PipStashPatch.TrackState<String>((player, disabled) -> {
+            Set<Integer> next = PipStashPatch.withVideoTrackDisabled(types.get(player), disabled);
+            if (next == null) return false;
+            types.put(player, next);
+            return true;
+        });
+        track.suppress(null);
+        track.suppress("player");
+        types.put("player", Set.of(2, 3)); // The app changed another type.
+        track.restore();
+        assertEquals(Set.of(3), types.get("player"));
+        track.suppress("player");
+        track.restore();
+        assertEquals(Set.of(3), types.get("player"));
+    }
+
+    @Test
+    public void unsupportedTrackControlLeavesPlayerUnchanged() {
+        List<Boolean> changes = new ArrayList<>();
+        var track = new PipStashPatch.TrackState<String>((player, disabled) -> {
+            changes.add(disabled);
+            return false;
+        });
+        track.suppress("player");
+        track.suppress("player");
+        track.restore();
+        assertEquals(List.of(true), changes);
     }
 }
