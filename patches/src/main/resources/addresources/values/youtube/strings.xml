@@ -128,6 +128,8 @@ Second \"item\" text"</string>
     <string name="morphe_comment_sort_progress">%s loaded · More available</string>
     <string name="morphe_comment_sort_complete">%s public comments</string>
     <string name="morphe_comment_sort_error">Could not load public comments</string>
+    <string name="morphe_comment_sort_scanning">%s loaded · Loading more…</string>
+    <string name="morphe_comment_sort_pause">Pause</string>
     <string name="morphe_comment_sort_more">Load more</string>
     <string name="morphe_comment_sort_retry">Retry</string>
     <string name="morphe_comment_sort_likes">%s likes</string>

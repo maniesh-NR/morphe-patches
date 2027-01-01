@@ -37,12 +37,14 @@ final class CommentReader {
 
     private final String id;
     private final boolean post;
-    final Order order;
+    private final Order order;
     private final LinkedHashMap<String, Comment> loaded = new LinkedHashMap<>();
     private final Set<String> seen = new HashSet<>();
     private JSONObject context;
     @Nullable
     private String next;
+    @Nullable
+    private String newest;
     volatile boolean cancelled;
 
     CommentReader(String id, boolean post, Order order) {
@@ -70,14 +72,25 @@ final class CommentReader {
             context.getJSONObject("client").put("hl", "en");
             CommentPage page = fetch(first);
             if (order == Order.POPULAR) {
-                // Start with Top, to surface highly liked comments early even on large threads.
+                // Seed with Top for early results, then use Newest to include threads omitted by Top.
                 append(page);
+                newest = page.newest();
+                if (next == null) switchToNewest();
                 return;
             }
             next = page.newest();
             if (next == null) throw new IOException("No Newest order");
         }
-        if (next != null) append(fetch(next));
+        if (next != null) {
+            append(fetch(next));
+            // Include two Top pages before scanning Newest. The maps de-duplicate the overlap.
+            if (newest != null) switchToNewest();
+        }
+    }
+
+    private void switchToNewest() {
+        next = newest;
+        newest = null;
     }
 
     private void append(CommentPage page) throws IOException {

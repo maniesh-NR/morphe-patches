@@ -34,7 +34,10 @@ import app.morphe.extension.youtube.comments.CommentPage.Order;
 
 /** Covers only the section list, leaving the native header, composer and sheet controls in place. */
 final class SortedComments extends LinearLayout {
-    private static final int BATCH_PAGES = 5;
+    // Limit background requests on large threads. The user can stop a batch or continue with another.
+    private static final int INITIAL_PAGES = 5;
+    private static final int MORE_PAGES = 25;
+    private int remaining;
     final Order order;
     private final CommentReader reader;
     private final TextView status;
@@ -48,7 +51,7 @@ final class SortedComments extends LinearLayout {
         SortedComments view = new SortedComments(container, target, order);
         container.addView(view, MATCH_PARENT, MATCH_PARENT);
         if (overlay) container.setVisibility(VISIBLE);
-        view.load(1);
+        view.start(INITIAL_PAGES);
         return view;
     }
 
@@ -74,7 +77,14 @@ final class SortedComments extends LinearLayout {
         more.setGravity(Gravity.CENTER);
         more.setPadding(padding, 0, padding, 0);
         more.setTextColor(ThemeUtils.getAppForegroundColor());
-        more.setOnClickListener(v -> load(BATCH_PAGES));
+        more.setOnClickListener(v -> {
+            if (remaining == 0) {
+                start(MORE_PAGES);
+            } else {
+                remaining = 1; // Finish the request already in flight.
+                more.setVisibility(GONE);
+            }
+        });
         bar.addView(more, WRAP_CONTENT, dp(context, 48));
         bar.setMinimumHeight(dp(context, 48));
         addView(bar, MATCH_PARENT, WRAP_CONTENT);
@@ -83,16 +93,19 @@ final class SortedComments extends LinearLayout {
         addView(list, MATCH_PARENT, MATCH_PARENT);
     }
 
-    private void load(int pages) {
-        more.setVisibility(GONE);
+    private void start(int pages) {
+        remaining = pages;
+        more.setText(str("morphe_comment_sort_pause"));
+        more.setVisibility(VISIBLE);
         status.setText(str("morphe_comment_sort_loading"));
+        load();
+    }
+
+    private void load() {
         Utils.runOnBackgroundThread(() -> {
             boolean error = false;
-            int pagesLeft = pages;
             try {
-                do {
-                    reader.loadPage();
-                } while (!reader.cancelled && reader.hasMore() && --pagesLeft > 0);
+                reader.loadPage();
             } catch (Exception ex) {
                 if (reader.cancelled) return;
                 Logger.printInfo(() -> "Could not load public comments", ex);
@@ -105,9 +118,16 @@ final class SortedComments extends LinearLayout {
                 if (reader.cancelled) return;
                 rows.comments = data;
                 rows.notifyDataSetChanged();
-                if (order != Order.NEWEST) list.setSelection(0);
+                if (order != Order.NEWEST && list.getFirstVisiblePosition() == 0) list.setSelection(0);
+                if (!failed && reader.hasMore() && --remaining > 0 && isShown()) {
+                    status.setText(str("morphe_comment_sort_scanning", data.size()));
+                    load();
+                    return;
+                }
+                remaining = 0;
                 status.setText(failed ? str("morphe_comment_sort_error")
-                        : str(reader.hasMore() ? "morphe_comment_sort_progress" : "morphe_comment_sort_complete", data.size()));
+                        : str(reader.hasMore() ? "morphe_comment_sort_progress" : "morphe_comment_sort_complete",
+                                data.size()));
                 more.setText(str(failed ? "morphe_comment_sort_retry" : "morphe_comment_sort_more"));
                 more.setVisibility(failed || reader.hasMore() ? VISIBLE : GONE);
             });

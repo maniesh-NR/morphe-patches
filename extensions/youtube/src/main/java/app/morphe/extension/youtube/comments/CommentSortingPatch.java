@@ -59,7 +59,7 @@ public final class CommentSortingPatch {
 
     /** Injection point. Read the command of the tapped card, not of the last card laid out. */
     public static void onCommand(MessageLite command) {
-        if (!enabled()) return;
+        if (!enabled() || !Utils.isCurrentlyOnMainThread()) return;
         FeedCardLayout layout = Settings.FEED_CARD_LAYOUT.get();
         if (layout != FeedCardLayout.CARDS_WITH_ACTION_BUTTONS
                 && layout != FeedCardLayout.CARDS_WITH_ACTION_BUTTONS_AND_AVATAR_GLOW) return;
@@ -101,7 +101,10 @@ public final class CommentSortingPatch {
                 header.setVisibility(View.VISIBLE);
                 return;
             }
+            // A new panel without a subheader hides the preceding row but leaves it attached.
+            final boolean hidden = header.getVisibility() != View.VISIBLE;
             old.restore(header);
+            if (hidden) header.setVisibility(View.GONE);
         }
         if (target == null || header.getChildCount() > 1 || header.getLayoutParams().height == 0) return;
 
@@ -217,6 +220,7 @@ public final class CommentSortingPatch {
                 final boolean reset = order == Order.TOP || (results != null && results.order == order);
                 dismiss();
                 if (reset || EngagementPanel.getLastOpenedPanel() != panel) return;
+                if (!target.shortcut() && !target.id().equals(VideoInformation.getRegularPlayerVideoId())) return;
                 FrameLayout list = content(root);
                 if (list == null) {
                     Utils.showSnackbarLong(str("morphe_comment_sort_error"));
