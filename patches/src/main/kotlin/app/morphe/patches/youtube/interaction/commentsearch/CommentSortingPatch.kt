@@ -11,8 +11,8 @@ import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
 import app.morphe.patcher.patch.patch
 import app.morphe.patches.all.misc.resources.addResourcesPatch
 import app.morphe.patches.shared.misc.settings.preference.SwitchPreference
-import app.morphe.patches.youtube.misc.commandrouter.AccountScopedCommandRouterExecuteCommandFingerprint
-import app.morphe.patches.youtube.misc.commandrouter.CommandRouterExecuteCommandFingerprint
+import app.morphe.patches.youtube.misc.engagement.engagementPanelHookPatch
+import app.morphe.patches.youtube.misc.engagement.panelControllerMethodRef
 import app.morphe.patches.youtube.misc.extension.sharedExtensionPatch
 import app.morphe.patches.youtube.misc.settings.PreferenceScreen
 import app.morphe.patches.youtube.misc.settings.settingsPatch
@@ -31,6 +31,7 @@ val commentSortingPatch = patch(
         settingsPatch,
         addResourcesPatch,
         commentPanelHeaderHookPatch,
+        engagementPanelHookPatch,
         videoInformationPatch,
     )
 
@@ -43,15 +44,11 @@ val commentSortingPatch = patch(
         )
         hookCommentPanelHeader(EXTENSION_CLASS)
 
-        // The video of a feed card can differ from the video playing in the miniplayer.
-        arrayOf(
-            CommandRouterExecuteCommandFingerprint,
-            AccountScopedCommandRouterExecuteCommandFingerprint
-        ).forEach {
-            it.method.addInstruction(
-                0,
-                "invoke-static { p1 }, $EXTENSION_CLASS->onCommand(Lcom/google/protobuf/MessageLite;)V"
-            )
-        }
+        // Commands may bypass the router. Read the actual show command at the panel controller.
+        // The controller has many registers on newer clients, so use invoke-static/range.
+        panelControllerMethodRef.get()!!.addInstruction(
+            0,
+            "invoke-static/range { p0 .. p1 }, $EXTENSION_CLASS->onPanelCommand(Ljava/lang/Object;Lcom/google/protobuf/MessageLite;)V"
+        )
     }
 }

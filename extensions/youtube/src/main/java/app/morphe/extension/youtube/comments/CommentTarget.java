@@ -31,12 +31,12 @@ record CommentTarget(String id, boolean post, boolean shortcut) {
             return null; // Replies, Shorts and unrelated panels.
         }
         if (card != null) {
-            return shortcutsEnabled ? new CommentTarget(card, false, true) : null;
+            return shortcutsEnabled && VIDEO_ID.matcher(card).matches() ? new CommentTarget(card, false, true) : null;
         }
         return videosEnabled && VIDEO_ID.matcher(video).matches() ? new CommentTarget(video, false, false) : null;
     }
 
-    /** The show-panel command built by FeedCardLayoutPatch.commentsPanelCommand, read at tap time. */
+    /** A null result is not a card; an empty result is a card whose video could not be resolved. */
     @Nullable
     static String cardVideo(byte[] command) throws IOException {
         byte[] show = ProtoFields.readBytes(command, 138681778);
@@ -47,12 +47,17 @@ record CommentTarget(String id, boolean post, boolean shortcut) {
         byte[] field = show;
         for (int number : new int[] { 2, 138681066, 3, 49399797, 2, 60487319 }) {
             field = ProtoFields.readBytes(field, number);
-            if (field == null) return null;
+            if (field == null) return "";
         }
         String token = ProtoFields.readString(field, 1);
-        if (token == null) return null;
-        byte[] video = ProtoFields.readBytes(Base64.getUrlDecoder().decode(token.replace("%3D", "=")), 2);
+        if (token == null) return "";
+        byte[] video;
+        try {
+            video = ProtoFields.readBytes(Base64.getUrlDecoder().decode(token.replace("%3D", "=")), 2);
+        } catch (IllegalArgumentException ex) {
+            return "";
+        }
         String id = video == null ? null : ProtoFields.readString(video, 2);
-        return id != null && VIDEO_ID.matcher(id).matches() ? id : null;
+        return id != null && VIDEO_ID.matcher(id).matches() ? id : "";
     }
 }

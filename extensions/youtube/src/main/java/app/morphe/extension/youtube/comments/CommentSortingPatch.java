@@ -13,7 +13,6 @@ import static app.morphe.extension.shared.StringRef.str;
 
 import android.content.Context;
 import android.graphics.drawable.GradientDrawable;
-import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -36,7 +35,7 @@ import app.morphe.extension.shared.ResourceUtils;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.theme.ThemeUtils;
 import app.morphe.extension.youtube.comments.CommentPage.Order;
-import app.morphe.extension.youtube.patches.FeedCardLayoutPatch.FeedCardLayout;
+import app.morphe.extension.youtube.patches.FeedCardLayoutPatch;
 import app.morphe.extension.youtube.patches.VideoInformation;
 import app.morphe.extension.youtube.settings.Settings;
 import app.morphe.extension.youtube.shared.EngagementPanel;
@@ -47,30 +46,27 @@ public final class CommentSortingPatch {
     private static final int PANEL_CONTENT = ResourceUtils.getIdentifier(ResourceType.ID, "panel_content");
     private static final int OVERLAY = ResourceUtils.getIdentifier(ResourceType.ID, "content_overlay");
     private static final String TAG = "morphe_comment_sort_row";
-    private static final long CARD_TIMEOUT_MS = 3000;
     private static final Map<EngagementPanel.Panel, String> cards = new WeakHashMap<>();
     @Nullable
     private static String pendingCard;
-    private static long cardTime;
 
     private static boolean enabled() {
         return Settings.COMMENT_SORT.get() || Settings.COMMENT_SORT_POSTS_AND_FEED.get();
     }
 
-    /** Injection point. Read the command of the tapped card, not of the last card laid out. */
-    public static void onCommand(MessageLite command) {
+    /** Injection point. Capture the actual panel command rather than the last laid out card. */
+    public static void onPanelCommand(Object controller, @Nullable MessageLite command) {
         if (!enabled() || !Utils.isCurrentlyOnMainThread()) return;
-        FeedCardLayout layout = Settings.FEED_CARD_LAYOUT.get();
-        if (layout != FeedCardLayout.CARDS_WITH_ACTION_BUTTONS
-                && layout != FeedCardLayout.CARDS_WITH_ACTION_BUTTONS_AND_AVATAR_GLOW) return;
+        // If the feed controller opens a panel with an unreadable token, never use the player ID.
+        boolean feed = controller == FeedCardLayoutPatch.getFeedPanelController();
+        pendingCard = feed ? "" : null;
         try {
-            String video = CommentTarget.cardVideo(command.toByteArray());
-            if (video != null) {
-                pendingCard = video;
-                cardTime = SystemClock.uptimeMillis();
+            if (command != null) {
+                String video = CommentTarget.cardVideo(command.toByteArray());
+                if (video != null) pendingCard = video;
             }
         } catch (Exception ex) {
-            Logger.printException(() -> "onCommand failure", ex);
+            Logger.printException(() -> "Comment panel command failure", ex);
         }
     }
 
@@ -89,8 +85,9 @@ public final class CommentSortingPatch {
     private static void setUp(View panel) {
         if (!(panel.findViewById(SUBHEADER) instanceof ViewGroup header)) return;
         EngagementPanel.Panel current = EngagementPanel.getLastOpenedPanel();
-        if (current != null && pendingCard != null && "comment-item-section".equals(current.id())) {
-            if (SystemClock.uptimeMillis() - cardTime < CARD_TIMEOUT_MS) cards.put(current, pendingCard);
+        if (current != null && pendingCard != null && ("comment-item-section".equals(current.id())
+                || "engagement-panel-comments-section".equals(current.id()))) {
+            cards.put(current, pendingCard);
             pendingCard = null;
         }
         CommentTarget target = current == null ? null : CommentTarget.resolve(current.id(),

@@ -31,6 +31,7 @@ public class CommentSortingTest {
     public void settingsAreIndependentAndRepliesAreNeverSorted() {
         assertNull(CommentTarget.resolve(WATCH, VIDEO, null, false, false));
         assertNull(CommentTarget.resolve(WATCH, VIDEO, CARD, true, false));
+        assertNull(CommentTarget.resolve(WATCH, VIDEO, "", true, true));
         assertNull(CommentTarget.resolve(WATCH, VIDEO, null, false, true));
         assertNull(CommentTarget.resolve("post-comments-Ug123", VIDEO, null, true, false));
         assertNull(CommentTarget.resolve("shorts-comments-panel", VIDEO, null, true, true));
@@ -58,6 +59,9 @@ public class CommentSortingTest {
         show.writeMessage(10, new ProtoWriter().writeVarint(1, 4));
         assertEquals(CARD, CommentTarget.cardVideo(new ProtoWriter().writeMessage(138681778, show).toByteArray()));
         assertNull(CommentTarget.cardVideo(new ProtoWriter().writeString(1, "unrelated").toByteArray()));
+        ProtoWriter missing = new ProtoWriter().writeString(1, WATCH)
+                .writeMessage(10, new ProtoWriter().writeVarint(1, 4));
+        assertEquals("", CommentTarget.cardVideo(new ProtoWriter().writeMessage(138681778, missing).toByteArray()));
     }
 
     @Test
