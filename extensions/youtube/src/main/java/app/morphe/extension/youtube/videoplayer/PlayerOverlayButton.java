@@ -525,7 +525,7 @@ public class PlayerOverlayButton {
                                        @Nullable PlayerButton id,
                                        View button,
                                        @Nullable BooleanSupplier isEnabled) {
-        if (id != null && PlayerButtonsLayout.CURRENT.isTop(id)
+        if (id != null && PlayerButtonsLayout.current().edgeOf(id) != PlayerButtonsLayout.Edge.BOTTOM
                 && PlayerTopButtons.addFromBottom(sourceButton, new PlayerTopButtons.Button(id, button,
                 isEnabled == null ? () -> true : isEnabled))) {
             return true;
@@ -543,6 +543,17 @@ public class PlayerOverlayButton {
         return true;
     }
 
+    private static void addNativeButtons(View fullscreen) {
+        PlayerButtonsLayout layout = PlayerButtonsLayout.current();
+        for (PlayerButton id : PlayerButton.values()) {
+            if (!id.isNative() || !layout.needsPlacement(id) || !id.isTurnedOn()) continue;
+            var controls = PlayerTopButtons.findControls(fullscreen);
+            if (controls == null) return;
+            NativePlayerButton button = new NativePlayerButton(controls, id);
+            placeButton(fullscreen, id, button, button::isAvailable);
+        }
+    }
+
     /**
      * The buttons are counted from the fullscreen button, so the rightmost button is the first.
      */
@@ -557,7 +568,7 @@ public class PlayerOverlayButton {
     private static boolean isLeftOf(@Nullable PlayerButton button, @Nullable PlayerButton other) {
         if (other == null) return false;
         if (button == null) return true;
-        PlayerButtonsLayout layout = PlayerButtonsLayout.CURRENT;
+        PlayerButtonsLayout layout = PlayerButtonsLayout.current();
         return layout.indexOf(button) < layout.indexOf(other);
     }
 
@@ -783,6 +794,7 @@ public class PlayerOverlayButton {
         Utils.verifyOnMainThread();
 
         try {
+            addNativeButtons(controlsViewGroup);
             for (PlayerTopButtons.Button button : PlayerTopButtons.takeBottomButtons(controlsViewGroup)) {
                 placeButton(controlsViewGroup, button.id(), button.view(), button.isEnabled());
             }

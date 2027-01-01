@@ -500,6 +500,7 @@ Info: May not work on live streams"</string>
     <string name="morphe_queue_manager_save_queue">Save queue to playlist</string>
     <string name="morphe_queue_restore_title">Keep queue between sessions</string>
     <string name="morphe_queue_restore_summary">Queue is kept after restarting the app</string>
+    <string name="morphe_add_to_playlist_button_title">Show Add to playlist button</string>
     <string name="morphe_save_to_watch_later_button_title">Show Save to Watch later button</string>
     <string name="morphe_save_to_watch_later_button_summary">Tap to save to Watch later, tap and hold for queue options</string>
     <string name="morphe_save_to_watch_later_flyout_button_title">Show Save to Watch later button in the player settings flyout</string>
@@ -777,9 +778,16 @@ To access Settings, enable the Settings button via Navigation → Toolbar → Sh
     <string name="morphe_overlay_buttons_screen_title">Overlay buttons</string>
     <string name="morphe_overlay_buttons_screen_summary">Choose which buttons appear over the video player</string>
     <string name="morphe_player_buttons_layout_title">Button positions</string>
-    <string name="morphe_player_buttons_layout_summary">Drag the buttons to move them to the top or bottom of the player</string>
+    <string name="morphe_player_buttons_layout_summary">Drag buttons to any edge of the player or along an edge to reorder them</string>
     <string name="morphe_player_buttons_layout_empty">Turn on a button to choose its position</string>
     <string name="morphe_player_buttons_layout_overlapping">Too many buttons in one row, some of them overlap</string>
+    <string name="morphe_player_buttons_layout_to_top">Move to top row</string>
+    <string name="morphe_player_buttons_layout_to_bottom">Move to bottom row</string>
+    <string name="morphe_player_buttons_layout_to_left">Move to left edge</string>
+    <string name="morphe_player_buttons_layout_to_right">Move to right edge</string>
+    <string name="morphe_player_buttons_layout_autoplay">Autoplay switch</string>
+    <string name="morphe_player_buttons_layout_cast">Cast</string>
+    <string name="morphe_player_buttons_layout_settings">Player settings</string>
     <string name="morphe_player_buttons_layout_move_left">Move left</string>
     <string name="morphe_player_buttons_layout_move_right">Move right</string>
     <string name="morphe_hide_autoplay_button_title">Hide Autoplay button</string>

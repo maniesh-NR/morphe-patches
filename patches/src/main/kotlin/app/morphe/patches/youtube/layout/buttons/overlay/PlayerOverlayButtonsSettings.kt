@@ -11,6 +11,7 @@ import app.morphe.patcher.patch.patch
 import app.morphe.patches.shared.misc.settings.preference.BasePreference
 import app.morphe.patches.shared.misc.settings.preference.NonInteractivePreference
 import app.morphe.patches.shared.misc.settings.preference.PreferenceScreenPreference
+import app.morphe.patches.youtube.layout.player.buttons.playerOverlayButtonsHookPatch
 import app.morphe.patches.youtube.misc.extension.sharedExtensionPatch
 import app.morphe.patches.youtube.misc.settings.PreferenceScreen
 import app.morphe.patches.youtube.misc.settings.settingsPatch
@@ -26,6 +27,8 @@ internal val playerOverlayButtonsSettingsPatch = patch {
     dependsOn(
         sharedExtensionPatch,
         settingsPatch,
+        // Native buttons can be moved even when no extra buttons were selected.
+        playerOverlayButtonsHookPatch,
     )
 
     execute {
