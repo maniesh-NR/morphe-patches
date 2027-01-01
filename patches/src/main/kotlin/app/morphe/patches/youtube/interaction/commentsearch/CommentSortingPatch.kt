@@ -46,7 +46,8 @@ val commentSortingPatch = patch(
         hookCommentPanelHeader(EXTENSION_CLASS)
 
         // Registering the new renderer may consume the continuation before the show command.
-        RegisterEngagementPanelFingerprint.method.addInstruction(
+        // Older clients do not expose this registration signature; retain the command hook.
+        RegisterEngagementPanelFingerprint.methodOrNull?.addInstruction(
             0,
             "invoke-static/range { p0 .. p1 }, $EXTENSION_CLASS->onPanelRegistered(Ljava/lang/Object;Lcom/google/protobuf/MessageLite;)V"
         )
