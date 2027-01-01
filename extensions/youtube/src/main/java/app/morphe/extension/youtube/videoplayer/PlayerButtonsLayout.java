@@ -133,6 +133,20 @@ public final class PlayerButtonsLayout {
         return false;
     }
 
+    /**
+     * Native controls can be moved when their destination is inflated. The top controls
+     * exist before the fullscreen/bottom controls, including on a paused player.
+     */
+    List<PlayerButton> nativeButtonsNeedingPlacement(boolean bottom) {
+        List<PlayerButton> result = new ArrayList<>();
+        for (PlayerButton button : PlayerButton.values()) {
+            if (button.isNative() && needsPlacement(button) && (edgeOf(button) == Edge.BOTTOM) == bottom) {
+                result.add(button);
+            }
+        }
+        return result;
+    }
+
     public List<PlayerButton> getShownButtons(Edge edge) {
         List<PlayerButton> shown = new ArrayList<>();
         for (PlayerButton button : buttons.get(edge)) {

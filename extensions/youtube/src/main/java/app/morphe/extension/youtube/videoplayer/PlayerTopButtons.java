@@ -32,10 +32,12 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
 
+import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.ResourceType;
 import app.morphe.extension.shared.ResourceUtils;
 import app.morphe.extension.shared.Utils;
@@ -68,6 +70,24 @@ public final class PlayerTopButtons {
             "controls_overlay_action_button_padding");
 
     private PlayerTopButtons() {
+    }
+
+    /**
+     * Injection point for relocated native top controls. Do not wait for the fullscreen
+     * button: YouTube may inflate its bottom controls only after playback has started.
+     */
+    @SuppressWarnings("unused")
+    public static void initializeTopButton(View controlsView) {
+        try {
+            if (!(controlsView instanceof RelativeLayout controls)) return;
+            for (PlayerButton id : PlayerButtonsLayout.current().nativeButtonsNeedingPlacement(false)) {
+                if (!id.isTurnedOn()) continue;
+                PlayerControlsVisibility.setControls(controls);
+                getRow(controls).addNativeButton(controls, id);
+            }
+        } catch (Exception ex) {
+            Logger.printException(() -> "Failed to initialize native top controls", ex);
+        }
     }
 
     /**
@@ -266,6 +286,7 @@ public final class PlayerTopButtons {
         private final List<Button> buttons = new ArrayList<>();
         private final List<Button> bottomButtons = new ArrayList<>();
         private final EnumMap<Edge, Column> columns = new EnumMap<>(Edge.class);
+        private final EnumSet<PlayerButton> nativeButtons = EnumSet.noneOf(PlayerButton.class);
         /**
          * Settings button of the app. The app fades the player controls one by one,
          * and the row fades together with this button.
@@ -297,6 +318,13 @@ public final class PlayerTopButtons {
             // If the buttons do not fit, the first ones are cut off and not the ones next to the app buttons.
             setGravity(Gravity.END);
             setVisibility(GONE);
+        }
+
+        void addNativeButton(RelativeLayout controls, PlayerButton id) {
+            if (nativeButtons.contains(id)) return;
+            NativePlayerButton button = new NativePlayerButton(controls, id);
+            addButton(new Button(id, button, button::isAvailable));
+            nativeButtons.add(id);
         }
 
         /**

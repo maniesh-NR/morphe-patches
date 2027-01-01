@@ -80,6 +80,20 @@ public class PlayerButtonsLayoutTest {
     }
 
     @Test
+    public void nativePlacementIsPartitionedByInflationStage() {
+        PlayerButtonsLayout layout = PlayerButtonsLayout.parse("");
+        assertTrue(layout.nativeButtonsNeedingPlacement(false).isEmpty());
+        assertTrue(layout.nativeButtonsNeedingPlacement(true).isEmpty());
+
+        layout.move(SETTINGS, LEFT, null);
+        layout.move(CAST, BOTTOM, null);
+        layout.move(NATIVE_AUTOPLAY, RIGHT, null);
+        assertEquals(java.util.List.of(NATIVE_AUTOPLAY, SETTINGS), layout.nativeButtonsNeedingPlacement(false));
+        assertEquals(java.util.List.of(CAST), layout.nativeButtonsNeedingPlacement(true));
+        assertFalse(layout.nativeButtonsNeedingPlacement(false).contains(CAPTIONS));
+    }
+
+    @Test
     public void unknownAndDuplicateEntriesDoNotLoseOrDuplicateButtons() {
         PlayerButtonsLayout layout = PlayerButtonsLayout.parse(
                 "MISSING,VIDEO_DELAY|VIDEO_DELAY,LOOP_VIDEO|LOOP_VIDEO,RELOAD_VIDEO|RELOAD_VIDEO,SETTINGS");

@@ -545,8 +545,8 @@ public class PlayerOverlayButton {
 
     private static void addNativeButtons(View fullscreen) {
         PlayerButtonsLayout layout = PlayerButtonsLayout.current();
-        for (PlayerButton id : PlayerButton.values()) {
-            if (!id.isNative() || !layout.needsPlacement(id) || !id.isTurnedOn()) continue;
+        for (PlayerButton id : layout.nativeButtonsNeedingPlacement(true)) {
+            if (!id.isTurnedOn()) continue;
             var controls = PlayerTopButtons.findControls(fullscreen);
             if (controls == null) return;
             NativePlayerButton button = new NativePlayerButton(controls, id);

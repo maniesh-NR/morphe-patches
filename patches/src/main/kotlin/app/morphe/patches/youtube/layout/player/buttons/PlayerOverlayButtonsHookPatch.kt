@@ -11,6 +11,7 @@ import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
 import app.morphe.patcher.patch.patch
 import app.morphe.patches.youtube.misc.addon.EXTENSION_ADD_ON_API_CLASS_DESCRIPTOR
 import app.morphe.patches.youtube.misc.extension.sharedExtensionPatch
+import app.morphe.patches.youtube.misc.playercontrols.addPlayerTopButton
 import app.morphe.patches.youtube.misc.playercontrols.legacyPlayerControlsPatch
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 
@@ -36,6 +37,9 @@ internal val playerOverlayButtonsHookPatch = patch {
     )
 
     execute {
+        // Native controls assigned to the top or sides must not wait for the bottom bar.
+        addPlayerTopButton("Lapp/morphe/extension/youtube/videoplayer/PlayerTopButtons;")
+
         addPlayerBottomButton(
             "Lapp/morphe/extension/youtube/videoplayer/PlayerOverlayButton;"
         )
