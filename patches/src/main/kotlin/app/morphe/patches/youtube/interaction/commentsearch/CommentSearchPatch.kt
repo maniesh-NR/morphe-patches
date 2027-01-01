@@ -40,6 +40,34 @@ import com.android.tools.smali.dexlib2.Opcode
 private const val EXTENSION_FILTER =
     "Lapp/morphe/extension/youtube/patches/components/CommentsSearchFilter;"
 
+// Initialize the shared dependency before any top-level patch references it.
+private val headerHooks = mutableListOf<String>()
+
+internal fun hookCommentPanelHeader(extensionClass: String) {
+    headerHooks += "invoke-static { p0 }, $extensionClass->onPanelHeaderSetUp(Landroid/view/View;)V"
+}
+
+internal val commentPanelHeaderHookPatch = patch(description = "Hooks the headers of engagement panels.") {
+    dependsOn(engagementPanelHookPatch)
+
+    execute {
+        headerHooks.clear()
+    }
+
+    finalize {
+        // A panel without a subheader returns early. Hook every return, cloning the parameters only once.
+        val instructions = headerHooks.joinToString("\n")
+        PanelSubheaderFingerprint.method.cloneParameters().apply {
+            findInstructionIndicesReversedOrThrow(Opcode.RETURN_VOID).forEach { index ->
+                addInstructionsAtControlFlowLabel(
+                    index,
+                    instructions
+                )
+            }
+        }
+    }
+}
+
 @Suppress("unused")
 val commentSearchPatch = patch(
     name = "Comment search",
@@ -96,32 +124,5 @@ val commentSearchPatch = patch(
         )
         addSearchResultsHook("$EXTENSION_FILTER->clearBrowsePage()V")
         addActionBarMenuHook("$EXTENSION_FILTER->addSearchMenuItem(Landroid/view/Menu;)V")
-    }
-}
-
-private val headerHooks = mutableListOf<String>()
-
-internal fun hookCommentPanelHeader(extensionClass: String) {
-    headerHooks += "invoke-static { p0 }, $extensionClass->onPanelHeaderSetUp(Landroid/view/View;)V"
-}
-
-internal val commentPanelHeaderHookPatch = patch(description = "Hooks the headers of engagement panels.") {
-    dependsOn(engagementPanelHookPatch)
-
-    execute {
-        headerHooks.clear()
-    }
-
-    finalize {
-        // A panel without a subheader returns early. Hook every return, cloning the parameters only once.
-        val instructions = headerHooks.joinToString("\n")
-        PanelSubheaderFingerprint.method.cloneParameters().apply {
-            findInstructionIndicesReversedOrThrow(Opcode.RETURN_VOID).forEach { index ->
-                addInstructionsAtControlFlowLabel(
-                    index,
-                    instructions
-                )
-            }
-        }
     }
 }
