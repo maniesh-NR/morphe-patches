@@ -8,10 +8,12 @@
 package app.morphe.patches.youtube.interaction.commentsearch
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
+import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.patch.patch
 import app.morphe.patches.all.misc.resources.addResourcesPatch
 import app.morphe.patches.shared.misc.settings.preference.SwitchPreference
 import app.morphe.patches.youtube.interaction.ask.RegisterEngagementPanelFingerprint
+import app.morphe.patches.youtube.interaction.ask.LithoButtonCommandFingerprint
 import app.morphe.patches.youtube.misc.engagement.engagementPanelHookPatch
 import app.morphe.patches.youtube.misc.engagement.panelControllerMethodRef
 import app.morphe.patches.youtube.misc.extension.sharedExtensionPatch
@@ -19,6 +21,7 @@ import app.morphe.patches.youtube.misc.settings.PreferenceScreen
 import app.morphe.patches.youtube.misc.settings.settingsPatch
 import app.morphe.patches.youtube.shared.Constants.COMPATIBILITY_YOUTUBE
 import app.morphe.patches.youtube.video.information.videoInformationPatch
+import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 
 private const val EXTENSION_CLASS = "Lapp/morphe/extension/youtube/comments/CommentSortingPatch;"
 
@@ -44,6 +47,16 @@ val commentSortingPatch = patch(
             SwitchPreference("morphe_comment_sort_posts_and_feed", summary = true),
         )
         hookCommentPanelHeader(EXTENSION_CLASS)
+
+        // Capture the button's command before dispatch converts it to a show-panel command.
+        LithoButtonCommandFingerprint.methodOrNull?.let { method ->
+            val index = LithoButtonCommandFingerprint.instructionMatches.last().index
+            val command = method.getInstruction<FiveRegisterInstruction>(index).registerD
+            method.addInstruction(
+                index,
+                "invoke-static { v$command }, $EXTENSION_CLASS->onButtonCommand(Lcom/google/protobuf/MessageLite;)V"
+            )
+        }
 
         // Registering the new renderer may consume the continuation before the show command.
         // Older clients do not expose this registration signature; retain the command hook.

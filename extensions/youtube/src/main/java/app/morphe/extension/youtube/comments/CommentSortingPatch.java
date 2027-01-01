@@ -13,6 +13,7 @@ import static app.morphe.extension.shared.StringRef.str;
 
 import android.content.Context;
 import android.graphics.drawable.GradientDrawable;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -25,8 +26,10 @@ import android.widget.TextView;
 import androidx.annotation.Nullable;
 
 import com.google.protobuf.MessageLite;
+import com.google.protobuf.ByteString;
 
 import java.util.Map;
+import java.util.LinkedHashMap;
 import java.util.WeakHashMap;
 
 import app.morphe.extension.shared.Logger;
@@ -46,6 +49,15 @@ public final class CommentSortingPatch {
     private static final int PANEL_CONTENT = ResourceUtils.getIdentifier(ResourceType.ID, "panel_content");
     private static final int OVERLAY = ResourceUtils.getIdentifier(ResourceType.ID, "content_overlay");
     private static final String TAG = "morphe_comment_sort_row";
+    private static final Map<ByteString, String> cardCommands = new LinkedHashMap<>(128, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<ByteString, String> eldest) {
+            return size() > 1024;
+        }
+    };
+    @Nullable
+    private static String tappedCard;
+    private static long tappedAt;
     private static final Map<EngagementPanel.Panel, String> cards = new WeakHashMap<>();
     private static final Map<Object, String> registeredCards = new WeakHashMap<>();
     @Nullable
@@ -57,14 +69,42 @@ public final class CommentSortingPatch {
         return Settings.COMMENT_SORT.get() || Settings.COMMENT_SORT_POSTS_AND_FEED.get();
     }
 
+    /** Feed layouts may use a native server command with a different continuation format. */
+    public static synchronized void rememberCardCommand(String video, byte[] command) {
+        if (Settings.COMMENT_SORT_POSTS_AND_FEED.get() || Settings.COMMENT_SORT.get()) {
+            ByteString key = ByteString.copyFrom(command);
+            String previous = cardCommands.get(key);
+            cardCommands.put(key, previous == null || previous.equals(video) ? video : "");
+        }
+    }
+
+    /** Injection point. The exact command of the button that is being dispatched. */
+    public static synchronized void onButtonCommand(@Nullable MessageLite command) {
+        tappedCard = null;
+        if (!enabled() || command == null) return;
+        try {
+            byte[] bytes = command.toByteArray();
+            String video = cardCommands.get(ByteString.copyFrom(bytes));
+            if (video == null) video = CommentTarget.cardVideo(bytes);
+            if (video != null) {
+                tappedCard = video;
+                tappedAt = SystemClock.uptimeMillis();
+                pendingCard = video;
+                Logger.printInfo(() -> "Comment sorting captured card button command");
+            }
+        } catch (Exception ex) {
+            Logger.printException(() -> "Comment button command failure", ex);
+        }
+    }
+
     /** Injection point. Registration can consume the renderer before the show command reaches the controller. */
-    public static void onPanelRegistered(Object controller, @Nullable MessageLite renderer) {
-        if (!enabled() || renderer == null || !Utils.isCurrentlyOnMainThread()) return;
+    public static synchronized void onPanelRegistered(Object controller, @Nullable MessageLite renderer) {
+        if (!enabled() || renderer == null) return;
         try {
             String video = CommentTarget.cardRenderer(renderer.toByteArray());
             if (video == null) return;
             registeredCards.put(controller, video);
-            if (pendingController == controller) pendingCard = video;
+            if (pendingController == controller && (!video.isEmpty() || pendingCard == null)) pendingCard = video;
             Logger.printDebug(() -> "Comment shortcut renderer registered: " + (video.isEmpty() ? "unresolved" : "resolved"));
         } catch (Exception ex) {
             Logger.printException(() -> "Comment panel registration failure", ex);
@@ -72,17 +112,18 @@ public final class CommentSortingPatch {
     }
 
     /** Injection point. Capture the actual panel command rather than the last laid out card. */
-    public static void onPanelCommand(Object controller, @Nullable MessageLite command) {
-        if (!enabled() || !Utils.isCurrentlyOnMainThread()) return;
+    public static synchronized void onPanelCommand(Object controller, @Nullable MessageLite command) {
+        if (!enabled()) return;
         pendingController = controller;
         String registered = registeredCards.remove(controller);
         // If a feed controller opens a panel with an unreadable token, never use the player ID.
         boolean feed = controller == FeedCardLayoutPatch.getFeedPanelController();
-        pendingCard = registered != null ? registered : feed ? "" : null;
+        String tapped = SystemClock.uptimeMillis() - tappedAt < 3000 ? tappedCard : null;
+        pendingCard = tapped != null ? tapped : registered != null ? registered : feed ? "" : null;
         try {
             if (command != null) {
                 String video = CommentTarget.cardVideo(command.toByteArray());
-                if (video != null && (!video.isEmpty() || registered == null)) pendingCard = video;
+                if (video != null && (!video.isEmpty() || pendingCard == null)) pendingCard = video;
             }
         } catch (Exception ex) {
             Logger.printException(() -> "Comment panel command failure", ex);
@@ -101,7 +142,7 @@ public final class CommentSortingPatch {
         });
     }
 
-    private static void setUp(View panel) {
+    private static synchronized void setUp(View panel) {
         if (!(panel.findViewById(SUBHEADER) instanceof ViewGroup header)) return;
         EngagementPanel.Panel current = EngagementPanel.getLastOpenedPanel();
         if (current != null && pendingCard != null && ("comment-item-section".equals(current.id())
@@ -110,6 +151,7 @@ public final class CommentSortingPatch {
             registeredCards.remove(pendingController);
             pendingCard = null;
             pendingController = null;
+            tappedCard = null;
         }
         CommentTarget target = current == null ? null : CommentTarget.resolve(current.id(),
                 VideoInformation.getRegularPlayerVideoId(), cards.get(current),
