@@ -115,6 +115,25 @@ Second \"item\" text"</string>
     <string name="morphe_comment_search_cleared">Search cleared. Change the sort order or open the comments again to show all comments</string>
     <string name="morphe_comment_search_hint">Words to search for</string>
 
+    <!-- interaction.commentsearch.commentSortingPatch -->
+    <string name="morphe_comment_sort_title">Sort video comments by popularity and age</string>
+    <string name="morphe_comment_sort_summary">Add Popular and Oldest to video comments. These show a read-only list of public comments, sorted as you load more</string>
+    <string name="morphe_comment_sort_posts_and_feed_title">Sort comments on posts and feed cards</string>
+    <string name="morphe_comment_sort_posts_and_feed_summary">Show Top, Newest, Popular and Oldest on posts and when opening comments from a feed card. Additional sorts use public comments</string>
+    <string name="morphe_comment_sort_top">Top</string>
+    <string name="morphe_comment_sort_newest">Newest</string>
+    <string name="morphe_comment_sort_popular">Popular</string>
+    <string name="morphe_comment_sort_oldest">Oldest</string>
+    <string name="morphe_comment_sort_loading">Loading public comments…</string>
+    <string name="morphe_comment_sort_progress">%s loaded · More available</string>
+    <string name="morphe_comment_sort_complete">%s public comments</string>
+    <string name="morphe_comment_sort_error">Could not load public comments</string>
+    <string name="morphe_comment_sort_scanning">%s loaded · Loading more…</string>
+    <string name="morphe_comment_sort_pause">Pause</string>
+    <string name="morphe_comment_sort_more">Load more</string>
+    <string name="morphe_comment_sort_retry">Retry</string>
+    <string name="morphe_comment_sort_likes">%s likes</string>
+
     <!-- interaction.continuewatching.disableContinueWatchingPromptPatch -->
     <string name="morphe_continue_watching_prompt_title">\'Continue watching?\' prompt</string>
     <string name="morphe_continue_watching_prompt_entry_1">Default</string>

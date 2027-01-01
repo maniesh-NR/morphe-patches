@@ -36,6 +36,7 @@ import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.innertube.IconOuterClass.Icon;
 import app.morphe.extension.shared.innertube.IconOuterClass.YTIconType;
 import app.morphe.extension.shared.innertube.queue.PlaylistQueueRenderer;
+import app.morphe.extension.youtube.comments.CommentSortingPatch;
 import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.AccessibilityContext;
 import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.ActionButton;
 import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.AddToPlaylistButtonViewModel;
@@ -851,7 +852,7 @@ public class FeedCardLayoutPatch {
      */
     @Nullable
     private static ComponentType convertServerCard(ComponentType componentType, LockupModel card)
-            throws InvalidProtocolBufferException {
+            throws IOException {
         LockupModel converted = card;
         LockupViewModel lockupViewModel = card.getViewModel().getLockupViewModel();
         if (!LAYOUT.actionButtons) {
@@ -860,12 +861,31 @@ public class FeedCardLayoutPatch {
                 converted = withoutButtons;
             }
         } else if (lockupViewModel.getContentType() == LOCKUP_CONTENT_TYPE_VIDEO) {
-            // The save button shows only the videos saved in the app session.
-            for (ActionButton button : lockupViewModel.getMetadata().getLockupMetadataViewModel().getActionButtonsList()) {
+            // Preserve the native save-button bookkeeping. For comment sorting, use the same
+            // video-specific show command as a converted card instead of an opaque server command.
+            LockupMetadataViewModel metadata = lockupViewModel.getMetadata().getLockupMetadataViewModel();
+            LockupMetadataViewModel.Builder updated = null;
+            for (int i = 0; i < metadata.getActionButtonsCount(); i++) {
+                ActionButton button = metadata.getActionButtons(i);
                 String saveEntityKey = button.getAddToPlaylistButtonViewModel().getAddToPlaylistEntityKey();
                 if (!saveEntityKey.isEmpty()) {
                     FeedVideoActionsPatch.onCardSaveButton(lockupViewModel.getContentId(), saveEntityKey);
                 }
+                if (Settings.COMMENT_SORT_POSTS_AND_FEED.get() && button.hasButtonViewModel()) {
+                    ButtonViewModel action = button.getButtonViewModel();
+                    String icon = action.getIconName().toLowerCase(java.util.Locale.ROOT);
+                    if (icon.contains("comment") || icon.contains("text_bubble")
+                            || action.getAccessibilityText().equals(COMMENTS_TITLE.toString())) {
+                        if (updated == null) updated = metadata.toBuilder();
+                        updated.setActionButtons(i, button.toBuilder().setButtonViewModel(action.toBuilder()
+                                .setOnTap(commentsPanelCommand(lockupViewModel.getContentId()))));
+                    }
+                }
+            }
+            if (updated != null) {
+                converted = card.toBuilder().setViewModel(card.getViewModel().toBuilder()
+                        .setLockupViewModel(lockupViewModel.toBuilder().setMetadata(lockupViewModel.getMetadata()
+                                .toBuilder().setLockupMetadataViewModel(updated)))).build();
             }
         }
 
@@ -1366,10 +1386,10 @@ public class FeedCardLayoutPatch {
                     ENGAGEMENT_PANEL_SECTION_LIST_RENDERER_FIELD, renderer));
             output.writeByteArray(SHOW_ENGAGEMENT_PANEL_ENDPOINT_IDENTIFIER_FIELD, identifier);
         });
-        return InnertubeCommandHolder.newBuilder()
-                .setInnertubeCommand(InnertubeCommand.parseFrom(
-                        ProtoNode.encodeMessage(SHOW_ENGAGEMENT_PANEL_ENDPOINT_FIELD, endpoint)))
-                .build();
+        InnertubeCommand command = InnertubeCommand.parseFrom(
+                ProtoNode.encodeMessage(SHOW_ENGAGEMENT_PANEL_ENDPOINT_FIELD, endpoint));
+        CommentSortingPatch.rememberCardCommand(videoId, command.toByteArray());
+        return InnertubeCommandHolder.newBuilder().setInnertubeCommand(command).build();
     }
 
     /**

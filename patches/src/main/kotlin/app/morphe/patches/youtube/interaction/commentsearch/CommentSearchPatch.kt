@@ -40,6 +40,34 @@ import com.android.tools.smali.dexlib2.Opcode
 private const val EXTENSION_FILTER =
     "Lapp/morphe/extension/youtube/patches/components/CommentsSearchFilter;"
 
+// Initialize the shared dependency before any top-level patch references it.
+private val headerHooks = mutableListOf<String>()
+
+internal fun hookCommentPanelHeader(extensionClass: String) {
+    headerHooks += "invoke-static { p0 }, $extensionClass->onPanelHeaderSetUp(Landroid/view/View;)V"
+}
+
+internal val commentPanelHeaderHookPatch = patch(description = "Hooks the headers of engagement panels.") {
+    dependsOn(engagementPanelHookPatch)
+
+    execute {
+        headerHooks.clear()
+    }
+
+    finalize {
+        // A panel without a subheader returns early. Hook every return, cloning the parameters only once.
+        val instructions = headerHooks.joinToString("\n")
+        PanelSubheaderFingerprint.method.cloneParameters().apply {
+            findInstructionIndicesReversedOrThrow(Opcode.RETURN_VOID).forEach { index ->
+                addInstructionsAtControlFlowLabel(
+                    index,
+                    instructions
+                )
+            }
+        }
+    }
+}
+
 @Suppress("unused")
 val commentSearchPatch = patch(
     name = "Comment search",
@@ -48,6 +76,7 @@ val commentSearchPatch = patch(
     dependsOn(
         sharedExtensionPatch,
         sectionListHookPatch,
+        commentPanelHeaderHookPatch,
         settingsPatch,
         addResourcesPatch,
         lithoFilterPatch,
@@ -87,18 +116,7 @@ val commentSearchPatch = patch(
         hookEntityPayload("$EXTENSION_FILTER->onEntityLoaded")
         hookElement("$EXTENSION_FILTER->onElementLoaded")
 
-        // The search button is added next to the close button of the panel header. The header
-        // of a panel with no subheader, such as the comments of Shorts, is set up without
-        // reaching the end of the method, so every return is hooked. Panels reuse their header,
-        // so the button is shown or hidden for every panel.
-        PanelSubheaderFingerprint.method.cloneParameters().apply {
-            findInstructionIndicesReversedOrThrow(Opcode.RETURN_VOID).forEach { index ->
-                addInstructionsAtControlFlowLabel(
-                    index,
-                    "invoke-static { p0 }, $EXTENSION_FILTER->onPanelHeaderSetUp(Landroid/view/View;)V"
-                )
-            }
-        }
+        hookCommentPanelHeader(EXTENSION_FILTER)
 
         // A page with comments has an action bar of its own, which gets the search button.
         addBrowsePageHook(
