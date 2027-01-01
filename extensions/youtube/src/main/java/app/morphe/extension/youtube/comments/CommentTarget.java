@@ -43,9 +43,23 @@ record CommentTarget(String id, boolean post, boolean shortcut) {
         if (show == null || !"comment-item-section".equals(ProtoFields.readString(show, 1))) return null;
         byte[] identifier = ProtoFields.readBytes(show, 10);
         if (identifier == null || ProtoFields.readVarint(identifier, 1, 0) != 4) return null;
-        // Panel renderer, content, section list, continuation, continuation data.
-        byte[] field = show;
-        for (int number : new int[] { 2, 138681066, 3, 49399797, 2, 60487319 }) {
+        byte[] panel = ProtoFields.readBytes(show, 2);
+        byte[] renderer = panel == null ? null : ProtoFields.readBytes(panel, 138681066);
+        return renderer == null ? "" : continuationVideo(renderer);
+    }
+
+    /** The controller can receive a show command with only an ID after registering the renderer. */
+    @Nullable
+    static String cardRenderer(byte[] renderer) throws IOException {
+        if (!"comment-item-section".equals(ProtoFields.readString(renderer, 1))) return null;
+        byte[] identifier = ProtoFields.readBytes(renderer, 18);
+        if (identifier == null || ProtoFields.readVarint(identifier, 1, 0) != 4) return null;
+        return continuationVideo(renderer);
+    }
+
+    private static String continuationVideo(byte[] renderer) throws IOException {
+        byte[] field = renderer;
+        for (int number : new int[] { 3, 49399797, 2, 60487319 }) {
             field = ProtoFields.readBytes(field, number);
             if (field == null) return "";
         }

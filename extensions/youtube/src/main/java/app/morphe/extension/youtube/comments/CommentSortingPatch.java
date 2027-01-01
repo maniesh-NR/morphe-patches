@@ -47,6 +47,9 @@ public final class CommentSortingPatch {
     private static final int OVERLAY = ResourceUtils.getIdentifier(ResourceType.ID, "content_overlay");
     private static final String TAG = "morphe_comment_sort_row";
     private static final Map<EngagementPanel.Panel, String> cards = new WeakHashMap<>();
+    private static final Map<Object, String> registeredCards = new WeakHashMap<>();
+    @Nullable
+    private static Object pendingController;
     @Nullable
     private static String pendingCard;
 
@@ -54,16 +57,32 @@ public final class CommentSortingPatch {
         return Settings.COMMENT_SORT.get() || Settings.COMMENT_SORT_POSTS_AND_FEED.get();
     }
 
+    /** Injection point. Registration can consume the renderer before the show command reaches the controller. */
+    public static void onPanelRegistered(Object controller, @Nullable MessageLite renderer) {
+        if (!enabled() || renderer == null || !Utils.isCurrentlyOnMainThread()) return;
+        try {
+            String video = CommentTarget.cardRenderer(renderer.toByteArray());
+            if (video == null) return;
+            registeredCards.put(controller, video);
+            if (pendingController == controller) pendingCard = video;
+            Logger.printDebug(() -> "Comment shortcut renderer registered: " + (video.isEmpty() ? "unresolved" : "resolved"));
+        } catch (Exception ex) {
+            Logger.printException(() -> "Comment panel registration failure", ex);
+        }
+    }
+
     /** Injection point. Capture the actual panel command rather than the last laid out card. */
     public static void onPanelCommand(Object controller, @Nullable MessageLite command) {
         if (!enabled() || !Utils.isCurrentlyOnMainThread()) return;
-        // If the feed controller opens a panel with an unreadable token, never use the player ID.
+        pendingController = controller;
+        String registered = registeredCards.remove(controller);
+        // If a feed controller opens a panel with an unreadable token, never use the player ID.
         boolean feed = controller == FeedCardLayoutPatch.getFeedPanelController();
-        pendingCard = feed ? "" : null;
+        pendingCard = registered != null ? registered : feed ? "" : null;
         try {
             if (command != null) {
                 String video = CommentTarget.cardVideo(command.toByteArray());
-                if (video != null) pendingCard = video;
+                if (video != null && (!video.isEmpty() || registered == null)) pendingCard = video;
             }
         } catch (Exception ex) {
             Logger.printException(() -> "Comment panel command failure", ex);
@@ -88,7 +107,9 @@ public final class CommentSortingPatch {
         if (current != null && pendingCard != null && ("comment-item-section".equals(current.id())
                 || "engagement-panel-comments-section".equals(current.id()))) {
             cards.put(current, pendingCard);
+            registeredCards.remove(pendingController);
             pendingCard = null;
+            pendingController = null;
         }
         CommentTarget target = current == null ? null : CommentTarget.resolve(current.id(),
                 VideoInformation.getRegularPlayerVideoId(), cards.get(current),

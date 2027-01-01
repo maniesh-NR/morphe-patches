@@ -11,6 +11,7 @@ import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
 import app.morphe.patcher.patch.patch
 import app.morphe.patches.all.misc.resources.addResourcesPatch
 import app.morphe.patches.shared.misc.settings.preference.SwitchPreference
+import app.morphe.patches.youtube.interaction.ask.RegisterEngagementPanelFingerprint
 import app.morphe.patches.youtube.misc.engagement.engagementPanelHookPatch
 import app.morphe.patches.youtube.misc.engagement.panelControllerMethodRef
 import app.morphe.patches.youtube.misc.extension.sharedExtensionPatch
@@ -43,6 +44,12 @@ val commentSortingPatch = patch(
             SwitchPreference("morphe_comment_sort_posts_and_feed", summary = true),
         )
         hookCommentPanelHeader(EXTENSION_CLASS)
+
+        // Registering the new renderer may consume the continuation before the show command.
+        RegisterEngagementPanelFingerprint.method.addInstruction(
+            0,
+            "invoke-static/range { p0 .. p1 }, $EXTENSION_CLASS->onPanelRegistered(Ljava/lang/Object;Lcom/google/protobuf/MessageLite;)V"
+        )
 
         // Commands may bypass the router. Read the actual show command at the panel controller.
         // The controller has many registers on newer clients, so use invoke-static/range.

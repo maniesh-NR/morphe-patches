@@ -62,6 +62,16 @@ public class CommentSortingTest {
         ProtoWriter missing = new ProtoWriter().writeString(1, WATCH)
                 .writeMessage(10, new ProtoWriter().writeVarint(1, 4));
         assertEquals("", CommentTarget.cardVideo(new ProtoWriter().writeMessage(138681778, missing).toByteArray()));
+
+        ProtoWriter renderer = new ProtoWriter().writeString(1, WATCH)
+                .writeMessage(18, new ProtoWriter().writeVarint(1, 4));
+        ProtoWriter continuation = new ProtoWriter().writeString(1, token);
+        for (int field : new int[] { 60487319, 2, 49399797 }) {
+            continuation = new ProtoWriter().writeMessage(field, continuation);
+        }
+        renderer.writeMessage(3, continuation);
+        assertEquals(CARD, CommentTarget.cardRenderer(renderer.toByteArray()));
+        assertNull(CommentTarget.cardRenderer(new ProtoWriter().writeString(1, WATCH).toByteArray()));
     }
 
     @Test
