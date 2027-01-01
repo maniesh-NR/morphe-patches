@@ -39,6 +39,19 @@ final class NativePlayerButton extends View implements ViewTreeObserver.OnGlobal
     @Nullable
     private View target;
 
+    // Values owned by YouTube before temporarily relocating the native control.
+    private float originalTranslationY;
+    private float relocatedTranslationY;
+    private int originalAccessibility;
+    private int originalFocusability;
+    @Nullable
+    private ViewGroup.MarginLayoutParams relocatedMargins;
+    private int originalMarginStart;
+    private int originalLeftMargin;
+    private int originalRightMargin;
+    private boolean originalRelativeMargins;
+    private int relocatedMarginStart;
+
     NativePlayerButton(ViewGroup controls, PlayerButton button) {
         super(controls.getContext());
         this.controls = controls;
@@ -54,10 +67,11 @@ final class NativePlayerButton extends View implements ViewTreeObserver.OnGlobal
         switchId = button == PlayerButton.NATIVE_AUTOPLAY
                 ? ResourceUtils.getIdentifier(ResourceType.ID, "autonav_toggle_button") : 0;
         setFocusable(true);
+        setEnabled(false);
         setOnClickListener(v -> {
-            if (target != null) target.performClick();
+            if (isSourceAvailable() && target.isEnabled()) target.performClick();
         });
-        setOnLongClickListener(v -> target != null && target.performLongClick());
+        setOnLongClickListener(v -> isSourceAvailable() && target.isEnabled() && target.performLongClick());
     }
 
     @Override
@@ -70,6 +84,7 @@ final class NativePlayerButton extends View implements ViewTreeObserver.OnGlobal
     @Override
     protected void onDetachedFromWindow() {
         getViewTreeObserver().removeOnGlobalLayoutListener(this);
+        clearBinding();
         super.onDetachedFromWindow();
     }
 
@@ -80,27 +95,93 @@ final class NativePlayerButton extends View implements ViewTreeObserver.OnGlobal
             original = controls.findViewById(alternativeId);
         }
         if (original == null || original instanceof ViewStub) {
-            source = target = null;
+            clearBinding();
             return;
         }
         View action = switchId == 0 ? original : original.findViewById(switchId);
-        if (action == null || original.getWidth() == 0) return;
-        source = original;
-        target = action;
+        if (action == null || original.getWidth() == 0 || original.getHeight() == 0) {
+            clearBinding();
+            return;
+        }
+        if (source != original || target != action) {
+            clearBinding();
+            source = original;
+            target = action;
+            originalTranslationY = original.getTranslationY();
+            originalAccessibility = original.getImportantForAccessibility();
+            originalFocusability = action.getFocusable();
+        }
 
         // Keep the measured size for drawing, but release its space to the next top button.
-        if (original.getLayoutParams() instanceof ViewGroup.MarginLayoutParams params
-                && params.getMarginStart() != -original.getWidth()) {
-            params.setMarginStart(-original.getWidth());
-            original.setLayoutParams(params);
+        if (original.getLayoutParams() instanceof ViewGroup.MarginLayoutParams params) {
+            // The app may replace the layout params or change the start margin in place.
+            if (relocatedMargins != params || params.getMarginStart() != relocatedMarginStart) {
+                relocatedMargins = params;
+                originalRelativeMargins = params.isMarginRelative();
+                originalMarginStart = params.getMarginStart();
+                originalLeftMargin = params.leftMargin;
+                originalRightMargin = params.rightMargin;
+            }
+            relocatedMarginStart = -original.getWidth();
+            if (params.getMarginStart() != relocatedMarginStart) {
+                params.setMarginStart(relocatedMarginStart);
+                original.setLayoutParams(params);
+            }
+        } else {
+            relocatedMargins = null;
         }
-        original.setTranslationY(-controls.getHeight() - original.getHeight());
+        relocatedTranslationY = -controls.getHeight() - original.getHeight();
+        original.setTranslationY(relocatedTranslationY);
         original.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         action.setFocusable(false);
     }
 
+    /**
+     * Release the old binding before it disappears, changes action child, or is replaced.
+     * Restore only layout values that this proxy still owns.
+     */
+    private void clearBinding() {
+        View previousSource = source;
+        View previousTarget = target;
+        if (previousSource == null && previousTarget == null) return;
+        source = target = null;
+        if (previousSource != null) {
+            if (relocatedMargins != null && previousSource.getLayoutParams() == relocatedMargins
+                    && relocatedMargins.getMarginStart() == relocatedMarginStart) {
+                if (originalRelativeMargins) {
+                    relocatedMargins.setMarginStart(originalMarginStart);
+                } else {
+                    // Clear the start override and restore the physical margins.
+                    relocatedMargins.setMarginStart(Integer.MIN_VALUE);
+                    relocatedMargins.leftMargin = originalLeftMargin;
+                    relocatedMargins.rightMargin = originalRightMargin;
+                }
+                previousSource.setLayoutParams(relocatedMargins);
+            }
+            if (previousSource.getTranslationY() == relocatedTranslationY) {
+                previousSource.setTranslationY(originalTranslationY);
+            }
+            if (previousSource.getImportantForAccessibility() == IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS) {
+                previousSource.setImportantForAccessibility(originalAccessibility);
+            }
+        }
+        relocatedMargins = null;
+        if (previousTarget != null && previousTarget.getFocusable() == NOT_FOCUSABLE) {
+            previousTarget.setFocusable(originalFocusability);
+        }
+        setEnabled(false);
+        setLongClickable(false);
+        setContentDescription(null);
+        invalidate();
+    }
+
+    private boolean isSourceAvailable() {
+        return source != null && source.getWidth() > 0 && source.getHeight() > 0
+                && target != null && target.isShown();
+    }
+
     boolean isAvailable() {
-        if (target == null || !target.isShown() || source == null) return false;
+        if (!isSourceAvailable()) return false;
         setEnabled(target.isEnabled());
         setLongClickable(target.isLongClickable());
         if (!TextUtils.equals(getContentDescription(), target.getContentDescription())) {
@@ -114,7 +195,7 @@ final class NativePlayerButton extends View implements ViewTreeObserver.OnGlobal
     @Override
     public void onInitializeAccessibilityNodeInfo(@NonNull AccessibilityNodeInfo info) {
         super.onInitializeAccessibilityNodeInfo(info);
-        if (target == null) return;
+        if (!isSourceAvailable()) return;
         info.setClassName(target.getAccessibilityClassName());
         if (target instanceof Checkable toggle) {
             info.setCheckable(true);
@@ -124,12 +205,12 @@ final class NativePlayerButton extends View implements ViewTreeObserver.OnGlobal
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
-        return PlayerOverlayButton.acceptsTouch(this, event) && super.dispatchTouchEvent(event);
+        return isSourceAvailable() && PlayerOverlayButton.acceptsTouch(this, event) && super.dispatchTouchEvent(event);
     }
 
     @Override
     protected void onDraw(@NonNull Canvas canvas) {
-        if (source == null || source.getWidth() == 0 || source.getHeight() == 0) return;
+        if (!isSourceAvailable()) return;
         final int size = Math.min(PlayerOverlayButton.BUTTON_SIZE, Math.min(getWidth(), getHeight()));
         final float scale = (float) size / Math.max(source.getWidth(), source.getHeight());
         final int save = canvas.save();
