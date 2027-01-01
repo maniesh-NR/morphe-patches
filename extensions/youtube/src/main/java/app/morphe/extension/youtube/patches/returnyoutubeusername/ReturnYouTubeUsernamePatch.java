@@ -63,6 +63,11 @@ public final class ReturnYouTubeUsernamePatch {
     private static final String VIDEO_SUBTITLE_PATH = "|video_subtitle.e";
 
     /**
+     * Element of the title of the video over the fullscreen player, with the handle of the channel below it.
+     */
+    private static final String PLAYER_OVERLAY_HEADING_PATH = "player_overlay_video_heading.e";
+
+    /**
      * Element of the channel of a Short in the Shorts player.
      */
     private static final String SHORTS_CHANNEL_BAR_PATH = "|reel_channel_bar.e";
@@ -211,6 +216,7 @@ public final class ReturnYouTubeUsernamePatch {
     private static boolean showsHandle(StringBuilder path) {
         return (path.indexOf(AUTHOR_PATH) >= 0 && path.indexOf(COMMENT_PATH) >= 0)
                 || (path.indexOf(VIDEO_SUBTITLE_PATH) >= 0 && path.indexOf(VIDEO_METADATA_PATH) >= 0)
+                || path.indexOf(PLAYER_OVERLAY_HEADING_PATH) >= 0
                 || path.indexOf(SHORTS_CHANNEL_BAR_PATH) >= 0
                 || (path.indexOf(CONTENT_METADATA_PATH) >= 0 && path.indexOf(LOCKUP_METADATA_PATH) >= 0);
     }
@@ -226,8 +232,9 @@ public final class ReturnYouTubeUsernamePatch {
         }
         // The author of a comment, and not a comment that starts with a handle of another channel.
         if (identifier.startsWith(RENDER_NEXT_COMMENT_THREAD) || identifier.startsWith(RENDER_NEXT_COMMENT)
-                // The channel below the title of the video.
-                || identifier.startsWith(VIDEO_METADATA_PATH)) {
+                // The channel below the title of the video, on the watch page and in fullscreen.
+                || identifier.startsWith(VIDEO_METADATA_PATH)
+                || identifier.startsWith(PLAYER_OVERLAY_HEADING_PATH)) {
             return isOnlyHandle(text, handleLength);
         }
         // The channel of a video in a list, followed by the view count and the date.
