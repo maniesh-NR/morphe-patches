@@ -22,6 +22,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.view.ViewStub;
 import android.view.ViewTreeObserver;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -415,7 +416,7 @@ public final class PlayerTopButtons {
             return top;
         }
 
-        boolean follow(@Nullable View source, Row row) {
+        boolean follow(float alpha, Row row) {
             final int count = updateVisibility(buttons);
             if (!(getParent() instanceof RelativeLayout controls)) return false;
             final int size = PlayerOverlayButton.BUTTON_SIZE;
@@ -442,8 +443,8 @@ public final class PlayerTopButtons {
                 params.bottomMargin = 0;
                 setLayoutParams(params);
             }
-            setVisibility(source != null && source.isShown() && height > 0 ? VISIBLE : GONE);
-            setAlpha(source == null ? 0 : source.getAlpha());
+            setVisibility(height == 0 ? GONE : alpha > 0 ? VISIBLE : INVISIBLE);
+            setAlpha(alpha);
             return changed;
         }
     }
@@ -454,12 +455,6 @@ public final class PlayerTopButtons {
         private final List<Button> bottomButtons = new ArrayList<>();
         private final EnumMap<Edge, Column> columns = new EnumMap<>(Edge.class);
         private final EnumSet<PlayerButton> nativeButtons = EnumSet.noneOf(PlayerButton.class);
-        /**
-         * Settings button of the app. The app fades the player controls one by one,
-         * and the row fades together with this button.
-         */
-        @Nullable
-        private View sourceButton;
         private final View title;
         /**
          * Button of the app at the other end of the top.
@@ -475,7 +470,6 @@ public final class PlayerTopButtons {
 
         Row(View controlsView) {
             super(controlsView.getContext());
-            sourceButton = findVisibilitySource(controlsView);
             title = Objects.requireNonNull(
                     Utils.getChildViewByResourceName(controlsView, "player_video_heading"));
             collapseButton = Utils.getChildViewByResourceName(controlsView, "player_collapse_button");
@@ -534,25 +528,42 @@ public final class PlayerTopButtons {
             super.onDetachedFromWindow();
         }
 
+        // Include ancestor visibility/alpha, but not the controls container's own alpha:
+        // its descendants (including the relocated controls) already inherit that alpha.
+        private static float visibilityAlpha(@Nullable View source, View controls) {
+            if (source == null || source instanceof ViewStub) return 0;
+            float alpha = 1;
+            for (View view = source; view != controls; ) {
+                if (view.getVisibility() != VISIBLE) return 0;
+                alpha *= view.getAlpha();
+                if (alpha <= 0 || !(view.getParent() instanceof View parent)) return 0;
+                view = parent;
+            }
+            return alpha;
+        }
+
         @Nullable
         private static View findVisibilitySource(View controls) {
             View settings = Utils.getChildViewByResourceName(controls, "player_overflow_button");
-            if (settings != null && !Settings.HIDE_SETTINGS_BUTTON.get()
-                    && settings.getVisibility() != GONE) return settings;
+            if (!Settings.HIDE_SETTINGS_BUTTON.get() && visibilityAlpha(settings, controls) > 0) {
+                return settings;
+            }
             View fullscreen = controls.findViewById(FULLSCREEN_BUTTON_ID);
-            if (fullscreen != null && fullscreen.getVisibility() != GONE) return fullscreen;
+            if (visibilityAlpha(fullscreen, controls) > 0) return fullscreen;
             View collapse = Utils.getChildViewByResourceName(controls, "player_collapse_button");
-            return collapse != null && collapse.getVisibility() != GONE ? collapse : null;
+            return visibilityAlpha(collapse, controls) > 0 ? collapse : null;
         }
 
         @Override
         public boolean onPreDraw() {
             if (!(getParent() instanceof View controls)) return true;
-            sourceButton = findVisibilitySource(controls);
+            View sourceButton = findVisibilitySource(controls);
+            float alpha = visibilityAlpha(sourceButton, controls);
             boolean columnChanged = false;
-            for (Column column : columns.values()) columnChanged |= column.follow(sourceButton, this);
-            setVisibility(sourceButton == null ? GONE : sourceButton.getVisibility());
-            setAlpha(sourceButton == null ? 0 : sourceButton.getAlpha());
+            for (Column column : columns.values()) columnChanged |= column.follow(alpha, this);
+            // Invisible controls must not intercept touches while native controls are fading out.
+            setVisibility(alpha > 0 ? VISIBLE : INVISIBLE);
+            setAlpha(alpha);
 
             if (getVisibility() == VISIBLE) {
                 final int shownButtons = updateVisibility(buttons);

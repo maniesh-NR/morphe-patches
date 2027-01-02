@@ -69,9 +69,9 @@ final class NativePlayerButton extends View implements ViewTreeObserver.OnGlobal
         setFocusable(true);
         setEnabled(false);
         setOnClickListener(v -> {
-            if (isSourceAvailable() && target.isEnabled()) target.performClick();
+            if (isAvailable() && target.isEnabled()) target.performClick();
         });
-        setOnLongClickListener(v -> isSourceAvailable() && target.isEnabled() && target.performLongClick());
+        setOnLongClickListener(v -> isAvailable() && target.isEnabled() && target.performLongClick());
     }
 
     @Override
@@ -131,9 +131,13 @@ final class NativePlayerButton extends View implements ViewTreeObserver.OnGlobal
             relocatedMargins = null;
         }
         relocatedTranslationY = -controls.getHeight() - original.getHeight();
-        original.setTranslationY(relocatedTranslationY);
-        original.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        action.setFocusable(false);
+        if (original.getTranslationY() != relocatedTranslationY) {
+            original.setTranslationY(relocatedTranslationY);
+        }
+        if (original.getImportantForAccessibility() != IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS) {
+            original.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        }
+        if (action.isFocusable()) action.setFocusable(false);
     }
 
     /**
@@ -184,7 +188,13 @@ final class NativePlayerButton extends View implements ViewTreeObserver.OnGlobal
     private boolean selected;
 
     boolean isAvailable() {
-        if (!isSourceAvailable()) return false;
+        // Native controls can be replaced between global layouts, including during menu transitions.
+        onGlobalLayout();
+        if (!isSourceAvailable()) {
+            setEnabled(false);
+            setLongClickable(false);
+            return false;
+        }
         setEnabled(target.isEnabled());
         setLongClickable(target.isLongClickable());
         if (!TextUtils.equals(getContentDescription(), target.getContentDescription())) {
@@ -214,7 +224,12 @@ final class NativePlayerButton extends View implements ViewTreeObserver.OnGlobal
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
-        return isSourceAvailable() && PlayerOverlayButton.acceptsTouch(this, event) && super.dispatchTouchEvent(event);
+        // Only reject a new gesture. Always deliver UP/CANCEL for a gesture already accepted.
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN
+                && (!isAvailable() || !isEnabled() || !PlayerOverlayButton.acceptsTouch(this, event))) {
+            return false;
+        }
+        return super.dispatchTouchEvent(event);
     }
 
     @Override
