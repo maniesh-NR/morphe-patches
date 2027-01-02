@@ -7,6 +7,8 @@
 
 package app.morphe.extension.reddit.patches;
 
+import androidx.annotation.Nullable;
+
 import com.reddit.domain.model.Link;
 
 import java.lang.ref.WeakReference;
@@ -16,13 +18,15 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import app.morphe.extension.reddit.settings.Settings;
+import app.morphe.extension.reddit.utils.PostIds;
 import app.morphe.extension.shared.Logger;
 
 /**
- * The home feed data has no flairs. After a feed page is shown, Reddit loads the full posts
- * of the page in the background, and creates a {@link Link} with the flair for each post.
+ * The home feed data has no flairs. Reddit creates a {@link Link} with the flair for each post
+ * when it loads the full posts of a feed page, which is after the page is shown.
+ * {@link PostDetailsPatch} loads them before the page is shown, and the page waits a limited time.
  * Feed posts shown before the flair data is available are kept, and the flair is added
- * when the Link is created. Nothing waits for the data, so loading the feed is not delayed.
+ * when the Link is created.
  */
 @SuppressWarnings("unused")
 public final class ShowFlairsInHomeFeedPatch {
@@ -35,7 +39,6 @@ public final class ShowFlairsInHomeFeedPatch {
         boolean patch_addHomeFlair(String flair, String community, String textColor, String backgroundColor);
     }
 
-    private static final String POST_ID_PREFIX = "t3_";
     private static final String DEFAULT_TEXT_COLOR = "LIGHT";
     private static final String DEFAULT_BACKGROUND_COLOR = "#3A3D40";
     /**
@@ -85,7 +88,7 @@ public final class ShowFlairsInHomeFeedPatch {
         try {
             String postId = link.getKindWithId();
             if (postId == null || postId.isEmpty()) return;
-            final String fullId = getFullId(postId);
+            String fullId = PostIds.withPrefix(postId);
 
             String flair = link.getLinkFlairText();
             if (flair == null || flair.isEmpty()) return;
@@ -106,10 +109,23 @@ public final class ShowFlairsInHomeFeedPatch {
 
     /**
      * Injection point for Reddit's common feed-element processor.
+     *
+     * @param feedType Reddit's FeedType enum.
+     * @param elements Feed elements of the page.
      */
-    public static List<?> showHomeFlairs(List<?> elements) {
+    public static List<?> showHomeFlairs(@Nullable Object feedType, List<?> elements) {
         if (!Settings.SHOW_FLAIRS_IN_HOME_FEED.get() || elements == null) return elements;
         try {
+            // A subreddit feed has the flairs of its posts.
+            if (!HidePinnedPostsPatch.isSubredditFeed(feedType)) {
+                PostDetailsPatch.load(elements, element -> {
+                    if (!(element instanceof CachedPost post)) return null;
+
+                    String postId = post.patch_getLinkId();
+                    return postId == null || FLAIRS.containsKey(PostIds.withPrefix(postId)) ? null : postId;
+                });
+            }
+
             for (Object element : elements) {
                 if (element instanceof CachedPost post) {
                     showFlair(post, "feed processor");
@@ -142,7 +158,7 @@ public final class ShowFlairsInHomeFeedPatch {
     private static void showFlair(CachedPost post, String source) {
         String postId = post.patch_getLinkId();
         if (postId == null || postId.isEmpty()) return;
-        final String fullId = getFullId(postId);
+        String fullId = PostIds.withPrefix(postId);
 
         String[] data = FLAIRS.get(fullId);
         if (data != null) {
@@ -183,9 +199,5 @@ public final class ShowFlairsInHomeFeedPatch {
         Logger.printDebug(() -> source + ": " + fullId + (added
                 ? " flair added: " + data[0]
                 : " already has flairs, not added: " + data[0]));
-    }
-
-    private static String getFullId(String postId) {
-        return postId.startsWith(POST_ID_PREFIX) ? postId : POST_ID_PREFIX + postId;
     }
 }

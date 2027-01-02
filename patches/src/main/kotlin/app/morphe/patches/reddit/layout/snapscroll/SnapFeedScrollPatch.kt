@@ -51,7 +51,7 @@ val snapFeedScrollPatch = patch(
     execute {
         // 'Volume key navigation' tracks the feeds only with 2026.37.0 and newer.
         if (!is_2026_37_0_or_greater) {
-            return@execute Logger.getLogger(this::class.java.name).warning(
+            return@execute Logger.getLogger(this::class.java.name).info(
                 "'Snap feed scrolling' does not work with Reddit 2026.36.0 and earlier"
             )
         }
@@ -138,15 +138,15 @@ val snapFeedScrollPatch = patch(
             )
         }
 
-        // Custom feeds are not tracked by 'Volume key navigation', so record their list state.
-        CustomFeedContentFingerprint.let {
-            val castIndex = it.instructionMatches.first().index
-            val stateRegister = it.method.getInstruction<OneRegisterInstruction>(castIndex).registerA
+        // Custom feeds and community feeds are not tracked by 'Volume key navigation', so record their list state.
+        listOf(CustomFeedContentFingerprint, CommunityFeedListStateFingerprint).forEach {
+            val stateIndex = it.instructionMatches.first().index
+            val stateRegister = it.method.getInstruction<OneRegisterInstruction>(stateIndex).registerA
 
             it.method.addInstruction(
-                castIndex + 1,
+                stateIndex + 1,
                 "invoke-static { v$stateRegister }, " +
-                    "$EXTENSION_CLASS->onCustomFeedListState(Ljava/lang/Object;)V"
+                    "$EXTENSION_CLASS->onUntrackedFeedListState(Ljava/lang/Object;)V"
             )
         }
 

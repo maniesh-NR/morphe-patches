@@ -1,6 +1,6 @@
 /*
  * Copyright 2026 Morphe.
- * https://github.com/MorpheApp/morphe-patches
+ * https://github.com/MorpheApp/morphe-patches/pull/6619
  *
  * See the included NOTICE file for GPLv3 Section 7 terms that apply to this code.
  */
@@ -8,6 +8,7 @@
 package app.morphe.patches.youtube.interaction.cast
 
 import app.morphe.patcher.Fingerprint
+import app.morphe.patcher.InstructionLocation.MatchAfterImmediately
 import app.morphe.patcher.InstructionLocation.MatchAfterLast
 import app.morphe.patcher.InstructionLocation.MatchAfterWithin
 import app.morphe.patcher.fieldAccess
@@ -19,6 +20,37 @@ import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 
 internal const val COPY_ON_WRITE_ARRAY_LIST = "Ljava/util/concurrent/CopyOnWriteArrayList;"
+
+/**
+ * Service that the app binds to while a TV is connected. It gives itself to the notification controller of the
+ * app, which moves the service into the foreground with the notification, and also stops the service.
+ */
+internal object RemoteControlsServiceCreateFingerprint : Fingerprint(
+    definingClass = "Lcom/google/android/libraries/youtube/mdx/mediaroute/service/RemotePlaybackControlsService;",
+    name = "onCreate",
+    returnType = "V",
+    parameters = listOf(),
+    filters = listOf(
+        fieldAccess(
+            opcode = Opcode.IGET_OBJECT,
+            definingClass = "this"
+        ),
+        methodCall(
+            opcode = Opcode.INVOKE_VIRTUAL,
+            returnType = "V",
+            parameters = listOf("Landroid/app/Service;"),
+            // The field is the notification controller the method is called on.
+            location = MatchAfterImmediately()
+        )
+    )
+)
+
+internal object RemoteControlsServiceDestroyFingerprint : Fingerprint(
+    classFingerprint = RemoteControlsServiceCreateFingerprint,
+    name = "onDestroy",
+    returnType = "V",
+    parameters = listOf()
+)
 
 /**
  * A method of the MDX screen manager, whose screens the app lists in its Cast menu.
@@ -154,7 +186,7 @@ internal object CloudChannelSendFingerprint : Fingerprint(
 internal object CloudChannelDisconnectFingerprint : Fingerprint(
     classFingerprint = CloudChannelTerminateFingerprint,
     returnType = "V",
-    parameters = listOf("L", "Z", "Z", "Lj\$/util/Optional;"),
+    parameters = listOf("L", "Z", "Z", "Lj$/util/Optional;"),
 )
 
 /**
@@ -199,7 +231,7 @@ internal object CloudSessionMessageHandlerFingerprint : Fingerprint(
  */
 internal object CloudSessionConnectFingerprint : Fingerprint(
     returnType = "V",
-    parameters = listOf("L", "L", "Lj\$/util/Optional;"),
+    parameters = listOf("L", "L", "Lj$/util/Optional;"),
     filters = listOf(
         string("setStatesParams"),
         string("remotePlayabilityStatusParams"),
@@ -255,4 +287,24 @@ internal object MediaRouteDiscoveryRequestConstructorFingerprint : Fingerprint(
     filters = listOf(
         string("activeScan")
     )
+)
+
+/**
+ * When the app connects by itself to a TV that plays with the same account.
+ */
+internal object TvAutoConnectFingerprint : Fingerprint(
+    returnType = "Ljava/lang/String;",
+    name = "toString",
+    filters = listOf(
+        string("AutoconnectEnablement{isEnabled=")
+    )
+)
+
+/**
+ * The first parameter is if the connection is on.
+ */
+internal object TvAutoConnectConstructorFingerprint : Fingerprint(
+    classFingerprint = TvAutoConnectFingerprint,
+    name = "<init>",
+    parameters = listOf("Z", "Z", "Z", "Z", "L")
 )

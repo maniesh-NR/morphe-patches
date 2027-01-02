@@ -17,15 +17,23 @@ import androidx.annotation.Nullable;
 
 import java.util.Objects;
 
+import app.morphe.extension.music.patches.lyrics.derive.LyricsTuningConfig;
 import app.morphe.extension.shared.Utils;
 
 final class LyricsFit {
-    private static final int ORPHAN_MAX_CHARS = 2;
     private static final int FIT_MAX_STEPS = 10;
     private static final float FIT_LETTER_SPACING_STEP_EM = 0.005f;
-    private static final float FIT_MIN_LETTER_SPACING_EM = -0.05f;
     private static final float FIT_SCALE_X_STEP = 0.015f;
-    private static final float FIT_MIN_SCALE_X = 0.85f;
+    private static int ORPHAN_MAX_CHARS = 2;
+    private static float FIT_MIN_LETTER_SPACING_EM = -0.05f;
+    private static float FIT_MIN_SCALE_X = 0.85f;
+
+    static void onTuningChanged() {
+        LyricsTuningConfig.Layout l = LyricsTuningConfig.get().layout();
+        ORPHAN_MAX_CHARS = l.orphanMaxChars();
+        FIT_MIN_LETTER_SPACING_EM = l.fitMinLetterSpacingEm();
+        FIT_MIN_SCALE_X = l.fitMinScaleX();
+    }
 
     private static boolean hasOrphanTail(Layout layout, CharSequence text) {
         final int length = text.length();
@@ -75,12 +83,12 @@ final class LyricsFit {
 
     private static Layout buildCandidateLayout(TextView view, int sizePx, int width,
                                                CharSequence text, float letterSpacingEm, float scaleX) {
-        final TextPaint paint = new TextPaint(view.getPaint());
+        TextPaint paint = new TextPaint(view.getPaint());
         paint.setTextSize(sizePx);
         paint.setLetterSpacing(letterSpacingEm);
         paint.setTextScaleX(scaleX);
-        final Layout current = view.getLayout();
-        final Layout.Alignment alignment = current != null
+        Layout current = view.getLayout();
+        Layout.Alignment alignment = current != null
                 ? current.getAlignment() : Layout.Alignment.ALIGN_NORMAL;
         return StaticLayout.Builder.obtain(text, 0, text.length(), paint, width)
                 .setAlignment(alignment)
@@ -92,10 +100,10 @@ final class LyricsFit {
 
     @Nullable
     private static CompressionFit findCompression(TextView view, int sizePx, int width,
-                                                  CharSequence text) {
+                                                  CharSequence text, boolean allowScaleX) {
         for (int i = 1; i <= FIT_MAX_STEPS; i++) {
             final float spacing = letterSpacingForStep(i);
-            final float scaleX = scaleXForStep(i);
+            final float scaleX = allowScaleX ? scaleXForStep(i) : 1f;
             if (!hasOrphanTail(buildCandidateLayout(view, sizePx, width, text, spacing,
                     scaleX), text)) {
                 return new CompressionFit(spacing, scaleX);
@@ -114,12 +122,18 @@ final class LyricsFit {
 
     static boolean applyOrphanFit(TextView view, int width, CharSequence text,
                                   FittedState state) {
+        return applyOrphanFit(view, width, text, state, true);
+    }
+
+    static boolean applyOrphanFit(TextView view, int width, CharSequence text,
+                                  FittedState state, boolean allowScaleX) {
         if (width <= 0) return false;  // never fit on a transient zero/negative width
         final int sizePx = (int) view.getTextSize();
         final float currentScaleX = view.getTextScaleX();
         if (width == state.width && sizePx == state.textSizePx
                 && view.getLetterSpacing() == state.letterSpacingEm
-                && currentScaleX == state.textScaleX) {
+                && currentScaleX == state.textScaleX
+                && (allowScaleX || currentScaleX == 1f)) {
             return false;
         }
         Layout base = view.getLayout();
@@ -132,7 +146,7 @@ final class LyricsFit {
         float spacing = 0f;
         float scaleX = 1f;
         if (hasOrphanTail(base, text)) {
-            final CompressionFit fit = findCompression(view, sizePx, width, text);
+            CompressionFit fit = findCompression(view, sizePx, width, text, allowScaleX);
             if (fit != null) {
                 spacing = fit.letterSpacingEm();
                 scaleX = fit.scaleX();
@@ -188,7 +202,7 @@ final class LyricsFit {
             if (width <= 0) {
                 return;
             }
-            final CharSequence text = getText();
+            CharSequence text = getText();
             if (Utils.isEmpty(text)) {
                 return;
             }

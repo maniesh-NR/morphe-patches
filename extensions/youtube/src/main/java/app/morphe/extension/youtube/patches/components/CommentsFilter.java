@@ -11,13 +11,11 @@
 package app.morphe.extension.youtube.patches.components;
 
 import static app.morphe.extension.shared.StringRef.str;
-import static app.morphe.extension.shared.patches.TextComponentPatch.newSpanUsingStylingOfAnotherSpan;
 
 import android.net.Uri;
 import android.support.v7.widget.RecyclerView;
-import android.text.SpannableString;
-import android.text.Spanned;
 import android.util.Base64;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -36,18 +34,20 @@ import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.ResourceType;
 import app.morphe.extension.shared.ResourceUtils;
 import app.morphe.extension.shared.Utils;
-import app.morphe.extension.shared.patches.ElementHostsPatch;
+import app.morphe.extension.shared.patches.RenderNextElementsPatch;
 import app.morphe.extension.shared.patches.components.BufferAsciiStrings;
 import app.morphe.extension.shared.patches.components.ByteArrayFilterGroup;
 import app.morphe.extension.shared.patches.components.ByteArrayFilterGroupList;
 import app.morphe.extension.shared.patches.components.ContextInterface;
 import app.morphe.extension.shared.patches.components.Filter;
 import app.morphe.extension.shared.patches.components.StringFilterGroup;
+import app.morphe.extension.shared.settings.BooleanSetting;
 import app.morphe.extension.youtube.innertube.NextResponseOuterClass.ChannelGuidelinesStateEntityPayload;
 import app.morphe.extension.youtube.innertube.NextResponseOuterClass.NewElement;
 import app.morphe.extension.youtube.patches.VersionCheckPatch;
 import app.morphe.extension.youtube.patches.utils.FeedVideoCardsPatch;
 import app.morphe.extension.youtube.patches.utils.ProtoNode;
+import app.morphe.extension.youtube.settings.DiscoveredNames;
 import app.morphe.extension.youtube.settings.Settings;
 import app.morphe.extension.youtube.shared.PlayerType;
 
@@ -76,6 +76,12 @@ public class CommentsFilter extends Filter {
      */
     private static final int COMMENT_THREAD_COMMANDS_ENTITY_TYPE = 79;
     private static final String COMMENT_THREAD_PATH = "comment_thread.e";
+    /** Texts that all comments use. */
+    private static final int COMMENT_SHARED_ENTITY_TYPE = 43;
+    private static final int COMMENT_SHARED_STRINGS_FIELD = 3;
+    private static final int COMMENT_SHARED_REPLY_FIELD = 20;
+    /** Menu and buttons of a comment. */
+    private static final int COMMENT_TOOLBAR_ENTITY_TYPE = 70;
     private static final int CONTINUATION_BASE64_FLAGS = Base64.URL_SAFE | Base64.NO_WRAP;
     private static final int ID_LIVE_CHAT_ACTION_PANEL =
             ResourceUtils.getIdentifierOrThrow(ResourceType.ID, "live_chat_action_panel");
@@ -100,8 +106,14 @@ public class CommentsFilter extends Filter {
 
     private static final List<String> commentsCarouselFilterStrings =
             Utils.getFilterStrings(Settings.HIDE_COMMENTS_CAROUSEL_FILTER_STRINGS);
-    private static final CharSequence hiddenPreviewCommentCharSequence =
-            str("morphe_hide_comments_preview_comment_hidden");
+    private static final DiscoveredNames commentsCarouselNames =
+            new DiscoveredNames(Settings.HIDE_COMMENTS_CAROUSEL_FILTER_STRINGS_DISCOVERED);
+
+    /**
+     * Text of the reply button in the app language, or null if the server did not send it yet.
+     */
+    @Nullable
+    private static volatile String commentReplyLabel;
 
     private final StringFilterGroup commentCardsIndicator;
     private final StringFilterGroup commentComposer;
@@ -325,14 +337,17 @@ public class CommentsFilter extends Filter {
             if (!VersionCheckPatch.IS_20_31_OR_GREATER) {
                 return false;
             }
+            // A comment has no composer buttons, and its buffer is large and laid out again while the comments scroll.
+            if (Utils.contains(path, COMMENT_PATH)) {
+                return false;
+            }
             return commentComposerButtonsGroupList.check(buffer).isFiltered();
         }
 
         if (matchedGroup == comments) {
-            if (ElementHostsPatch.isRenderNextContext(contextInterface)
+            if (RenderNextElementsPatch.isRenderNextContext(contextInterface)
                     && Utils.startsWith(path, VIDEO_METADATA_CAROUSEL_PATH)
-                    && (Settings.HIDE_COMMENTS_PREVIEW_COMMENT.get()
-                    || Settings.HIDE_COMMENTS_PREVIEW_COMMENT_CARDS.get())) {
+                    && Settings.HIDE_COMMENTS_PREVIEW_COMMENT_CARDS.get()) {
                 return true;
             }
             if (Utils.startsWith(path, VIDEO_LOCKUP_WITH_ATTACHMENT_PATH)) {
@@ -346,7 +361,7 @@ public class CommentsFilter extends Filter {
         }
 
         if (matchedGroup == commentThreads) {
-            return ElementHostsPatch.isRenderNextContext(contextInterface)
+            return RenderNextElementsPatch.isRenderNextContext(contextInterface)
                     && (Settings.HIDE_COMMENTS_DISLIKE_BUTTON.get()
                     || Settings.HIDE_COMMENTS_GIFS_AND_IMAGES.get()
                     || Settings.HIDE_COMMENTS_MENU_BUTTON.get()
@@ -529,11 +544,8 @@ public class CommentsFilter extends Filter {
         }
     }
 
-    /**
-     * Injection point.
-     */
-    public static void hideLiveChatScrollToBottomButton(View view) {
-        if (Settings.HIDE_LIVE_CHAT_SCROLL_TO_BOTTOM_BUTTON.get() && view != null) {
+    private static void hideLiveChatButton(BooleanSetting setting, @Nullable View view) {
+        if (setting.get() && view != null) {
             ViewGroup.LayoutParams lp = view.getLayoutParams();
             if (lp != null) {
                 lp.width = 0;
@@ -543,6 +555,13 @@ public class CommentsFilter extends Filter {
 
             view.setVisibility(View.GONE);
         }
+    }
+
+    /**
+     * Injection point.
+     */
+    public static void hideLiveChatScrollToBottomButton(View view) {
+        hideLiveChatButton(Settings.HIDE_LIVE_CHAT_SCROLL_TO_BOTTOM_BUTTON, view);
     }
 
     /**
@@ -571,16 +590,7 @@ public class CommentsFilter extends Filter {
      * Injection point.
      */
     public static void hideLiveChatThanksButton(View view) {
-        if (Settings.HIDE_LIVE_CHAT_THANKS_BUTTON.get() && view != null) {
-            ViewGroup.LayoutParams lp = view.getLayoutParams();
-            if (lp != null) {
-                lp.width = 0;
-                lp.height = 0;
-                view.setLayoutParams(lp);
-            }
-
-            view.setVisibility(View.GONE);
-        }
+        hideLiveChatButton(Settings.HIDE_LIVE_CHAT_THANKS_BUTTON, view);
     }
 
     /**
@@ -603,11 +613,24 @@ public class CommentsFilter extends Filter {
     /**
      * Injection point.
      */
+    public static boolean onRenderNextTouch(ViewGroup view, MotionEvent event) {
+        try {
+            return HiddenPreviewComment.onRenderNextTouch(view, event);
+        } catch (Exception ex) {
+            Logger.printException(() -> "onRenderNextTouch failure", ex);
+            return false;
+        }
+    }
+
+    /**
+     * Injection point.
+     */
     public static byte[] onCommentsLoaded(byte[] bytes) {
         try {
             final boolean hideTopics = Settings.HIDE_COMMENTS_TOPICS.get();
-            final boolean filterCarousel = Settings.HIDE_COMMENTS_CAROUSEL.get()
-                    && !commentsCarouselFilterStrings.isEmpty();
+            // The titles are also read while none is filtered, so the filter can list them.
+            final boolean filterCarousel = Settings.HIDE_COMMENTS_CAROUSEL.get();
+            final boolean hidePreviewComment = Settings.HIDE_COMMENTS_PREVIEW_COMMENT.get();
             // Every element is parsed here otherwise, on the main thread. The identifiers of the filter bar,
             // the carousel and the replies button are also in the bytes of their element,
             // see FeedVideoCardsPatch.getElementText().
@@ -615,9 +638,14 @@ public class CommentsFilter extends Filter {
             NewElement newElement = null;
             if (hideTopics && elementText.contains(CHIP_BAR_PATH_PREFIX)) {
                 newElement = CommentsElements.removeTopicsFilter(NewElement.parseFrom(bytes));
-            } else if ((hideTopics || filterCarousel) && elementText.contains(VIDEO_METADATA_CAROUSEL_PATH)) {
-                newElement = CommentsElements.filterCarousel(NewElement.parseFrom(bytes), hideTopics,
-                        filterCarousel ? commentsCarouselFilterStrings : Collections.emptyList());
+            } else if ((hideTopics || filterCarousel || hidePreviewComment)
+                    && elementText.contains(VIDEO_METADATA_CAROUSEL_PATH)) {
+                newElement = CommentsElements.filterCarousel(NewElement.parseFrom(bytes), hideTopics, hidePreviewComment,
+                        filterCarousel ? commentsCarouselFilterStrings : Collections.emptyList(),
+                        filterCarousel ? commentsCarouselNames : null);
+                if (hidePreviewComment && newElement != null) {
+                    HiddenPreviewComment.onCarouselParsed();
+                }
             } else if (elementText.contains(VIEW_REPLIES_BUTTON_PATH)) {
                 newElement = CommentsElements.setRepliesCollapse(NewElement.parseFrom(bytes),
                         !Settings.DISABLE_COMMENT_REPLIES_COLLAPSE.get());
@@ -633,38 +661,6 @@ public class CommentsFilter extends Filter {
         }
 
         return bytes;
-    }
-
-    /**
-     * Called when a litho text component is created, and also when a Span is later reused
-     * (such as scrolling off and back on screen). Usually called off the main thread, and
-     * can be called several times for the same element.
-     *
-     * @param original Original char sequence created or reused by Litho.
-     * @return The original char sequence, or a replacement that contains the dislikes.
-     */
-    public static CharSequence onLithoTextLoaded(ContextInterface contextInterface,
-                                                 CharSequence original) {
-        try {
-            if (!Settings.HIDE_COMMENTS_PREVIEW_COMMENT.get()) {
-                return original;
-            }
-            StringBuilder pathBuilder = contextInterface.patch_getPathBuilder();
-            if (pathBuilder.indexOf("comments_entry_point_teaser.e") == -1
-                    && pathBuilder.indexOf("comments_entry_point_simplebox.e") == -1) {
-                return original;
-            }
-            Spanned originalSpanned = original instanceof Spanned spanned
-                    ? spanned
-                    : new SpannableString(original);
-
-            // Only the style of the entire comment is used, otherwise a timestamp of the comment
-            // is applied to the entire hidden text and tapping it seeks instead of opening the comments.
-            return newSpanUsingStylingOfAnotherSpan(originalSpanned, hiddenPreviewCommentCharSequence, true);
-        } catch (Exception ex) {
-            Logger.printException(() -> "onLithoTextLoaded failure", ex);
-        }
-        return original;
     }
 
     /**
@@ -707,6 +703,42 @@ public class CommentsFilter extends Filter {
     /**
      * Injection point.
      *
+     * @param entityType Field number of the payload in its mutation, the type of the entity.
+     */
+    public static byte[] addReplyToMenu(int entityType, byte[] payload) {
+        if ((entityType != COMMENT_SHARED_ENTITY_TYPE && entityType != COMMENT_TOOLBAR_ENTITY_TYPE)
+                || !Settings.SHOW_COMMENTS_MENU_REPLY.get()) {
+            return payload;
+        }
+
+        try {
+            if (entityType == COMMENT_SHARED_ENTITY_TYPE) {
+                List<ProtoNode> entity = ProtoNode.parse(payload);
+                ProtoNode reply = entity == null ? null : ProtoNode.field(
+                        ProtoNode.message(entity, COMMENT_SHARED_STRINGS_FIELD), COMMENT_SHARED_REPLY_FIELD);
+                if (reply != null && reply.isText()) {
+                    commentReplyLabel = reply.getText();
+                }
+                return payload;
+            }
+
+            String label = commentReplyLabel;
+            byte[] withReply = CommentsReplyMenuItem.add(payload,
+                    label == null ? str("morphe_comments_menu_reply_label") : label);
+            if (withReply != null) {
+                Logger.printDebug(() -> "Added Reply to the menu of a comment");
+                return withReply;
+            }
+        } catch (Exception ex) {
+            Logger.printException(() -> "addReplyToMenu failure", ex);
+        }
+
+        return payload;
+    }
+
+    /**
+     * Injection point.
+     *
      * @param continuation The continuation the live chat starts with.
      * @return The continuation of all messages, if the continuation is of top messages.
      */
@@ -729,6 +761,7 @@ public class CommentsFilter extends Filter {
                     CHAT_FILTER_MODE_FIELD
             );
             Long mode = filterMode == null ? null : filterMode.getVarint();
+            Logger.printInfo(() -> "Live chat initial filter mode: " + mode);
             if (mode == null || mode != CHAT_FILTER_MODE_TOP_MESSAGES) {
                 return continuation;
             }
@@ -740,12 +773,36 @@ public class CommentsFilter extends Filter {
                     ? CONTINUATION_BASE64_FLAGS
                     : CONTINUATION_BASE64_FLAGS | Base64.NO_PADDING;
             String allMessages = Base64.encodeToString(ProtoNode.write(message), flags);
-            Logger.printDebug(() -> "Live chat starts with all messages");
+            Logger.printInfo(() -> "Live chat starts with all messages");
             return urlEncoded ? Uri.encode(allMessages) : allMessages;
         } catch (Exception ex) {
             Logger.printException(() -> "setLiveChatInitialFilter failure", ex);
             return continuation;
         }
+    }
+
+    /**
+     * Injection point.
+     * <p>
+     * Logs the steps of the live chat, to find why it is blank. A request without a response means the
+     * response was dropped or never received. Uses {@link Logger#printInfo}, which keeps the log even if
+     * debugging is turned on after the chat was blank.
+     *
+     * @param event                 The step that starts now.
+     * @param state                 The state before the step: 0 = stopped, 1 = started, 2 = paused.
+     * @param awaitsFirstResponse   If the first response of the last request was not received yet.
+     * @param requester             The object that requests the messages. Its class depends on an A/B flag.
+     */
+    public static void logLiveChat(String event, int state, boolean awaitsFirstResponse, @Nullable Object requester) {
+        // A chat receives a response every few seconds. Only the first one tells if the chat is blank.
+        if (event.equals("response") && !awaitsFirstResponse) {
+            return;
+        }
+
+        Logger.printInfo(() -> "Live chat " + event + ", state: " + state
+                + ", awaits first response: " + awaitsFirstResponse
+                + ", requester: " + (requester == null ? null : requester.getClass().getName())
+                + ", player: " + PlayerType.getCurrent());
     }
 
     /**

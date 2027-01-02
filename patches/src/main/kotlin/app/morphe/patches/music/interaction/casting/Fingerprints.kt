@@ -14,6 +14,7 @@ import app.morphe.patcher.fieldAccess
 import app.morphe.patcher.methodCall
 import app.morphe.patcher.opcode
 import app.morphe.patcher.string
+import app.morphe.patches.music.layout.buttons.navigation.MediaRouteButtonFingerprint
 import com.android.tools.smali.dexlib2.Opcode
 
 private object MediaRouteButtonControllerFingerprint : Fingerprint(
@@ -49,6 +50,16 @@ internal object MediaRouteButtonControllerUpdateFingerprint : Fingerprint(
 )
 
 /**
+ * Adds the connection state to the drawable state of a Cast button.
+ */
+internal object CastButtonDrawableStateFingerprint : Fingerprint(
+    classFingerprint = MediaRouteButtonFingerprint,
+    name = "onCreateDrawableState",
+    returnType = "[I",
+    parameters = listOf("I")
+)
+
+/**
  * The method of the ExoPlayer audio sink that writes the decoded audio to the AudioTrack.
  * It is the only caller of this AudioTrack.write overload in the app.
  */
@@ -67,9 +78,9 @@ internal object AudioSinkWriteFingerprint : Fingerprint(
 
 /**
  * The method of the same audio sink that applies the player volume to the AudioTrack.
+ * Matched against the class of [AudioSinkWriteFingerprint], whose call is replaced before this matches.
  */
 internal object AudioSinkSetVolumeFingerprint : Fingerprint(
-    classFingerprint = AudioSinkWriteFingerprint,
     returnType = "V",
     parameters = listOf(),
     filters = listOf(

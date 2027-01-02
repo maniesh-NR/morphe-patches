@@ -10,11 +10,15 @@ package app.morphe.extension.youtube.patches.utils;
 import androidx.annotation.Nullable;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -35,9 +39,9 @@ import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.VideoWith
 final class ElementVideoParser {
 
     static final Pattern THUMBNAIL_VIDEO_ID_PATTERN =
-            Pattern.compile("/vi(?:_webp)?/([A-Za-z0-9_-]{11})/");
+            Pattern.compile("/vi(?:_\\w+)?/([A-Za-z0-9_-]{11})/");
 
-    /** Start of the path of the thumbnail urls, such as '/vi/' and '/vi_webp/'. */
+    /** Start of the path of the thumbnail urls, such as '/vi/', '/vi_webp/' and '/vi_lc/' (localized thumbnails). */
     static final String THUMBNAIL_PATH = "/vi";
 
     /**
@@ -55,6 +59,16 @@ final class ElementVideoParser {
             Pattern.compile("(?:^|[^\\p{L}\\p{N}])\\d{1,2}(?:[:.]\\d{2}){1,2}$");
     private static final int MAX_DURATION_TEXT_LENGTH = 12;
 
+    /** Duration of a Short, which is at most 3 minutes long. */
+    private static final Pattern SHORTS_DURATION_PATTERN = Pattern.compile("[0-3]:[0-5][0-9]");
+    private static final int SHORTS_DURATION_LENGTH = 4;
+    /** Path of the title of a Short, from the data of the Short. */
+    private static final int[] SHORTS_TITLE_PATH = {22, 1, 1};
+
+    /** Field of the badges in the overlays of a thumbnail. */
+    private static final int THUMBNAIL_BADGE_FIELD = 1128;
+    private static final int LIVE_BADGE_STYLE = 2;
+
     /**
      * The bytes of the element last searched on each thread, and their string.
      */
@@ -63,15 +77,24 @@ final class ElementVideoParser {
     /**
      * @param videoId     The video of the element, or null if the element does not show a single video.
      * @param hasDuration If the video has a duration, and is not a live video or a Short.
+     * @param collection  If the element is known to be a mix, a playlist or a shelf.
      */
-    private record ElementVideo(@Nullable String videoId, boolean hasDuration) {
+    private record ElementVideo(@Nullable String videoId, boolean hasDuration, boolean collection) {
     }
 
-    private static final ElementVideo NO_VIDEO = new ElementVideo(null, false);
+    private static final ElementVideo NO_VIDEO = new ElementVideo(null, false, false);
+    private static final ElementVideo COLLECTION = new ElementVideo(null, false, true);
 
     /** Bytes of an element -> its video. The bytes are a buffer of the app that is not changed. */
     private static final Map<byte[], ElementVideo> elementVideos =
             Collections.synchronizedMap(new WeakHashMap<>());
+
+    /** Bytes of an element -> its Shorts, see {@link #findShortsVideoIds(byte[])}. */
+    private static final Map<byte[], List<String>> elementShortsVideoIds =
+            Collections.synchronizedMap(new WeakHashMap<>());
+
+    private static final Pattern SHORTS_ITEM_PATTERN =
+            Pattern.compile(FeedVideoCardsPatch.SHORTS_ITEM_PREFIX + "([A-Za-z0-9_-]{11})$");
 
     /**
      * @param videoIdCounts Video id -> number of thumbnail urls, in the order they are found.
@@ -195,11 +218,35 @@ final class ElementVideoParser {
     static boolean hasShortsItem(List<ProtoNode> textNodes, String videoId) {
         for (ProtoNode node : textNodes) {
             String text = node.getText();
-            if (text.startsWith(FeedVideoCardsPatch.SHORTS_ITEM_PREFIX) && text.endsWith(videoId)) {
+            // The Shorts filter of the subscriptions feed has 'subscriptions-' before the prefix.
+            if (text.contains(FeedVideoCardsPatch.SHORTS_ITEM_PREFIX) && text.endsWith(videoId)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * @return The Shorts of an element, in the order they are shown, such as of a row of the Shorts grid of a channel.
+     *         A row can have the Shorts of the next rows too, after its own.
+     */
+    static List<String> findShortsVideoIds(byte[] element) {
+        return elementShortsVideoIds.computeIfAbsent(element, bytes -> {
+            List<ProtoNode> root = getElementText(bytes).contains(FeedVideoCardsPatch.SHORTS_ITEM_PREFIX)
+                    ? ProtoNode.parse(bytes)
+                    : null;
+            if (root == null) {
+                return Collections.emptyList();
+            }
+            Set<String> videoIds = new LinkedHashSet<>();
+            for (ProtoNode node : ProtoNode.textNodes(root)) {
+                Matcher matcher = SHORTS_ITEM_PATTERN.matcher(node.getText());
+                if (matcher.find()) {
+                    videoIds.add(matcher.group(1));
+                }
+            }
+            return new ArrayList<>(videoIds);
+        });
     }
 
     static boolean hasDuration(List<ProtoNode> textNodes) {
@@ -209,6 +256,69 @@ final class ElementVideoParser {
             }
         }
         return false;
+    }
+
+    /**
+     * @param textNodes The texts of a Short.
+     * @return The duration of the Short, or null if its element does not include it.
+     */
+    @Nullable
+    static String findShortsDuration(List<ProtoNode> textNodes) {
+        String duration = null;
+        for (ProtoNode node : textNodes) {
+            String text = node.getText().trim();
+            // Every text of the Short is checked, so the pattern is used only for the texts that can match.
+            if (text.length() != SHORTS_DURATION_LENGTH || !SHORTS_DURATION_PATTERN.matcher(text).matches()) {
+                continue;
+            }
+            // The title can look like a duration, or the texts have more than one time.
+            if (node.pathEndsWith(SHORTS_TITLE_PATH) || (duration != null && !duration.equals(text))) {
+                return null;
+            }
+            duration = text;
+        }
+        return duration;
+    }
+
+    /**
+     * Finds the badges that a thumbnail shows in place of the duration, such as of a Short, a live video, a mix
+     * or a playlist. Their text depends on the language, and only some of them show an icon beside it, so they are
+     * known by the field of the element.
+     *
+     * @return The texts of the badges, and if they are the red badge of a live video.
+     */
+    static Map<String, Boolean> findBadgeLabels(List<ProtoNode> textNodes) {
+        Map<String, Boolean> labels = new HashMap<>();
+        for (ProtoNode node : textNodes) {
+            ProtoNode badge = node.getParent();
+            String text = node.getText().trim();
+            if (badge == null || text.isEmpty() || isDurationText(text)) {
+                continue;
+            }
+            final int field = node.getFieldNumber();
+            final int styleField;
+            if (badge.getFieldNumber() == THUMBNAIL_BADGE_FIELD) {
+                if (field != 2) {
+                    continue;
+                }
+                styleField = 3;
+            } else {
+                // The timestamp of a video, or the video count of a playlist.
+                if (field != 2 && field != 6) {
+                    continue;
+                }
+                // The message of the thumbnail starts with its image, which has the url.
+                ProtoNode url = ProtoNode.field(ProtoNode.message(badge.children, 1, 1), 1);
+                if (url == null || !url.isText() || !url.getText().contains(THUMBNAIL_PATH)) {
+                    continue;
+                }
+                styleField = 4;
+            }
+            ProtoNode style = ProtoNode.field(badge.children, styleField);
+            Long value = style == null ? null : style.getVarint();
+            labels.put(text, value != null && value == LIVE_BADGE_STYLE);
+        }
+        return labels;
     }
 
     static Thumbnails findThumbnails(List<ProtoNode> textNodes) {
@@ -237,12 +347,30 @@ final class ElementVideoParser {
      */
     @Nullable
     static String findVideoId(byte[] element, boolean withDuration) {
+        ElementVideo video = getElementVideo(element);
+        return withDuration && !video.hasDuration() ? null : video.videoId();
+    }
+
+    /**
+     * @return If the element shows a mix, a playlist or a shelf (true), a single video (false),
+     *         or is not parsed yet (null).
+     */
+    @Nullable
+    static Boolean isCollection(byte[] element) {
+        ElementVideo video = getElementVideo(element);
+        if (video.collection) {
+            return Boolean.TRUE;
+        }
+        return video.videoId != null ? Boolean.FALSE : null;
+    }
+
+    private static ElementVideo getElementVideo(byte[] element) {
         ElementVideo video = elementVideos.get(element);
         if (video == null) {
             video = parseVideo(element);
             elementVideos.put(element, video);
         }
-        return withDuration && !video.hasDuration() ? null : video.videoId();
+        return video;
     }
 
     private static ElementVideo parseVideo(byte[] bytes) {
@@ -252,7 +380,7 @@ final class ElementVideoParser {
         try {
             ElementModel model = Element.parseFrom(bytes).getType().getComponentType().getModel();
             if (isCollection(model)) {
-                return NO_VIDEO;
+                return COLLECTION;
             }
             List<ProtoNode> root = ProtoNode.parse(bytes);
             if (root == null) {
@@ -271,7 +399,7 @@ final class ElementVideoParser {
             }
             final boolean isShort = model.hasShortsVideoCellModel() || model.hasShortsPivotItemModel()
                     || hasShortsItem(textNodes, videoId);
-            return new ElementVideo(videoId, !isShort && !hasLiveIcon(textNodes) && hasDuration(textNodes));
+            return new ElementVideo(videoId, !isShort && !hasLiveIcon(textNodes) && hasDuration(textNodes), false);
         } catch (Exception ex) {
             Logger.printException(() -> "parseVideo failure", ex);
             return NO_VIDEO;
@@ -290,9 +418,14 @@ final class ElementVideoParser {
         if (model.hasLockupModel()) {
             LockupViewModelHolder holder = model.getLockupModel().getViewModel();
             LockupViewModel lockup = holder.getLockupViewModel();
-            return holder.hasReelPlayerOverlayViewModel() || holder.hasReelActionBarViewModel()
-                    || holder.hasReelMetapanelViewModel() || holder.hasVideoActionBarViewModel()
-                    || lockup.getContentImage().hasCollectionThumbnailViewModel();
+            if (holder.hasReelPlayerOverlayViewModel() || holder.hasReelActionBarViewModel()
+                    || holder.hasReelMetapanelViewModel()
+                    || lockup.getContentImage().hasCollectionThumbnailViewModel()) {
+                return true;
+            }
+            // New-UI video cards (lockup_css) embed compactify_video_action_bar.e.
+            return holder.hasVideoActionBarViewModel()
+                    && !BaseVideoInformation.isVideoId(lockup.getContentId());
         }
         if (model.hasVideoWithContextModel()) {
             VideoWithContextData data = model.getVideoWithContextModel().getData();

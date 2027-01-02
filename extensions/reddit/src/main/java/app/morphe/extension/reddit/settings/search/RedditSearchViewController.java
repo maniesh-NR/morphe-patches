@@ -39,7 +39,7 @@ public class RedditSearchViewController extends BaseSearchViewController {
      */
     public RedditSearchViewController(Activity activity, Window window, Toolbar toolbar,
                                       FrameLayout searchContainer, FrameLayout overlayParent,
-                                      RedditPreferenceFragment fragment, Runnable closeSettings) {
+                                      RedditPreferenceFragment fragment, @Nullable Runnable closeSettings) {
         super(activity, window, toolbar, searchContainer, overlayParent, fragment);
         this.closeSettings = closeSettings;
         styleOverlay();

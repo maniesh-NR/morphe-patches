@@ -27,12 +27,15 @@ import app.morphe.patches.shared.misc.settings.preference.BasePreference
 import app.morphe.patches.shared.misc.settings.preference.InputType
 import app.morphe.patches.shared.misc.settings.preference.ListPreference
 import app.morphe.patches.shared.misc.settings.preference.NonInteractivePreference
+import app.morphe.patches.shared.misc.settings.preference.PreferenceCategory
 import app.morphe.patches.shared.misc.settings.preference.PreferenceScreenPreference
 import app.morphe.patches.shared.misc.settings.preference.SwitchPreference
 import app.morphe.patches.shared.misc.settings.preference.TextPreference
+import app.morphe.patches.shared.misc.settings.preference.seekBarPreference
 import app.morphe.patches.shared.misc.videoformat.hookAdaptiveFormat
 import app.morphe.patches.youtube.layout.player.buttons.addPlayerBottomButton
 import app.morphe.patches.youtube.layout.player.buttons.playerOverlayButtonsHookPatch
+import app.morphe.patches.youtube.misc.commandrouter.commandRouterHookPatch
 import app.morphe.patches.youtube.misc.extension.sharedExtensionPatch
 import app.morphe.patches.youtube.misc.playertype.playerTypeHookPatch
 import app.morphe.patches.youtube.misc.playservice.is_20_31_or_greater
@@ -53,6 +56,7 @@ import app.morphe.patches.youtube.misc.settings.PreferenceScreen
 import app.morphe.patches.youtube.misc.settings.settingsPatch
 import app.morphe.patches.youtube.shared.Constants.COMPATIBILITY_YOUTUBE
 import app.morphe.patches.youtube.shared.SeekbarOnDrawFingerprint
+import app.morphe.patches.youtube.shared.hookVideoIntentInterceptor
 import app.morphe.patches.youtube.shared.openVideoIntentPatch
 import app.morphe.patches.youtube.shared.startVideoInformerPatch
 import app.morphe.patches.youtube.video.format.videoFormatPatch
@@ -94,6 +98,7 @@ val miniplayerPatch = patch(
         playerOverlayButtonsHookPatch,
         videoFormatPatch,
         openVideoIntentPatch,
+        commandRouterHookPatch,
         videoInformationPatch,
         fixProtoLibraryPatch,
     )
@@ -108,7 +113,7 @@ val miniplayerPatch = patch(
             if (!is_21_29_or_greater) {
                 preferences += ListPreference("morphe_miniplayer_type")
             } else {
-                // Only modern 4 is left, plus the minimal bar rebuilt on top of it.
+                // Only modern 4 is left, plus the minimal bar and modern 3 rebuilt on top of it.
                 preferences += ListPreference(
                     key = "morphe_miniplayer_type",
                     entriesKey = "morphe_miniplayer_type_21_29_entries",
@@ -140,27 +145,26 @@ val miniplayerPatch = patch(
         preferences += SwitchPreference("morphe_miniplayer_hide_title")
         preferences += SwitchPreference("morphe_miniplayer_swipe_up_expand", summary = true)
         preferences += SwitchPreference("morphe_miniplayer_docked", summary = true)
-        preferences += SwitchPreference("morphe_miniplayer_glass", summary = true)
         preferences += SwitchPreference("morphe_miniplayer_disable_rounded_corners")
-        preferences += SwitchPreference("morphe_miniplayer_disable_drag_and_drop", summary = true)
-        preferences += SwitchPreference("morphe_miniplayer_snap_to_sides", summary = true)
-        preferences += SwitchPreference("morphe_miniplayer_disable_auto_move_on_scroll", summary = true)
-        preferences += SwitchPreference("morphe_miniplayer_disable_horizontal_drag", summary = true)
-        if (!is_21_29_or_greater) {
-            preferences += SwitchPreference("morphe_miniplayer_hide_overlay_buttons")
-        }
+        preferences += SwitchPreference("morphe_miniplayer_hide_overlay_buttons")
         if (!is_21_32_or_greater) {
             preferences += TextPreference("morphe_miniplayer_width_dip", inputType = InputType.NUMBER)
         }
         if (!is_21_29_or_greater) {
-            preferences += NonInteractivePreference(
-                key = "morphe_miniplayer_opacity",
-                summaryKey = "morphe_opacity_summary",
-                tag = "app.morphe.extension.shared.settings.preference.SeekBarPreference"
-            )
+            preferences += seekBarPreference("morphe_miniplayer_opacity", summaryKey = "morphe_opacity_summary")
         }
-        preferences += SwitchPreference("morphe_miniplayer_disable_horizontal_drag_playback", summary = true)
-        preferences += SwitchPreference("morphe_miniplayer_disable_horizontal_reposition", summary = true)
+        preferences += PreferenceCategory(
+            key = "morphe_miniplayer_dragging_category",
+            sorting = PreferenceScreenPreference.Sorting.UNSORTED,
+            preferences = setOf(
+                SwitchPreference("morphe_miniplayer_disable_drag_and_drop", summary = true),
+                SwitchPreference("morphe_miniplayer_snap_to_sides", summary = true),
+                SwitchPreference("morphe_miniplayer_disable_auto_move_on_scroll", summary = true),
+                SwitchPreference("morphe_miniplayer_disable_horizontal_drag", summary = true),
+                SwitchPreference("morphe_miniplayer_disable_horizontal_drag_playback", summary = true),
+                SwitchPreference("morphe_miniplayer_disable_horizontal_reposition", summary = true)
+            )
+        )
 
         PreferenceScreen.PLAYER.addPreferences(
             PreferenceScreenPreference(
@@ -168,6 +172,10 @@ val miniplayerPatch = patch(
                 sorting = PreferenceScreenPreference.Sorting.UNSORTED,
                 preferences = preferences
             )
+        )
+        PreferenceScreen.GLASS_PLACES.addPreferences(
+            SwitchPreference("morphe_miniplayer_glass", titleKey = "morphe_miniplayer_screen_title", summary = true),
+            SwitchPreference("morphe_miniplayer_tab_glass", summary = true)
         )
 
         fun MutableMethod.insertMiniplayerBooleanOverride(index: Int, methodName: String) {
@@ -197,6 +205,13 @@ val miniplayerPatch = patch(
             literal,
             "$EXTENSION_CLASS->$extensionMethod(Z)Z"
         )
+
+        // region Open videos after the player is dismissed.
+
+        // Without this the screen stays covered by the scrim of the dismissed player, which takes all the touches.
+        hookVideoIntentInterceptor("Lapp/morphe/extension/youtube/patches/LoadVideoPatch;", "openVideoAfterDismiss")
+
+        // endregion
 
         // region Disable resuming miniplayer (Continue watching)
 
@@ -554,6 +569,43 @@ val miniplayerPatch = patch(
 
         // endregion
 
+        // region Width after the window gets larger.
+
+        // The miniplayer gets smaller if it does not fit in the window, such as a floating window or
+        // split screen, but it stays small after the window gets larger again.
+        MiniplayerLayoutWidthFingerprint.let {
+            it.instructionMatches[3].getMethodCalled().apply {
+                findReturnIndicesReversed().forEach { index ->
+                    val register = getInstruction<OneRegisterInstruction>(index).registerA
+
+                    addInstructionsAtControlFlowLabel(
+                        index,
+                        "invoke-static { v$register }, $EXTENSION_CLASS->onDefaultWidthCalculated(I)V"
+                    )
+                }
+            }
+
+            it.method.apply {
+                val widthIndex = it.instructionMatches.first().index
+                val widthRegister = getInstruction<TwoRegisterInstruction>(widthIndex).registerA
+
+                addInstructions(
+                    widthIndex + 1,
+                    """
+                        invoke-static { v$widthRegister }, $EXTENSION_CLASS->getMiniplayerWidthToFit(I)I
+                        move-result v$widthRegister
+                    """
+                )
+
+                addInstruction(
+                    0,
+                    "invoke-static { p1, p2 }, $EXTENSION_CLASS->onMiniplayerLayout(II)V"
+                )
+            }
+        }
+
+        // endregion
+
         // region List rebuilt after exiting fullscreen.
 
         // After an orientation change a list is detached and attached again the next time its
@@ -633,21 +685,37 @@ val miniplayerPatch = patch(
             }
         }
 
-        // After the corner is updated, or snapping uses the corner from before the drag.
-        MiniplayerHorizontalDragAnimationEndFingerprint.let {
-            val insertIndex = it.instructionMatches.first().index + 1
-
-            it.method.addInstructions(
-                insertIndex,
+        if (is_21_42_or_greater) {
+            // All the ways to leave the miniplayer off screen end here, also those of the second controller.
+            MiniplayerOffscreenPlaybackFingerprint.method.addInstructions(
+                0,
                 """
+                    if-eqz p1, :pause_playback_with_horizontal_drag
                     invoke-static { }, $EXTENSION_CLASS->pausePlaybackWithHorizontalDrag()Z
-                    move-result t0
-                    if-eqz t0, :pause_playback_with_horizontal_drag
+                    move-result v0
+                    if-eqz v0, :pause_playback_with_horizontal_drag
                     return-void
                     :pause_playback_with_horizontal_drag
                     nop
                 """
             )
+        } else {
+            // After the corner is updated, or snapping uses the corner from before the drag.
+            MiniplayerHorizontalDragAnimationEndFingerprint.let {
+                val insertIndex = it.instructionMatches.first().index + 1
+
+                it.method.addInstructions(
+                    insertIndex,
+                    """
+                        invoke-static { }, $EXTENSION_CLASS->pausePlaybackWithHorizontalDrag()Z
+                        move-result t0
+                        if-eqz t0, :pause_playback_with_horizontal_drag
+                        return-void
+                        :pause_playback_with_horizontal_drag
+                        nop
+                    """
+                )
+            }
         }
 
         MiniplayerHorizontalRepositionFingerprint.method.apply {
@@ -668,6 +736,12 @@ val miniplayerPatch = patch(
             0,
             "invoke-static { p1 }, $EXTENSION_CLASS->" +
                     "enableOffScreenMiniplayerButtonPressed(Landroid/view/MotionEvent;)V"
+        )
+
+        NextGenWatchLayoutOnLayoutFingerprint.method.addInstruction(
+            0,
+            "invoke-static/range { p0 .. p0 }, Lapp/morphe/extension/youtube/patches/MiniplayerTabGlassPatch;->" +
+                    "onWatchLayout(Landroid/view/ViewGroup;)V"
         )
 
         // endregion
@@ -751,6 +825,23 @@ val miniplayerPatch = patch(
                     "invoke-static { v$register }, $MINIMAL_EXTENSION_CLASS->" +
                             "setLegacyControls(Landroid/view/ViewGroup;)V"
                 )
+            }
+        }
+
+        if (is_21_44_or_greater) {
+            MiniplayerControlsCreationFingerprint.let {
+                it.method.apply {
+                    val index = it.instructionMatches[1].index
+                    val register = getInstruction<OneRegisterInstruction>(index).registerA
+
+                    addInstructions(
+                        index,
+                        """
+                            invoke-static { v$register }, $MINIMAL_EXTENSION_CLASS->skipLegacyControls(Z)Z
+                            move-result v$register
+                        """
+                    )
+                }
             }
         }
 
@@ -867,6 +958,34 @@ val miniplayerPatch = patch(
                     "invoke-static { v$videoRect }, $MINIMAL_EXTENSION_CLASS->" +
                             "applyVideoRect(Landroid/graphics/Rect;)V"
                 )
+            }
+        }
+
+        // The second controller has a single method for the position of the player and of the video.
+        if (is_21_44_or_greater) {
+            MiniplayerSecondControllerBoundsFingerprint.let {
+                it.classDef.addPatchInterface(MINIMAL_BOUNDS_INTERFACE, "patch_setBounds", it.method)
+
+                it.method.apply {
+                    val videoRectField = it.instructionMatches[2].fieldReference
+
+                    addInstructionsAtControlFlowLabel(
+                        it.instructionMatches[6].index,
+                        """
+                            iget-object t0, p0, $videoRectField
+                            invoke-static { t0 }, $MINIMAL_EXTENSION_CLASS->applyVideoRect(Landroid/graphics/Rect;)V
+                        """
+                    )
+
+                    addInstructions(
+                        0,
+                        """
+                            invoke-static { p0 }, $MINIMAL_EXTENSION_CLASS->setBoundsController($MINIMAL_BOUNDS_INTERFACE)V
+                            invoke-static { p1 }, $MINIMAL_EXTENSION_CLASS->getMinimalBarBounds(Landroid/graphics/Rect;)Landroid/graphics/Rect;
+                            move-result-object p1
+                        """
+                    )
+                }
             }
         }
 

@@ -10,8 +10,6 @@ package app.morphe.extension.reddit.settings.preference;
 import static app.morphe.extension.shared.StringRef.str;
 
 import android.content.Context;
-import android.preference.Preference;
-import android.preference.PreferenceManager;
 
 import androidx.annotation.Nullable;
 
@@ -25,6 +23,7 @@ import app.morphe.extension.reddit.patches.GlassNavigationBarPatch;
 import app.morphe.extension.reddit.patches.GlassNavigationBarPatch.GlassStrength;
 import app.morphe.extension.reddit.patches.GlassNavigationBarPatch.GlassStyle;
 import app.morphe.extension.reddit.patches.HighContrastNavigationButtonsPatch;
+import app.morphe.extension.reddit.patches.TabStylePatch.TabStyle;
 import app.morphe.extension.reddit.settings.Settings;
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.ResourceUtils;
@@ -32,7 +31,7 @@ import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.settings.Setting;
 import app.morphe.extension.shared.settings.preference.AbstractPreferenceFragment;
 import app.morphe.extension.shared.settings.preference.CustomDialogListPreference;
-import app.morphe.extension.shared.settings.preference.SettingsChangeListener;
+import app.morphe.extension.shared.settings.preference.SelfUpdatingPreference;
 
 /**
  * Sets the glass navigation bar settings and {@link Settings#HIGH_CONTRAST_NAVIGATION_BUTTONS}
@@ -42,7 +41,7 @@ import app.morphe.extension.shared.settings.preference.SettingsChangeListener;
  * if they match none, so it stays correct however the settings change, such as by an import.
  */
 @SuppressWarnings("deprecation")
-public final class GlassNavigationBarPresetPreference extends Preference {
+public final class GlassNavigationBarPresetPreference extends SelfUpdatingPreference {
 
     private record PresetValue<T>(Setting<T> setting, T value) {
     }
@@ -141,6 +140,11 @@ public final class GlassNavigationBarPresetPreference extends Preference {
             for (Setting<?> setting : PRESET_SETTINGS) {
                 save(setting);
             }
+            if (GlassNavigationBarPatch.isSearchButtonSupported()
+                    && valueFor(Settings.GLASS_NAVIGATION_BAR_SEARCH_BUTTON)
+                    && Settings.TAB_STYLE.get() == TabStyle.REDDIT) {
+                Settings.TAB_STYLE.save(TabStyle.GLASS);
+            }
             AbstractPreferenceFragment.setRestartNeeded();
         }
 
@@ -209,27 +213,12 @@ public final class GlassNavigationBarPresetPreference extends Preference {
     private final CharSequence[] entries = ResourceUtils.getStringArray(KEY + "_entries");
     private final CharSequence[] entryValues = ResourceUtils.getStringArray(KEY + "_entry_values");
 
-    private final SettingsChangeListener listener = new SettingsChangeListener(this::updateSummary);
-
     public GlassNavigationBarPresetPreference(Context context) {
         super(context);
         // Not a setting key, but the settings search needs one.
         setKey(KEY);
         setTitle(str(KEY + "_title"));
         setPersistent(false);
-    }
-
-    @Override
-    protected void onAttachedToHierarchy(PreferenceManager preferenceManager) {
-        super.onAttachedToHierarchy(preferenceManager);
-        updateSummary();
-        listener.register();
-    }
-
-    @Override
-    protected void onPrepareForRemoval() {
-        super.onPrepareForRemoval();
-        listener.unregister();
     }
 
     @Override
@@ -279,12 +268,13 @@ public final class GlassNavigationBarPresetPreference extends Preference {
                     } else {
                         saveCurrentPreset();
                     }
-                    updateSummary();
+                    updateUI();
                 }
         ).show();
     }
 
-    private void updateSummary() {
+    @Override
+    protected void updateUI() {
         String current = currentValue(savedPreset());
         if (MY_PRESET_VALUE.equals(current)) {
             setSummary(str(KEY + "_entry_my_preset"));

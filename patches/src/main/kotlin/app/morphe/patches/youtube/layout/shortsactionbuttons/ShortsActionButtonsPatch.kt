@@ -8,13 +8,17 @@
 package app.morphe.patches.youtube.layout.shortsactionbuttons
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.util.addPatchInterface
+import app.morphe.patcher.util.getMutableMethod
 import app.morphe.patcher.util.returnEarly
 import app.morphe.patches.shared.misc.settings.preference.SwitchPreference
 import app.morphe.patches.youtube.layout.hide.shorts.ShortsPlayerViewCreatedFingerprint
 import app.morphe.patches.youtube.misc.extension.sharedExtensionPatch
+import app.morphe.patches.youtube.misc.litho.rendernext.renderNextHookPatch
 import app.morphe.patches.youtube.misc.playservice.is_21_20_or_greater
+import app.morphe.patches.youtube.misc.playservice.is_21_23_or_greater
 import app.morphe.patches.youtube.misc.playservice.versionCheckPatch
 import app.morphe.patches.youtube.misc.settings.PreferenceScreen
 import app.morphe.patches.youtube.misc.settings.settingsPatch
@@ -45,7 +49,7 @@ internal val shortsActionButtonsLayoutPatch = patch {
 @Suppress("unused")
 val shortsActionButtonsPatch = patch(
     name = "Shorts action buttons",
-    description = "Adds Clear Screen and Download buttons to the Shorts player. " +
+    description = "Adds Clear Screen and Download buttons and the view count to the Shorts player. " +
         "The Clear Screen button works with YouTube 21.20 and newer.",
 ) {
     dependsOn(
@@ -54,6 +58,7 @@ val shortsActionButtonsPatch = patch(
         videoInformationPatch,
         versionCheckPatch,
         shortsActionButtonsLayoutPatch,
+        renderNextHookPatch,
     )
 
     compatibleWith(COMPATIBILITY_YOUTUBE)
@@ -65,7 +70,7 @@ val shortsActionButtonsPatch = patch(
 
         // Older versions have no clear screen.
         if (is_21_20_or_greater) {
-            PreferenceScreen.SHORTS_PLAYER.addPreferences(
+            PreferenceScreen.SHORTS_PLAYER_OVERLAY.addPreferences(
                 SwitchPreference("morphe_shorts_clear_screen_button"),
             )
 
@@ -112,8 +117,30 @@ val shortsActionButtonsPatch = patch(
 
         // endregion
 
-        PreferenceScreen.SHORTS_PLAYER.addPreferences(
+        // region Saved Shorts.
+
+        // Older versions do not show the saved Shorts this way.
+        if (is_21_23_or_greater) {
+            ShowSavedShortFingerprint.instructionMatches.first().methodReference
+                .getMutableMethod().addInstructionsWithLabels(
+                    0,
+                    """
+                        invoke-static { }, $EXTENSION_CLASS->hideSavedShort()Z
+                        move-result v0
+                        if-eqz v0, :show
+                        const/4 v0, 0x0
+                        return v0
+                        :show
+                        nop
+                    """
+                )
+        }
+
+        // endregion
+
+        PreferenceScreen.SHORTS_PLAYER_BUTTONS.addPreferences(
             SwitchPreference("morphe_shorts_download_action_button"),
+            SwitchPreference("morphe_shorts_view_count", summary = true),
         )
     }
 }

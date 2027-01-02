@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -53,13 +54,7 @@ final class SonosSoapClient {
      */
     static void playStream(SonosDevice device, String streamUrl, @Nullable TrackInfo track) {
         executor.execute(() -> {
-            final String setUri = "<u:SetAVTransportURI xmlns:u=\"" + AV_TRANSPORT + "\">"
-                    + "<InstanceID>0</InstanceID>"
-                    + "<CurrentURI>" + escapeXml(streamUrl) + "</CurrentURI>"
-                    + "<CurrentURIMetaData>" + (track == null ? "" : escapeXml(didl(streamUrl, track)))
-                    + "</CurrentURIMetaData>"
-                    + "</u:SetAVTransportURI>";
-            if (send(device.avTransportControlUrl(), AV_TRANSPORT, "SetAVTransportURI", setUri) == null) {
+            if (sendStream(device, "SetAVTransportURI", "CurrentURI", streamUrl, track) == null) {
                 Utils.showToastLong(str("morphe_music_casting_connection_failed", device.name()));
                 return;
             }
@@ -74,6 +69,30 @@ final class SonosSoapClient {
             send(device.avTransportControlUrl(), AV_TRANSPORT, "Play",
                     "<u:Play xmlns:u=\"" + AV_TRANSPORT + "\"><InstanceID>0</InstanceID><Speed>1</Speed></u:Play>");
         });
+    }
+
+    /**
+     * Gives the speaker the stream to play once the current one ends. Blocks until it answers.
+     *
+     * @return If the speaker accepted the stream. Support for this action is optional in UPnP.
+     */
+    static boolean setNextStream(SonosDevice device, String streamUrl, @Nullable TrackInfo track) {
+        return runAndWait(() -> sendStream(device, "SetNextAVTransportURI", "NextURI", streamUrl, track)) != null;
+    }
+
+    /**
+     * @return The response body, or null if the request failed.
+     */
+    @Nullable
+    private static String sendStream(SonosDevice device, String action, String uriTag, String streamUrl,
+                                     @Nullable TrackInfo track) {
+        return send(device.avTransportControlUrl(), AV_TRANSPORT, action,
+                "<u:" + action + " xmlns:u=\"" + AV_TRANSPORT + "\">"
+                        + "<InstanceID>0</InstanceID>"
+                        + "<" + uriTag + ">" + escapeXml(streamUrl) + "</" + uriTag + ">"
+                        + "<" + uriTag + "MetaData>" + (track == null ? "" : escapeXml(didl(streamUrl, track)))
+                        + "</" + uriTag + "MetaData>"
+                        + "</u:" + action + ">");
     }
 
     static void stop(SonosDevice device) {
@@ -97,10 +116,20 @@ final class SonosSoapClient {
      */
     @Nullable
     static Integer getVolume(SonosDevice device) {
+        return runAndWait(() -> readVolume(device));
+    }
+
+    /**
+     * Runs the command after those that are still queued, and blocks until it is done.
+     *
+     * @return The result of the command, or null if it failed.
+     */
+    @Nullable
+    private static <T> T runAndWait(Callable<T> command) {
         try {
-            return executor.submit(() -> readVolume(device)).get();
+            return executor.submit(command).get();
         } catch (ExecutionException ex) {
-            Logger.printException(() -> "getVolume failure", ex);
+            Logger.printException(() -> "runAndWait failure", ex);
             return null;
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
@@ -110,11 +139,11 @@ final class SonosSoapClient {
 
     @Nullable
     private static Integer readVolume(SonosDevice device) {
-        final String response = send(device.renderingControlUrl(), RENDERING_CONTROL, "GetVolume",
+        String response = send(device.renderingControlUrl(), RENDERING_CONTROL, "GetVolume",
                 "<u:GetVolume xmlns:u=\"" + RENDERING_CONTROL + "\">"
                         + "<InstanceID>0</InstanceID><Channel>Master</Channel>"
                         + "</u:GetVolume>");
-        final String volume = extractTag(response, "CurrentVolume");
+        String volume = extractTag(response, "CurrentVolume");
         if (volume == null) {
             return null;
         }
@@ -134,7 +163,7 @@ final class SonosSoapClient {
      */
     @Nullable
     static String getTransportState(SonosDevice device) {
-        final String response = send(device.avTransportControlUrl(), AV_TRANSPORT, "GetTransportInfo",
+        String response = send(device.avTransportControlUrl(), AV_TRANSPORT, "GetTransportInfo",
                 "<u:GetTransportInfo xmlns:u=\"" + AV_TRANSPORT + "\"><InstanceID>0</InstanceID></u:GetTransportInfo>");
         return extractTag(response, "CurrentTransportState");
     }
@@ -146,7 +175,7 @@ final class SonosSoapClient {
      */
     @Nullable
     static String getSourceUri(SonosDevice device) {
-        final String response = send(device.avTransportControlUrl(), AV_TRANSPORT, "GetMediaInfo",
+        String response = send(device.avTransportControlUrl(), AV_TRANSPORT, "GetMediaInfo",
                 "<u:GetMediaInfo xmlns:u=\"" + AV_TRANSPORT + "\"><InstanceID>0</InstanceID></u:GetMediaInfo>");
         return extractTag(response, "CurrentURI");
     }
@@ -158,15 +187,15 @@ final class SonosSoapClient {
      */
     @Nullable
     static Double getPlayedSeconds(SonosDevice device) {
-        final String response = send(device.avTransportControlUrl(), AV_TRANSPORT, "GetPositionInfo",
+        String response = send(device.avTransportControlUrl(), AV_TRANSPORT, "GetPositionInfo",
                 "<u:GetPositionInfo xmlns:u=\"" + AV_TRANSPORT + "\"><InstanceID>0</InstanceID></u:GetPositionInfo>");
-        final String relTime = extractTag(response, "RelTime");
+        String relTime = extractTag(response, "RelTime");
         if (relTime == null) {
             return null;
         }
 
         // H:MM:SS
-        final String[] parts = relTime.split(":");
+        String[] parts = relTime.split(":");
         if (parts.length != 3) {
             return null;
         }
@@ -197,7 +226,7 @@ final class SonosSoapClient {
      */
     @Nullable
     private static String send(String controlUrl, String service, String action, String body) {
-        final String envelope = "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
+        String envelope = "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
                 + "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\""
                 + " s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">"
                 + "<s:Body>" + body + "</s:Body>"
@@ -237,7 +266,7 @@ final class SonosSoapClient {
             return null;
         }
 
-        final String startTag = "<" + tag + ">";
+        String startTag = "<" + tag + ">";
         final int start = xml.indexOf(startTag);
         if (start < 0) {
             return null;

@@ -24,13 +24,20 @@ import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 
+internal const val EDGE_TO_EDGE_TOP_BAR_FEATURE_FLAG = 45400535L
+
+/**
+ * Lays out the Shorts player and the feeds for the edge to edge top bar.
+ */
+internal const val EDGE_TO_EDGE_PAGES_FEATURE_FLAG = 45686740L
+
 /**
  * Draws the top bars behind the status bar. 21.29 and older read it with a single
  * accessor method, newer targets read it inline in every class that uses it.
  */
 internal object EdgeToEdgeTopBarFeatureFlagFingerprint : Fingerprint(
     filters = listOf(
-        literal(45400535L)
+        literal(EDGE_TO_EDGE_TOP_BAR_FEATURE_FLAG)
     )
 )
 
@@ -133,7 +140,8 @@ internal object SystemUiVisibilityChangedFingerprint : Fingerprint(
 
 /**
  * Sends a copy of the system window insets to the views that lay out below the status bar,
- * together with the view the insets are read from.
+ * together with the view the insets are read from. The insets are sent to the subject
+ * of the third instruction match.
  */
 internal object SystemWindowInsetsChangedFingerprint : Fingerprint(
     accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
@@ -146,7 +154,14 @@ internal object SystemWindowInsetsChangedFingerprint : Fingerprint(
             definingClass = "this",
             type = "Landroid/view/View;",
             location = MatchAfterImmediately()
-        )
+        ),
+        fieldAccess(opcode = Opcode.IGET_OBJECT, definingClass = "this"),
+        methodCall(
+            opcode = Opcode.INVOKE_VIRTUAL,
+            parameters = listOf("Ljava/lang/Object;"),
+            returnType = "V"
+        ),
+        opcode(Opcode.RETURN_VOID, location = MatchAfterImmediately())
     )
 )
 
@@ -188,6 +203,19 @@ internal val stableInsetsField: FieldReference
     }
 
 /**
+ * Shows the dialog with the live chat input field, which is drawn above the keyboard.
+ */
+internal object LiveChatInputDialogShowFingerprint : Fingerprint(
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
+    returnType = "V",
+    parameters = listOf(),
+    filters = listOf(
+        methodCall(smali = "Landroid/app/Dialog;->show()V"),
+        string("live-chat-message-input")
+    )
+)
+
+/**
  * Insets of the player overlays in fullscreen and in multi-window, on each side the largest of
  * the display cutout and the stable insets, and with 21.25+ also of the system window insets.
  */
@@ -198,5 +226,29 @@ internal object PlayerOverlaysInsetsFingerprint : Fingerprint(
         methodCall(smali = "Ljava/lang/Math;->max(II)I"),
         methodCall(smali = "Landroid/graphics/Rect;-><init>(IIII)V"),
         methodCall(smali = "Landroid/graphics/Rect;->set(Landroid/graphics/Rect;)V")
+    )
+)
+
+/**
+ * Constructor of the class of [PlayerOverlaysInsetsFingerprint]. Twice it reads the insets
+ * that the views of the player are given, of the first and last instruction matches. 20.51+.
+ * 20.26 reads them only with the edge to edge top bar, and otherwise the subject
+ * of [SystemWindowInsetsChangedFingerprint], of the class of the fourth instruction match.
+ */
+internal object PlayerOverlaysInsetsConstructorFingerprint : Fingerprint(
+    classFingerprint = PlayerOverlaysInsetsFingerprint,
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.CONSTRUCTOR),
+    returnType = "V",
+    filters = listOf(
+        methodCall(opcode = Opcode.INVOKE_VIRTUAL, parameters = listOf(), returnType = "Ljava/lang/Object;"),
+        opcode(Opcode.MOVE_RESULT_OBJECT, location = MatchAfterImmediately()),
+        opcode(Opcode.CHECK_CAST, location = MatchAfterImmediately()),
+        fieldAccess(
+            opcode = Opcode.IGET_OBJECT,
+            definingClass = { SystemWindowInsetsChangedFingerprint.originalClassDef.type }
+        ),
+        methodCall(opcode = Opcode.INVOKE_VIRTUAL, parameters = listOf(), returnType = "Ljava/lang/Object;"),
+        opcode(Opcode.MOVE_RESULT_OBJECT, location = MatchAfterImmediately()),
+        opcode(Opcode.CHECK_CAST, location = MatchAfterImmediately())
     )
 )

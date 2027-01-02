@@ -11,14 +11,12 @@ import static app.morphe.extension.shared.StringRef.str;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.InsetDrawable;
 import android.os.Bundle;
-import android.preference.Preference;
 import android.util.AttributeSet;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
@@ -45,11 +43,12 @@ import java.util.Objects;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.settings.BooleanSetting;
 import app.morphe.extension.shared.settings.IntegerSetting;
-import app.morphe.extension.shared.settings.Setting;
 import app.morphe.extension.shared.settings.StringSetting;
 import app.morphe.extension.shared.settings.preference.AbstractPreferenceFragment;
 import app.morphe.extension.shared.settings.preference.SeekBarPreference;
+import app.morphe.extension.shared.settings.preference.SettingsPreviewPreference;
 import app.morphe.extension.shared.theme.ThemeUtils;
+import app.morphe.extension.shared.ui.AccessibilityActions;
 import app.morphe.extension.shared.ui.CustomDialog;
 import app.morphe.extension.shared.ui.Dim;
 import app.morphe.extension.youtube.patches.LegacyPlayerControlsPatch;
@@ -57,6 +56,7 @@ import app.morphe.extension.youtube.settings.Settings;
 import app.morphe.extension.youtube.videoplayer.PlayerButton;
 import app.morphe.extension.youtube.videoplayer.PlayerButtonsLayout;
 import app.morphe.extension.youtube.videoplayer.PlayerButtonsLayout.Edge;
+import app.morphe.extension.youtube.videoplayer.PlayerIconTint;
 import app.morphe.extension.youtube.videoplayer.PlayerIcons;
 import app.morphe.extension.youtube.videoplayer.PlayerOverlayButton;
 
@@ -65,7 +65,7 @@ import app.morphe.extension.youtube.videoplayer.PlayerOverlayButton;
  * Only has the buttons that are turned on.
  */
 @SuppressWarnings({"unused", "deprecation"})
-public final class PlayerButtonsLayoutPreference extends Preference {
+public final class PlayerButtonsLayoutPreference extends SettingsPreviewPreference {
 
     // Preferences are compared by subtracting the order, which must not overflow.
     private static final int PINNED_TO_TOP_ORDER = -10_000;
@@ -75,8 +75,6 @@ public final class PlayerButtonsLayoutPreference extends Preference {
 
     public PlayerButtonsLayoutPreference(Context context, AttributeSet attrs) {
         super(context, attrs);
-        setSelectable(false);
-        setPersistent(false);
     }
 
     /**
@@ -88,21 +86,14 @@ public final class PlayerButtonsLayoutPreference extends Preference {
         super.setOrder(getOrder() == DEFAULT_ORDER ? order : PINNED_TO_TOP_ORDER);
     }
 
-    @SuppressLint("MissingSuperCall")
     @Override
-    protected View onCreateView(ViewGroup parent) {
-        Context context = getContext();
+    protected View createView(Context context) {
         playerView = new PlayerView(context, getSummary());
-
-        FrameLayout container = new FrameLayout(context);
-        container.setPadding(Dim.dp16, Dim.dp8, Dim.dp16, Dim.dp8);
-        container.addView(playerView);
-        return container;
+        return createRow(playerView, ViewGroup.LayoutParams.WRAP_CONTENT);
     }
 
     @Override
-    protected void onBindView(View view) {
-        super.onBindView(view);
+    protected void refresh() {
         if (playerView != null) {
             playerView.refresh();
         }
@@ -192,18 +183,6 @@ public final class PlayerButtonsLayoutPreference extends Preference {
         private float dragOffsetX;
         private float dragOffsetY;
 
-        /**
-         * Buttons appear when they are turned on below the picture. Kept in a field,
-         * because the preferences only hold a weak reference.
-         */
-        private final SharedPreferences.OnSharedPreferenceChangeListener settingsListener =
-                (preferences, key) -> {
-                    // The layout itself only changes here, where it is already refreshed.
-                    if (!setting.key.equals(key)) {
-                        post(this::refresh);
-                    }
-                };
-
         PlayerView(Context context, CharSequence hint) {
             super(context);
             this.hint = hint;
@@ -246,18 +225,6 @@ public final class PlayerButtonsLayoutPreference extends Preference {
             // The seekbar leaves less space at the bottom.
             centerParams.bottomMargin = SEEKBAR_BOTTOM_MARGIN;
             addView(center, centerParams);
-        }
-
-        @Override
-        protected void onAttachedToWindow() {
-            super.onAttachedToWindow();
-            Setting.preferences.preferences.registerOnSharedPreferenceChangeListener(settingsListener);
-        }
-
-        @Override
-        protected void onDetachedFromWindow() {
-            Setting.preferences.preferences.unregisterOnSharedPreferenceChangeListener(settingsListener);
-            super.onDetachedFromWindow();
         }
 
         /**
@@ -314,7 +281,6 @@ public final class PlayerButtonsLayoutPreference extends Preference {
 
         private void reset() {
             save(setting.defaultValue);
-            refresh();
         }
 
         private void save(String newValue) {
@@ -334,12 +300,12 @@ public final class PlayerButtonsLayoutPreference extends Preference {
             view.setScaleType(ImageView.ScaleType.FIT_CENTER);
             addCircle(view, ICON_PADDING);
             view.setImageResource(iconId);
-            view.setColorFilter(Color.WHITE);
+            view.setColorFilter(PlayerIconTint.color());
             return view;
         }
 
         private View createButtonView(PlayerButton button) {
-            final View view;
+            View view;
             if (button.iconBaseName != null) {
                 view = createIconView(button.getIconId());
             } else {
@@ -360,14 +326,17 @@ public final class PlayerButtonsLayoutPreference extends Preference {
             }
 
             view.setContentDescription(str(switch (button) {
-                // Turned on by the setting of the whole feature, which has no title of its own.
+                // Turned on by a setting that has no title of its own.
                 case NICONICO_COMMENTS -> "morphe_niconico_comments_screen_title";
                 case VOICE_OVER_TRANSLATION -> "morphe_vot_screen_title";
                 case NATIVE_AUTOPLAY -> "morphe_player_buttons_layout_autoplay";
                 case CAST -> "morphe_player_buttons_layout_cast";
                 case CAPTIONS -> "morphe_youtube_builtin_captions_title";
                 case SETTINGS -> "morphe_player_buttons_layout_settings";
-                default -> button.setting().key + "_title";
+                case FULLSCREEN_VIDEO_SCALE -> "morphe_fullscreen_video_scale_button_title";
+                case PLAYBACK_SPEED -> "morphe_playback_speed_dialog_button_title";
+                case VIDEO_QUALITY -> "morphe_video_quality_dialog_button_title";
+                default -> button.setting.key + "_title";
             }));
             view.setFocusable(true);
             view.setAccessibilityDelegate(new MoveActionsDelegate(button));
@@ -463,10 +432,12 @@ public final class PlayerButtonsLayoutPreference extends Preference {
         }
 
         /**
-         * Only the bottom buttons have a circle behind them, and a button gets or loses it when it is moved.
+         * The top buttons have a circle behind them only if turned on, so a button gets or loses it when it is moved.
          */
         private static void updateCircle(View view, boolean isTop) {
-            view.getBackground().setTint(isTop ? Color.TRANSPARENT : getButtonBackgroundColor());
+            view.getBackground().setTint(isTop && !Settings.PLAYER_TOP_BUTTONS_BACKGROUND.get()
+                    ? Color.TRANSPARENT
+                    : getButtonBackgroundColor());
         }
 
         private void placeAppButtons(boolean animate) {
@@ -715,10 +686,14 @@ public final class PlayerButtonsLayoutPreference extends Preference {
          * Screen readers cannot drag, and move the buttons with actions instead.
          */
         private final class MoveActionsDelegate extends AccessibilityDelegate {
-            private static final int FIRST_ACTION_ID = 0x00FF0000;
+            private static final int FIRST_ACTION_ID = AccessibilityActions.FIRST_ID;
             private static final int PREVIOUS = FIRST_ACTION_ID;
             private static final int NEXT = FIRST_ACTION_ID + 1;
             private static final int MOVE_TO_EDGE = FIRST_ACTION_ID + 2;
+
+            private void addAction(AccessibilityNodeInfo info, int id, String name) {
+                AccessibilityActions.add(info, id, str(name));
+            }
 
             private final PlayerButton button;
 
@@ -750,10 +725,6 @@ public final class PlayerButtonsLayoutPreference extends Preference {
                         });
                     }
                 }
-            }
-
-            private void addAction(AccessibilityNodeInfo info, int id, String stringName) {
-                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(id, str(stringName)));
             }
 
             @Override

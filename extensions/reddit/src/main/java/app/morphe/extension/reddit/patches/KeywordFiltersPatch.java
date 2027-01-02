@@ -21,6 +21,7 @@ import java.util.regex.Pattern;
 
 import app.morphe.extension.reddit.settings.Settings;
 import app.morphe.extension.reddit.utils.ListFilters;
+import app.morphe.extension.reddit.utils.PostIds;
 import app.morphe.extension.reddit.utils.RegexFilters;
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
@@ -35,7 +36,9 @@ import app.morphe.extension.shared.Utils;
  * Reddit opens a modern feed post from a list of {@link Link} that it creates after the feed
  * is processed. A post that the feed shows must stay in that list, or the post fails to open.
  * The links also have texts that the feed does not show, such as the text of NSFW posts.
- * These texts are saved by link id too, and hide the post the next time the feed is processed.
+ * These texts are saved by link id too. {@link PostDetailsPatch} loads the links of a feed page
+ * before the page is shown. A post whose link is loaded later is hidden the next time the feed
+ * is processed.
  */
 @SuppressWarnings("unused")
 public final class KeywordFiltersPatch {
@@ -45,8 +48,6 @@ public final class KeywordFiltersPatch {
     public interface FeedElement {
         String getLinkId();
     }
-
-    private static final String POST_ID_PREFIX = "t3_";
 
     private static final int TITLE = 0;
     private static final int TRANSLATED_TITLE = 1;
@@ -89,10 +90,6 @@ public final class KeywordFiltersPatch {
         return false;  // Modified during patching.
     }
 
-    private static String getFullId(String linkId) {
-        return linkId.startsWith(POST_ID_PREFIX) ? linkId : POST_ID_PREFIX + linkId;
-    }
-
     private static void setText(FeedElement element, int textIndex, @Nullable String text) {
         setText(element.getLinkId(), textIndex, text);
     }
@@ -102,7 +99,7 @@ public final class KeywordFiltersPatch {
         if (linkId == null || text == null || FILTERS.getPatterns().isEmpty()) return;
 
         synchronized (POSTS) {
-            getPost(getFullId(linkId)).texts[textIndex] = text;
+            getPost(PostIds.withPrefix(linkId)).texts[textIndex] = text;
         }
     }
 
@@ -254,10 +251,14 @@ public final class KeywordFiltersPatch {
             List<Pattern> patterns = FILTERS.getPatterns();
             if (patterns.isEmpty()) return elements;
 
+            // The full posts have the text that the feed does not show.
+            PostDetailsPatch.load(elements, element ->
+                    element instanceof FeedElement feedElement ? feedElement.getLinkId() : null);
+
             return ListFilters.removeIf(elements, element -> {
                 if (element instanceof FeedElement feedElement) {
                     String linkId = feedElement.getLinkId();
-                    if (linkId != null && isPostFiltered(patterns, getFullId(linkId))) {
+                    if (linkId != null && isPostFiltered(patterns, PostIds.withPrefix(linkId))) {
                         Logger.printDebug(() -> "Hiding post: " + linkId);
                         return true;
                     }
@@ -275,7 +276,7 @@ public final class KeywordFiltersPatch {
         if (linkId == null) return false;
 
         synchronized (POSTS) {
-            Post post = POSTS.get(getFullId(linkId));
+            Post post = POSTS.get(PostIds.withPrefix(linkId));
             return post != null && post.shown;
         }
     }
@@ -284,7 +285,7 @@ public final class KeywordFiltersPatch {
         if (linkId == null) return;
 
         synchronized (POSTS) {
-            getPost(getFullId(linkId)).shown = true;
+            getPost(PostIds.withPrefix(linkId)).shown = true;
         }
     }
 

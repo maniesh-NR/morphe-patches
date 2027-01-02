@@ -54,7 +54,7 @@ public final class ExportDownloadButton {
             }
 
             // The menus of the downloads list have no video id, but they have a delete item.
-            final String videoId = menuVideoId.isEmpty()
+            String videoId = menuVideoId.isEmpty()
                     && FlyoutUtils.hasVisibleFlyoutButton(DELETE_DOWNLOAD_BUTTON)
                     ? FlyoutUtils.getFlyoutThumbnailVideoId()
                     : menuVideoId;
@@ -69,6 +69,7 @@ public final class ExportDownloadButton {
             return FlyoutUtils.addFlyoutButton(
                     flyoutPanel,
                     exportIcon,
+                    "morphe_export_download_flyout_title",
                     str("morphe_export_download_flyout_title"),
                     v -> {
                         FlyoutUtils.dismissFlyout();

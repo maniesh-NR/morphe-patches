@@ -10,12 +10,16 @@ package app.morphe.extension.music.patches.lyrics.requests;
 import androidx.annotation.Nullable;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
+import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicLong;
 
 import app.morphe.extension.music.patches.lyrics.model.CreditLink;
 import app.morphe.extension.music.patches.lyrics.model.Lyrics;
@@ -23,9 +27,12 @@ import app.morphe.extension.music.patches.lyrics.model.LyricsLine;
 import app.morphe.extension.music.patches.lyrics.model.TrackInfo;
 import app.morphe.extension.music.patches.lyrics.model.Word;
 import app.morphe.extension.music.patches.lyrics.parsers.LRCParser;
+import app.morphe.extension.music.patches.lyrics.parsers.LyricsFileFormat;
+import app.morphe.extension.music.patches.lyrics.parsers.TTMLGenerator;
 import app.morphe.extension.music.patches.lyrics.parsers.TTMLParser;
 import app.morphe.extension.music.settings.Settings;
 import app.morphe.extension.shared.Logger;
+import app.morphe.extension.shared.utils.JsonUtils;
 
 /**
  * SpicyLyrics, the community synced lyrics database.
@@ -41,18 +48,41 @@ public final class SpicyLyricsProvider implements LyricsProvider {
     private static final String API_BASE = "https://api.spicylyrics.org/v1/lyrics/";
     private static final String RMM_LYRICS = "https://lyrics.rmmreviv.al/lyrics?id=";
 
+    private static final String PROVIDER_ID = "SpicyLyrics";
     private static final String DISPLAY_NAME = "Spicy Lyrics";
-    private static final String DISPLAY_NAME_VIA = "Spicy Lyrics (via %s)";
+    private static final String DISPLAY_NAME_VIA = DISPLAY_NAME + " (via %s)";
+    private static final String RMM_DISPLAY_NAME = "RMM Revival";
 
     private static final int READ_TIMEOUT_MS = 20_000;
     private static final int HIGH_MATCH_SCORE = 10;
 
-    static String lrcFormat(List<LyricsLine> lines) {
-        StringBuilder sb = new StringBuilder();
-        for (LyricsLine line : lines) {
-            sb.append(LRCParser.formatLine(line)).append('\n');
+    /** RMM Revival does not say how often it can be asked. */
+    private static final long RMM_THROTTLE_MS = 1000;
+    private static final AtomicLong lastRmmRequestTime = new AtomicLong();
+
+    /** Gives lyrics that were not served as a text of their own a raw format the cache can reread. */
+    private static Lyrics asTtml(Lyrics parsed) {
+        String ttml = TTMLGenerator.generate(parsed, null, null, null, null, null, null,
+                LyricsFileFormat.UNCHANGED);
+        if (ttml == null) return parsed;
+        return new Lyrics(parsed.lines(), parsed.providerName(), parsed.synced(),
+                parsed.romanization(), parsed.translations(), parsed.romanizations(),
+                parsed.songwriters(), parsed.credits(), ttml, "ttml", parsed.sourceUrl(),
+                parsed.about(), parsed.agentNames());
+    }
+
+    /** Static payloads ship untimed lines in {@code Lines[].Text}. */
+    static List<LyricsLine> parseStaticLines(@Nullable JSONArray lines) {
+        List<LyricsLine> out = new ArrayList<>();
+        if (lines == null) return out;
+        for (JSONObject entry : JsonUtils.objects(lines)) {
+            String text = entry.optString("Text", "").trim();
+            if (!text.isEmpty()) {
+                out.add(new LyricsLine(LyricsLine.NO_TIME, LyricsLine.NO_TIME, text, List.of(),
+                        null, false, false, null));
+            }
         }
-        return sb.toString();
+        return out;
     }
 
     /** A publishable key is the only key type a client may ship. */
@@ -60,116 +90,55 @@ public final class SpicyLyricsProvider implements LyricsProvider {
         return key.startsWith("sl_pk_") && key.length() > 12;
     }
 
-    /**
-     * Public iTunes search, scored with the shared match scale. The official API also accepts an
-     * Apple Music track id, so the same search feeds both the keyed and the keyless path.
-     */
-    private static List<JSONObject> searchItunesCandidates(TrackInfo track) {
-        HttpURLConnection connection = null;
-        try {
-            String term = LyricsRequests.encode(track.title() + " " + track.artist());
-            String url = LyricsRequests.ITUNES_SEARCH_URL + "?term=" + term + "&entity=song&limit=5";
-            connection = LyricsRequests.openConnection(url);
-            final int code = connection.getResponseCode();
-            if (code != 200) {
-                return new ArrayList<>();
-            }
-            JSONObject root = LyricsRequests.parseGzipJsonObject(connection);
-            JSONArray results = root.optJSONArray("results");
-            if (results == null || results.length() == 0) {
-                return new ArrayList<>();
-            }
-
-            final String title = track.title().toLowerCase(Locale.ROOT).trim();
-            final String artist = track.artist().toLowerCase(Locale.ROOT).trim();
-
-            List<ScoredItem> scored = new ArrayList<>();
-            for (int i = 0; i < results.length(); i++) {
-                JSONObject item = results.optJSONObject(i);
-                if (item == null) {
-                    continue;
-                }
-                final long trackId = item.optLong("trackId", 0);
-                if (trackId == 0) {
-                    continue;
-                }
-                String itemTitle = item.optString("trackName", "");
-                String itemArtist = item.optString("artistName", "");
-                int score = LyricsRequests.scoreTrackCandidate(itemTitle, itemArtist,
-                        item.optLong("trackTimeMillis", 0) / 1000, track);
-                if (score < LyricsRequests.SOFT_MIN) {
-                    continue;
-                }
-                boolean exact = !title.isEmpty() && !artist.isEmpty()
-                        && itemTitle.toLowerCase(Locale.ROOT).contains(title)
-                        && itemArtist.toLowerCase(Locale.ROOT).contains(artist);
-                scored.add(new ScoredItem(item, score, exact));
-            }
-
-            scored.sort((a, b) -> {
-                if (a.exact != b.exact) {
-                    return a.exact ? -1 : 1;
-                }
-                return Integer.compare(b.score, a.score);
-            });
-
-            List<JSONObject> ordered = new ArrayList<>(scored.size());
-            for (ScoredItem entry : scored) {
-                ordered.add(entry.item);
-            }
-            return ordered;
-        } catch (Exception ex) {
-            Logger.printDebug(() -> "Could not search iTunes for SpicyLyrics candidates", ex);
-            return new ArrayList<>();
-        } finally {
-            if (connection != null) {
-                connection.disconnect();
-            }
-        }
-    }
-
     @Nullable
-    private static JSONObject fetchJson(String url, @Nullable String key) {
-        HttpURLConnection connection = null;
+    private static JSONObject fetchJson(String url, @Nullable String key) throws IOException, JSONException {
+        HttpURLConnection connection = LyricsRequests.openConnection(url);
         try {
-            connection = LyricsRequests.openConnection(url);
             if (key != null) {
                 connection.setRequestProperty("Authorization", "Bearer " + key);
             }
             connection.setRequestProperty("Accept", "application/json");
             connection.setReadTimeout(READ_TIMEOUT_MS);
-            final int code = connection.getResponseCode();
-            if (code != 200) {
-                if (code != 404) {
-                    Logger.printDebug(() -> "SpicyLyrics request failed: " + code + " for " + url);
-                }
+            if (LyricsRequests.hasFailed("SpicyLyrics", connection)) {
                 return null;
             }
             return LyricsRequests.parseGzipJsonObject(connection);
-        } catch (Exception ex) {
-            Logger.printDebug(() -> "Could not fetch lyrics from " + url, ex);
-            return null;
         } finally {
-            if (connection != null) {
-                connection.disconnect();
-            }
+            connection.disconnect();
         }
     }
 
     /** The official response, or null when the key is missing or the API has no lyrics. */
     @Nullable
-    private static Lyrics fetchOfficial(long trackId, @Nullable String key) {
+    private static Lyrics fetchOfficial(long trackId, @Nullable String key) throws IOException, JSONException {
         if (key == null || key.isEmpty()) {
             return null;
         }
         JSONObject root = fetchJson(API_BASE + trackId, key);
-        JSONObject body = root == null ? null : root.optJSONObject("Body");
+        JSONObject body = JsonUtils.findObject(root, "Body");
         return body == null ? null : buildOfficialLyrics(body);
     }
 
+    /** The response that needs no key, or null when it has no lyrics. */
     @Nullable
-    private static JSONObject fetchRmmJson(long trackId) {
-        return fetchJson(RMM_LYRICS + trackId, null);
+    private static Lyrics fetchFallback(long trackId) throws Exception {
+        HttpURLConnection connection = LyricsRequests.openWithRetry(
+                RMM_DISPLAY_NAME, () -> openRmm(trackId));
+        try {
+            return LyricsRequests.hasFailed(RMM_DISPLAY_NAME, connection)
+                    ? null
+                    : buildFallbackLyrics(LyricsRequests.parseGzipJsonObject(connection));
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private static HttpURLConnection openRmm(long trackId) throws IOException {
+        LyricsRequests.throttle(lastRmmRequestTime, RMM_THROTTLE_MS);
+        HttpURLConnection connection = LyricsRequests.openConnection(RMM_LYRICS + trackId);
+        connection.setRequestProperty("Accept", "application/json");
+        connection.setReadTimeout(READ_TIMEOUT_MS);
+        return connection;
     }
 
     /** SpicyLyrics hands urls over without a scheme, which nothing can open. */
@@ -194,7 +163,7 @@ public final class SpicyLyricsProvider implements LyricsProvider {
 
     @Nullable
     private static String contributorName(@Nullable JSONObject attribution, String field) {
-        JSONObject contributor = attribution == null ? null : attribution.optJSONObject(field);
+        JSONObject contributor = JsonUtils.findObject(attribution, field);
         if (contributor == null) {
             return null;
         }
@@ -204,9 +173,9 @@ public final class SpicyLyricsProvider implements LyricsProvider {
 
     @Nullable
     private static String contributorUrl(@Nullable JSONObject attribution, String field) {
-        JSONObject contributor = attribution == null ? null : attribution.optJSONObject(field);
+        JSONObject contributor = JsonUtils.findObject(attribution, field);
         return contributor == null ? null : usableUrl(
-                LyricsRequests.optString(contributor, "url"));
+                JsonUtils.findString(contributor, "url"));
     }
 
     static String creditWithOptionalLink(String text, @Nullable String url) {
@@ -229,18 +198,8 @@ public final class SpicyLyricsProvider implements LyricsProvider {
     }
 
     @Nullable
-    private static List<String> officialSongwriters(JSONObject body) {
-        JSONArray array = body.optJSONArray("SongWriters");
-        if (array == null || array.length() == 0) {
-            return null;
-        }
-        List<String> names = new ArrayList<>(array.length());
-        for (int i = 0; i < array.length(); i++) {
-            String name = array.optString(i, "").trim();
-            if (!name.isEmpty()) {
-                names.add(name);
-            }
-        }
+    private static List<String> songwriters(@Nullable JSONArray array) {
+        List<String> names = JsonUtils.strings(array);
         return names.isEmpty() ? null : names;
     }
 
@@ -250,13 +209,13 @@ public final class SpicyLyricsProvider implements LyricsProvider {
      */
     private static void appendSyllable(List<Word> words, StringBuilder text, JSONObject syllable,
                                        boolean endsWord) {
-        final String syllableText = syllable.optString("Text", "");
+        String syllableText = syllable.optString("Text", "");
         if (syllableText.isEmpty()) {
             return;
         }
         final long start = Math.round(syllable.optDouble("StartTime", -1) * 1000);
         final long end = Math.round(syllable.optDouble("EndTime", -1) * 1000);
-        final String romaji = LyricsRequests.optString(syllable, "TransliteratedText");
+        String romaji = JsonUtils.findString(syllable, "TransliteratedText");
         words.add(new Word(start, end < start ? LyricsLine.NO_TIME : end,
                 syllableText, romaji, endsWord));
         text.append(syllableText);
@@ -270,9 +229,9 @@ public final class SpicyLyricsProvider implements LyricsProvider {
         if (lead == null) {
             return null;
         }
-        final JSONArray syllables = lead.optJSONArray("Syllables");
-        final List<Word> words = new ArrayList<>();
-        final StringBuilder text = new StringBuilder();
+        JSONArray syllables = lead.optJSONArray("Syllables");
+        List<Word> words = new ArrayList<>();
+        StringBuilder text = new StringBuilder();
         if (syllables != null) {
             for (int i = 0; i < syllables.length(); i++) {
                 JSONObject syllable = syllables.optJSONObject(i);
@@ -312,15 +271,12 @@ public final class SpicyLyricsProvider implements LyricsProvider {
 
     /** Parses the official {@code Body.Content} array into lines with word timing. */
     static List<LyricsLine> parseContent(@Nullable JSONArray content) {
-        List<LyricsLine> lines = new ArrayList<>();
         if (content == null) {
-            return lines;
+            return new ArrayList<>();
         }
-        for (int i = 0; i < content.length(); i++) {
-            JSONObject entry = content.optJSONObject(i);
-            if (entry == null) {
-                continue;
-            }
+        List<List<LyricsLine>> vocals = new ArrayList<>();
+        for (JSONObject entry : JsonUtils.objects(content)) {
+            List<LyricsLine> lines = new ArrayList<>();
             LyricsLine lead = parseVocal(entry.optJSONObject("Lead"), false);
             if (lead != null && !lead.text().trim().isEmpty()) {
                 lines.add(lead);
@@ -334,20 +290,29 @@ public final class SpicyLyricsProvider implements LyricsProvider {
                     }
                 }
             }
+            if (!lines.isEmpty()) {
+                vocals.add(lines);
+            }
         }
-        lines.sort((a, b) -> Long.compare(a.startTimeMs(), b.startTimeMs()));
-        return lines;
+        // A background vocal belongs to the lead before it, even if it is sung ahead of that lead.
+        vocals.sort(Comparator.comparingLong(lines -> lines.get(0).startTimeMs()));
+        List<LyricsLine> sorted = new ArrayList<>();
+        vocals.forEach(sorted::addAll);
+        return sorted;
     }
 
     @Nullable
-    private static Lyrics buildOfficialLyrics(JSONObject body) {
-        final List<LyricsLine> lines = parseContent(body.optJSONArray("Content"));
+    static Lyrics buildOfficialLyrics(JSONObject body) {
+        boolean isStatic = "Static".equals(body.optString("Type"));
+        List<LyricsLine> lines = isStatic
+                ? parseStaticLines(body.optJSONArray("Lines"))
+                : parseContent(body.optJSONArray("Content"));
         if (lines.isEmpty()) {
             return null;
         }
-        final String source = LyricsRequests.optString(body, "source");
-        final String providerName = providerName(source);
-        final JSONObject attribution = body.optJSONObject("UploadAttribution");
+        String source = JsonUtils.findString(body, "source");
+        String providerName = providerName(source);
+        JSONObject attribution = body.optJSONObject("UploadAttribution");
 
         List<String> credits = new ArrayList<>();
         String sourceUrl = null;
@@ -366,10 +331,10 @@ public final class SpicyLyricsProvider implements LyricsProvider {
             }
         }
 
-        return new Lyrics(lines, providerName, true, null, null, null,
-                officialSongwriters(body),
+        return asTtml(new Lyrics(lines, providerName, !isStatic, null, null, null,
+                songwriters(body.optJSONArray("SongWriters")),
                 credits.isEmpty() ? null : credits,
-                lrcFormat(lines), "lrc", sourceUrl, null, null);
+                null, null, sourceUrl, null, null));
     }
 
     @Nullable
@@ -381,7 +346,7 @@ public final class SpicyLyricsProvider implements LyricsProvider {
         if (attribution == null) {
             attribution = root.optJSONObject("UploadAttribution");
         }
-        JSONObject uploader = attribution == null ? null : attribution.optJSONObject("Uploader");
+        JSONObject uploader = JsonUtils.findObject(attribution, "Uploader");
         if (uploader == null) {
             return null;
         }
@@ -389,23 +354,7 @@ public final class SpicyLyricsProvider implements LyricsProvider {
         if (username.isEmpty()) {
             return null;
         }
-        return new Uploader(username, LyricsRequests.optString(uploader, "url"));
-    }
-
-    @Nullable
-    private static List<String> parseJsonSongwriters(JSONObject root) {
-        JSONArray array = root.optJSONArray("songWriters");
-        if (array == null || array.length() == 0) {
-            return null;
-        }
-        List<String> names = new ArrayList<>(array.length());
-        for (int i = 0; i < array.length(); i++) {
-            String name = array.optString(i, "").trim();
-            if (!name.isEmpty()) {
-                names.add(name);
-            }
-        }
-        return names.isEmpty() ? null : names;
+        return new Uploader(username, JsonUtils.findString(uploader, "url"));
     }
 
     /** Whoever uploaded the sync is a credit, not a songwriter. */
@@ -421,11 +370,7 @@ public final class SpicyLyricsProvider implements LyricsProvider {
             return null;
         }
         List<LyricsLine> lines = new ArrayList<>(array.length());
-        for (int i = 0; i < array.length(); i++) {
-            JSONObject entry = array.optJSONObject(i);
-            if (entry == null) {
-                continue;
-            }
+        for (JSONObject entry : JsonUtils.objects(array)) {
             String text = entry.optString("text", "").trim();
             if (text.isEmpty()) {
                 continue;
@@ -434,25 +379,28 @@ public final class SpicyLyricsProvider implements LyricsProvider {
             if (seconds < 0) {
                 continue;
             }
-            String agent = LyricsRequests.optString(entry, "speakerLabel");
+            String agent = JsonUtils.findString(entry, "speakerLabel");
             lines.add(new LyricsLine(Math.round(seconds * 1000), text, List.of(),
                     agent, false, false));
         }
+        LRCParser.fillEstimatedEnds(lines);
         return lines.isEmpty() ? null : lines;
     }
 
     /** The keyless RMM Revival response, used when the official API cannot answer. */
     @Nullable
-    private static Lyrics buildFallbackLyrics(JSONObject root) {
+    static Lyrics buildFallbackLyrics(JSONObject root) {
         if (!root.optBoolean("hasLyrics", false)) {
             return null;
         }
 
         Uploader uploader = parseUploader(root);
-        String providerName = uploader != null ? "RMM Revival (via SpicyLyrics)" : "RMM Revival";
+        String providerName = uploader != null
+                ? RMM_DISPLAY_NAME + " (via " + PROVIDER_ID + ")"
+                : RMM_DISPLAY_NAME;
         String sourceUrl = uploader != null ? usableUrl(uploader.url()) : null;
 
-        List<String> jsonSongwriters = parseJsonSongwriters(root);
+        List<String> jsonSongwriters = songwriters(root.optJSONArray("songWriters"));
         String uploaderCredit = uploaderCredit(uploader);
         List<String> credits = uploaderCredit == null ? null : List.of(uploaderCredit);
 
@@ -480,9 +428,8 @@ public final class SpicyLyricsProvider implements LyricsProvider {
 
         List<LyricsLine> lineLevel = parseLineLyrics(root);
         if (lineLevel != null) {
-            String raw = lrcFormat(lineLevel);
-            return new Lyrics(lineLevel, providerName, true, null, null, null,
-                    jsonSongwriters, credits, raw, "lrc", sourceUrl, null, null);
+            return asTtml(new Lyrics(lineLevel, providerName, true, null, null, null,
+                    jsonSongwriters, credits, null, null, sourceUrl, null, null));
         }
 
         String syncedLyrics = root.optString("syncedLyrics", "");
@@ -507,18 +454,35 @@ public final class SpicyLyricsProvider implements LyricsProvider {
     }
 
     @Nullable
-    private static Lyrics fetchLyrics(long trackId, @Nullable String key) {
-        Lyrics official = fetchOfficial(trackId, key);
-        if (official != null) {
-            return official;
+    private static Lyrics fetchLyrics(long trackId, @Nullable String key) throws Exception {
+        return firstSynced(
+                () -> fetchOfficial(trackId, key),
+                () -> fetchFallback(trackId));
+    }
+
+    /** The first synced lyrics, or the first unsynced ones if no source has synced lyrics. */
+    @Nullable
+    static Lyrics firstSynced(Callable<Lyrics> official, Callable<Lyrics> fallback) throws Exception {
+        List<Lyrics> unsynced = new ArrayList<>();
+        List<Callable<Lyrics>> sources = List.of(
+                () -> syncedOnly(official.call(), unsynced),
+                () -> syncedOnly(fallback.call(), unsynced),
+                () -> unsynced.isEmpty() ? null : unsynced.get(0));
+        return LyricsRequests.firstResult(PROVIDER_ID, sources, Callable::call);
+    }
+
+    @Nullable
+    private static Lyrics syncedOnly(@Nullable Lyrics lyrics, List<Lyrics> unsynced) {
+        if (lyrics == null || lyrics.synced()) {
+            return lyrics;
         }
-        JSONObject fallback = fetchRmmJson(trackId);
-        return fallback == null ? null : buildFallbackLyrics(fallback);
+        unsynced.add(lyrics);
+        return null;
     }
 
     @Override
     public String name() {
-        return "SpicyLyrics";
+        return PROVIDER_ID;
     }
 
     @Override
@@ -528,8 +492,8 @@ public final class SpicyLyricsProvider implements LyricsProvider {
 
     @Nullable
     @Override
-    public FetchResult fetch(TrackInfo track) {
-        List<JSONObject> candidates = searchItunesCandidates(track);
+    public FetchResult fetch(TrackInfo track) throws Exception {
+        List<JSONObject> candidates = ITunesSearch.search(track);
         if (candidates.isEmpty()) {
             return null;
         }
@@ -550,10 +514,10 @@ public final class SpicyLyricsProvider implements LyricsProvider {
     }
 
     @Override
-    public List<Lyrics.ScoredLyrics> fetchCandidates(TrackInfo track) {
-        List<JSONObject> candidates = searchItunesCandidates(track);
+    public List<Lyrics.ScoredLyrics> fetchCandidates(TrackInfo track) throws Exception {
+        List<JSONObject> candidates = ITunesSearch.search(track);
         List<Lyrics.ScoredLyrics> scored = new ArrayList<>();
-        final String key = Settings.SPICY_LYRICS_KEY.get();
+        String key = Settings.SPICY_LYRICS_KEY.get();
         for (JSONObject item : candidates) {
             if (scored.size() >= LyricsRequests.MAX_CANDIDATES) {
                 break;
@@ -581,9 +545,6 @@ public final class SpicyLyricsProvider implements LyricsProvider {
             }
         }
         return Lyrics.sortScoredByScore(scored);
-    }
-
-    private record ScoredItem(JSONObject item, int score, boolean exact) {
     }
 
     /** The community uploader, when the keyless response is a community sync. */

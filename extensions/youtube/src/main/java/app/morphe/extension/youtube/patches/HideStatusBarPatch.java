@@ -41,18 +41,28 @@ import app.morphe.extension.youtube.shared.ShortsPlayerState;
 @SuppressWarnings({"unused", "deprecation"})
 public final class HideStatusBarPatch {
 
+    public enum HideStatusBarMode {
+        NEVER,
+        /**
+         * Only in the tabletop layout of the player on foldable devices, see {@link TabletopStatusBar}.
+         */
+        TABLETOP,
+        ALWAYS
+    }
+
     /**
      * The settings are read once, so the edge to edge top bar and what follows it stay the same
      * until the app restarts, also if a setting is changed and the restart is postponed.
      */
-    private static final boolean HIDE_STATUS_BAR = Settings.HIDE_STATUS_BAR.get();
+    private static final boolean HIDE_STATUS_BAR =
+            Settings.HIDE_STATUS_BAR_MODE.get() == HideStatusBarMode.ALWAYS;
 
     /**
      * If the status bar is hidden only in the tabletop layout of the player on foldable devices,
      * see {@link TabletopStatusBar}.
      */
-    private static final boolean HIDE_STATUS_BAR_TABLETOP = !HIDE_STATUS_BAR
-            && Settings.HIDE_STATUS_BAR_TABLETOP.get();
+    private static final boolean HIDE_STATUS_BAR_TABLETOP =
+            Settings.HIDE_STATUS_BAR_MODE.get() == HideStatusBarMode.TABLETOP;
 
     /**
      * If the portrait player is kept below the display cutout instead of filling the screen
@@ -160,6 +170,11 @@ public final class HideStatusBarPatch {
     private static volatile Boolean edgeToEdgeTopBar;
 
     /**
+     * If the pages are not laid out for the edge to edge top bar, see {@link #setEdgeToEdgePages(boolean)}.
+     */
+    private static volatile boolean edgeToEdgePagesMissing;
+
+    /**
      * Largest top system window inset the main window can have: the part of the status bar that is
      * over the window, or -1 if the window is at the top of the screen or not full screen,
      * see {@link #setWindowInsetsTop(Rect, Rect)}.
@@ -167,10 +182,21 @@ public final class HideStatusBarPatch {
     private static volatile int maxWindowInsetTop = -1;
 
     /**
-     * If the status bar was hidden when the window insets last changed,
-     * see {@link #setSystemWindowInsetTop(Rect, View)} and {@link #getPlayerOverlaysStableInsets(Rect)}.
+     * Main activity last initialized, whose window shows the player, see {@link #getPlayerOverlaysInsets(Rect)}.
      */
-    private static volatile boolean systemWindowStatusBarHidden;
+    private static WeakReference<Activity> mainActivity = new WeakReference<>(null);
+
+    /**
+     * Last top inset of the player overlays logged, see {@link #getPlayerOverlaysInsets(Rect)}.
+     */
+    @Nullable
+    private static String lastPlayerOverlaysInsetsLog;
+
+    /**
+     * Last system window insets logged, see {@link #setSystemWindowInsetTop(Rect, View)}.
+     */
+    @Nullable
+    private static volatile String lastInsetTopLog;
 
     /**
      * Height of the status bar background view last logged, see {@link #hideStatusBarBackground(View)}.
@@ -214,6 +240,33 @@ public final class HideStatusBarPatch {
     }
 
     /**
+     * @return If the status bar of the main window is hidden on all pages. It can still be shown,
+     *         such as in multi-window.
+     */
+    static boolean isStatusBarHidden() {
+        if (!HIDE_STATUS_BAR || !isPatchIncluded()) {
+            return false;
+        }
+        Activity activity = mainActivity.get();
+        return activity != null && !isStatusBarVisible(activity.getWindow().getDecorView());
+    }
+
+    /**
+     * Injection point.
+     * <p>
+     * Called before {@link #useEdgeToEdgeTopBar(boolean)} with the feature flag that lays out the Shorts player
+     * and the feeds for the edge to edge top bar. Some accounts are given the edge to edge top bar without it.
+     * The room for the system navigation buttons is then added twice, which leaves an empty band above the
+     * navigation bar (<a href="https://github.com/MorpheApp/morphe-patches/issues/6712">issue 6712</a>).
+     */
+    public static void setEdgeToEdgePages(boolean enabled) {
+        // Only the first read of the edge to edge top bar flag is used.
+        if (edgeToEdgeTopBar == null) {
+            edgeToEdgePagesMissing = !enabled;
+        }
+    }
+
+    /**
      * Injection point.
      * <p>
      * The flag draws the window behind the status bar and gives the top bars the status bar inset.
@@ -227,7 +280,8 @@ public final class HideStatusBarPatch {
      * with {@link #setSystemWindowInsetTop(Rect, View)}.
      * <p>
      * The flag is also turned off if the window was laid out below the status bar,
-     * see {@link #watchWindowPosition(Activity)}.
+     * see {@link #watchWindowPosition(Activity)}, and if the pages are not laid out for it,
+     * see {@link #setEdgeToEdgePages(boolean)}.
      */
     public static boolean useEdgeToEdgeTopBar(boolean original) {
         Boolean value = edgeToEdgeTopBar;
@@ -235,13 +289,14 @@ public final class HideStatusBarPatch {
             synchronized (HideStatusBarPatch.class) {
                 value = edgeToEdgeTopBar;
                 if (value == null) {
-                    final boolean used = original && !EDGE_TO_EDGE_TOP_BAR_TURNED_OFF;
+                    final boolean used = original && !EDGE_TO_EDGE_TOP_BAR_TURNED_OFF && !edgeToEdgePagesMissing;
                     value = used;
                     edgeToEdgeTopBar = value;
                     Logger.printDebug(() -> "Edge to edge top bar: " + used + " (original: " + original
                             + ", hide status bar: " + HIDE_STATUS_BAR
                             + ", hide status bar in tabletop: " + HIDE_STATUS_BAR_TABLETOP
-                            + ", window below status bar: " + Settings.WINDOW_BELOW_STATUS_BAR.get() + ")");
+                            + ", window below status bar: " + Settings.WINDOW_BELOW_STATUS_BAR.get()
+                            + ", edge to edge pages missing: " + edgeToEdgePagesMissing + ")");
                 }
             }
         }
@@ -271,6 +326,8 @@ public final class HideStatusBarPatch {
      * Called when the main activity is created.
      */
     public static void initialize(Activity activity) {
+        mainActivity = new WeakReference<>(activity);
+
         // The window position and the tabletop layout are watched once the activity is started,
         // see watchWindowPosition() and TabletopStatusBar.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R || HIDE_STATUS_BAR_TABLETOP) {
@@ -352,8 +409,8 @@ public final class HideStatusBarPatch {
         View decorView = activity.getWindow().getDecorView();
         // Width, height and status bar visibility of the window last checked,
         // so the position is only read when they change.
-        final int[] lastSize = {-1, -1, -1};
-        final int[] location = new int[2];
+        int[] lastSize = {-1, -1, -1};
+        int[] location = new int[2];
 
         decorView.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
             try {
@@ -642,6 +699,34 @@ public final class HideStatusBarPatch {
     }
 
     /**
+     * Injection point.
+     * <p>
+     * Called before the dialog with the live chat input field is shown. On Android 16+ the app moves the field
+     * above the keyboard with the insets of the window. The window wraps its content, and Android measures such
+     * a window without the height of the status bar, also when the status bar is hidden. The window is then too
+     * short for the screen, and the field ends behind the keyboard by the height of the status bar
+     * (<a href="https://github.com/MorpheApp/morphe-patches/issues/7320">issue 7320</a>).
+     * The content already fills the window, so the window can fill the screen. The window then also controls
+     * the status bar, so the status bar must be hidden in it.
+     */
+    public static void setLiveChatInputLayout(Dialog dialog) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA
+                || (!HIDE_STATUS_BAR && getHiddenTabletopStatusBar() == null)) {
+            return;
+        }
+
+        try {
+            Window window = dialog.getWindow();
+            if (window != null) {
+                window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+                hideStatusBar(window);
+            }
+        } catch (Exception ex) {
+            Logger.printException(() -> "setLiveChatInputLayout failure", ex);
+        }
+    }
+
+    /**
      * The app shows the status bar again after fullscreen and some dialogs,
      * so it is hidden again whenever the window is laid out with it visible.
      * A swipe from the top edge still shows it for a moment.
@@ -668,6 +753,12 @@ public final class HideStatusBarPatch {
      * has the height of the whole status bar and draws an empty bar above the top bars
      * (<a href="https://github.com/MorpheApp/morphe-patches/issues/2969">issue 2969</a>).
      * The height is kept within the part of the status bar over the window.
+     * <p>
+     * 21.49+ always uses the edge to edge top bar, and the header of some pages, such as a playlist, scrolls
+     * behind the status bar and is covered there only by this view. The top bars are laid out below the display
+     * cutout when the status bar is hidden, so the view is then drawn down to the cutout instead of being hidden,
+     * otherwise the header shows above the top bar (<a href="https://github.com/MorpheApp/morphe-patches/issues/6766">issue 6766</a>).
+     * The app keeps setting the height of the view, so its drawing is clipped instead.
      */
     public static void hideStatusBarBackground(View view) {
         final int height = view.getHeight();
@@ -686,7 +777,13 @@ public final class HideStatusBarPatch {
         }
 
         if (HIDE_STATUS_BAR) {
-            view.setVisibility(View.INVISIBLE);
+            WindowInsets insets = VersionCheckPatch.IS_21_49_OR_GREATER ? view.getRootWindowInsets() : null;
+            final int cutoutInsetTop = insets == null ? 0 : getDisplayCutoutInsetTop(insets);
+            if (cutoutInsetTop > 0) {
+                view.setClipBounds(new Rect(0, 0, Integer.MAX_VALUE, cutoutInsetTop));
+            } else {
+                view.setVisibility(View.INVISIBLE);
+            }
             return;
         }
 
@@ -732,14 +829,22 @@ public final class HideStatusBarPatch {
             if (insets == null) {
                 return;
             }
-            final boolean statusBarHidden = !isStatusBarVisible(decorView);
-            systemWindowStatusBarHidden = statusBarHidden;
-            if (!statusBarHidden) {
-                return;
+            final int insetTop = systemWindowInsets.top;
+            final boolean statusBarVisible = isStatusBarVisible(decorView);
+            if (!statusBarVisible) {
+                systemWindowInsets.top = watchingVideo && !AVOID_CUTOUT
+                        ? 0 : getDisplayCutoutInsetTop(insets);
             }
 
-            systemWindowInsets.top = watchingVideo && !AVOID_CUTOUT
-                    ? 0 : getDisplayCutoutInsetTop(insets);
+            String insetTopLog = "System window inset top: " + insetTop + " -> " + systemWindowInsets.top
+                    + ", status bar visible: " + statusBarVisible + ", watching: " + watchingVideo
+                    + ", player type: " + PlayerType.getCurrent()
+                    + ", display cutout top: " + getDisplayCutoutInsetTop(insets)
+                    + ", stable inset top: " + insets.getStableInsetTop();
+            if (!insetTopLog.equals(lastInsetTopLog)) {
+                lastInsetTopLog = insetTopLog;
+                Logger.printDebug(() -> insetTopLog);
+            }
         } catch (Exception ex) {
             Logger.printException(() -> "setSystemWindowInsetTop failure", ex);
         }
@@ -748,22 +853,87 @@ public final class HideStatusBarPatch {
     /**
      * Injection point.
      * <p>
-     * In fullscreen and in multi-window the player overlays make room for the display cutout and for
-     * the stable insets, which keep the height of the status bar also when it is hidden. The top bar
-     * of the overlays is then laid out below an empty bar
-     * (<a href="https://github.com/MorpheApp/morphe-patches/issues/6508">issue 6508</a>).
-     * While the status bar is hidden the top stable inset is left out, and the overlays still make room
-     * for a display cutout at the top. The status bar can still be shown, such as in multi-window,
-     * so it is left out only if the status bar was hidden when the window insets last changed.
+     * In fullscreen and in multi-window the player overlays make room for the display cutout, for
+     * the stable insets and with 21.25+ for the system window insets. The stable insets keep the height
+     * of the status bar also when it is hidden, and on some devices so do the system window insets.
+     * The overlays can also keep the insets read before the screen was rotated to landscape,
+     * with the display cutout still at the top. The top bar of the overlays is then laid out below
+     * an empty bar (<a href="https://github.com/MorpheApp/morphe-patches/issues/6508">issue 6508</a>).
+     * While the status bar is hidden, the top inset is kept within the display cutout at the top
+     * of the window, so the overlays still make room for a front camera hole.
+     * The status bar can still be shown, such as in multi-window, and then nothing is changed.
      */
-    public static Rect getPlayerOverlaysStableInsets(Rect insets) {
-        if (insets.top != 0 && systemWindowStatusBarHidden
-                && (HIDE_STATUS_BAR || getHiddenTabletopStatusBar() != null)) {
-            Rect overlaysInsets = new Rect(insets);
-            overlaysInsets.top = 0;
-            return overlaysInsets;
+    public static Rect getPlayerOverlaysInsets(Rect insets) {
+        Rect overlaysInsets = insets;
+        if (insets.top != 0 && (HIDE_STATUS_BAR || getHiddenTabletopStatusBar() != null)) {
+            try {
+                Activity activity = mainActivity.get();
+                View decorView = activity == null ? null : activity.getWindow().getDecorView();
+                WindowInsets windowInsets = decorView == null ? null : decorView.getRootWindowInsets();
+                if (windowInsets != null && !isStatusBarVisible(decorView)) {
+                    final int maxInsetTop = getDisplayCutoutInsetTop(windowInsets);
+                    if (insets.top > maxInsetTop) {
+                        overlaysInsets = new Rect(insets);
+                        overlaysInsets.top = maxInsetTop;
+                    }
+                }
+            } catch (Exception ex) {
+                Logger.printException(() -> "getPlayerOverlaysInsets failure", ex);
+            }
         }
-        return insets;
+
+        if (insets.top != 0 || HIDE_STATUS_BAR || HIDE_STATUS_BAR_TABLETOP) {
+            // The insets of the window when the overlays are laid out, to compare them with
+            // the insets the overlays use, which can be read before the screen was rotated.
+            String windowInsetsLog = "none";
+            try {
+                Activity activity = mainActivity.get();
+                View decorView = activity == null ? null : activity.getWindow().getDecorView();
+                WindowInsets windowInsets = decorView == null ? null : decorView.getRootWindowInsets();
+                if (windowInsets != null) {
+                    windowInsetsLog = "display cutout top: " + getDisplayCutoutInsetTop(windowInsets)
+                            + ", stable inset top: " + windowInsets.getStableInsetTop()
+                            + ", status bar visible: " + isStatusBarVisible(decorView)
+                            + ", landscape: " + (activity.getResources().getConfiguration().orientation
+                            == Configuration.ORIENTATION_LANDSCAPE);
+                }
+            } catch (Exception ex) {
+                Logger.printException(() -> "getPlayerOverlaysInsets window insets failure", ex);
+            }
+
+            String insetsLog = "Player overlays insets: " + insets + " -> top " + overlaysInsets.top
+                    + ", player type: " + PlayerType.getCurrent() + ", window: " + windowInsetsLog;
+            if (!insetsLog.equals(lastPlayerOverlaysInsetsLog)) {
+                lastPlayerOverlaysInsetsLog = insetsLog;
+                Logger.printDebug(() -> insetsLog);
+            }
+        }
+        return overlaysInsets;
+    }
+
+    /**
+     * Injection point. 20.51 - 21.48.
+     * <p>
+     * Without the edge to edge top bar, the layout of the window consumes the window insets,
+     * so the views of the player are not given new insets. The player overlays keep the insets
+     * read when the player was created, such as the insets of portrait in fullscreen landscape,
+     * and the top bar of the overlays is laid out below an empty bar
+     * (<a href="https://github.com/MorpheApp/morphe-patches/issues/6508">issue 6508</a>).
+     * The overlays then use the insets the layout of the window sends on every change,
+     * the same as 20.26 does without the edge to edge top bar.
+     *
+     * @param insets             The insets the views of the player are given.
+     * @param windowLayoutInsets The insets the layout of the window sends.
+     * @return The insets the player overlays use.
+     */
+    public static Object getPlayerOverlaysInsetsSource(Object insets, @Nullable Object windowLayoutInsets) {
+        final boolean useWindowLayoutInsets = EDGE_TO_EDGE_TOP_BAR_TURNED_OFF && windowLayoutInsets != null;
+        Logger.printDebug(() -> "Player overlays insets source: "
+                + (useWindowLayoutInsets ? "window layout" : "player views")
+                + " (player views: " + (insets == null ? null : insets.getClass().getName())
+                + ", window layout: " + (windowLayoutInsets == null ? null : windowLayoutInsets.getClass().getName())
+                + ", edge to edge top bar: " + isEdgeToEdgeTopBar() + ")");
+        return useWindowLayoutInsets ? windowLayoutInsets : insets;
     }
 
     /**
@@ -811,7 +981,7 @@ public final class HideStatusBarPatch {
     private static void limitInsetTop(Rect insets, String name) {
         final int maxInsetTop = maxWindowInsetTop;
         if (maxInsetTop >= 0 && insets.top > maxInsetTop) {
-            final String limited = name + " inset top limited: " + insets.top + " -> " + maxInsetTop;
+            String limited = name + " inset top limited: " + insets.top + " -> " + maxInsetTop;
             if (!limited.equals(lastLimitedInsetTop)) {
                 lastLimitedInsetTop = limited;
                 Logger.printDebug(() -> limited);

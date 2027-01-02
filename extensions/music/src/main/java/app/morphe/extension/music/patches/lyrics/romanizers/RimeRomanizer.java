@@ -21,20 +21,24 @@ public final class RimeRomanizer {
     }
 
     public static String romanize(String line) {
-        try (WordReadingTable table = RimeDictionaryStore.word()) {
-            return HanRomanizer.romanize(line, new HanRomanizer.Readings() {
-                @Nullable
-                @Override
-                public String word(String word) {
-                    return table != null ? table.reading(word) : null;
-                }
+        WordReadingTable table = RimeDictionaryStore.word();
+        return HanRomanizer.romanize(line, new HanRomanizer.Readings() {
+            @Nullable
+            @Override
+            public String word(String word) {
+                return table != null ? table.reading(word) : null;
+            }
 
-                @Nullable
-                @Override
-                public String character(char c) {
-                    return RimeDictionaryStore.reading(c);
-                }
-            });
-        }
+            @Override
+            public float weight(String word) {
+                return table != null ? table.weight(word) : WordReadingTable.DEFAULT_WEIGHT;
+            }
+
+            @Nullable
+            @Override
+            public String character(char c) {
+                return RimeDictionaryStore.reading(c);
+            }
+        });
     }
 }

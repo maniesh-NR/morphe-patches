@@ -24,6 +24,7 @@ import java.util.Collections;
 import java.util.List;
 
 import app.morphe.extension.music.patches.lyrics.LyricsPresentation;
+import app.morphe.extension.music.patches.lyrics.derive.LyricsTuningConfig;
 import app.morphe.extension.music.patches.lyrics.model.LyricsBracketSplitter;
 import app.morphe.extension.music.patches.lyrics.model.LyricsLine;
 import app.morphe.extension.music.patches.lyrics.model.LyricsTextFormatter;
@@ -33,9 +34,6 @@ import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.ui.Dim;
 
 public final class LyricsSpanBuilder {
-    public static final float TRANSLATION_RELATIVE_SIZE = 0.7f;
-    static final float MAIN_LINE_SPACING = 1.22f;
-
     /**
      * @param showSyllableRomanization The reading is drawn under each syllable by the view, and
      *                                 {@code readingSpans} carry it.
@@ -180,11 +178,6 @@ public final class LyricsSpanBuilder {
         return LyricsWordTimingCalc.computeWordTimings(lines, index, splitWordlessLine);
     }
 
-    static int usableHit(String text, int textLength, int offset, String token,
-                         boolean wordTrailingSpace) {
-        return LyricsWordTimingCalc.usableHit(text, textLength, offset, token, wordTrailingSpace);
-    }
-
     /**
      * Builds the displayed text for a line, adding the translation and reading (when shown) in a
      * smaller, dimmer style and coloring each word sung or unsung for the karaoke highlight.
@@ -206,8 +199,9 @@ public final class LyricsSpanBuilder {
         final boolean centered = !Settings.isAlignmentSameSide() && line.isCentered();
 
         final int lineHeight = baseFm.descent - baseFm.ascent;
-        final int mainClear = Math.max(0, (int) (lineHeight * MAIN_LINE_SPACING + 0.5f) - lineHeight);
-        final int smallClear = Math.max(0, (int) (lineHeight * TRANSLATION_RELATIVE_SIZE * 0.18f + 0.5f));
+        final LyricsTuningConfig.Typography typo = LyricsTuningConfig.get().typography();
+        final int mainClear = Math.max(0, (int) (lineHeight * typo.mainLineSpacing() + 0.5f) - lineHeight);
+        final int smallClear = Math.max(0, (int) (lineHeight * typo.translationRelativeSize() * 0.18f + 0.5f));
         final int boundaryClear = Math.max(Dim.dp(6), Math.round(lineHeight * 0.16f));
         Spacing spacing = new Spacing(mainClear, smallClear, boundaryClear);
 
@@ -303,7 +297,7 @@ public final class LyricsSpanBuilder {
         final boolean swap = Settings.LYRICS_SWAP_TRANS_ROMA.get();
         // The reading is drawn over each word when syllable romanization is active, so a
         // separate ruby line would repeat it. Only the line-level ruby goes here.
-        final String rubyText = showSyllableRomanization ? null : LyricsReadingCalc.wholeLineRuby(line);
+        String rubyText = showSyllableRomanization ? null : LyricsReadingCalc.wholeLineRuby(line);
         StringBuilder builder = new StringBuilder();
         int romaStart = -1;
         int romaEnd = -1;
@@ -339,7 +333,7 @@ public final class LyricsSpanBuilder {
             transEnd = builder.length();
         }
 
-        final List<WordTiming> activeTimings = showSyllableRomanization ? syllableRomanTimings : timings;
+        List<WordTiming> activeTimings = showSyllableRomanization ? syllableRomanTimings : timings;
         final boolean hasActiveWordTimings = line.hasWordTimings()
                 || (activeTimings != null && !activeTimings.isEmpty()
                 && !LyricsReadingCalc.isEntirelyAveraged(activeTimings));
@@ -454,7 +448,7 @@ public final class LyricsSpanBuilder {
                 shiftSpans(words, wordsOnSmall ? smallStart : 0), wordsOnSmall);
     }
 
-    private static List<WordTiming> shiftSpans(@Nullable List<WordTiming> spans, int by) {
+    static List<WordTiming> shiftSpans(@Nullable List<WordTiming> spans, int by) {
         if (spans == null || spans.isEmpty() || by == 0) {
             return spans;
         }
@@ -478,20 +472,26 @@ public final class LyricsSpanBuilder {
         if (raw == null) {
             return null;
         }
-        if (LyricsTextUtils.isSecondaryLine(line)) {
-            raw = LyricsBracketSplitter.stripAllBrackets(raw);
+        final boolean secondary = LyricsTextUtils.isSecondaryLine(line);
+        String translation = raw.trim();
+        String original = line.text().trim();
+        if (secondary) {
+            translation = LyricsBracketSplitter.stripAllBrackets(translation).trim();
+            original = LyricsBracketSplitter.stripAllBrackets(original).trim();
             // The lead's translation carried down onto its background vocal would only repeat it.
             if (index > 0) {
                 String prevRaw = translatedLines.get(index - 1);
-                if (prevRaw != null && prevRaw.trim().equalsIgnoreCase(raw.trim())) {
+                if (prevRaw != null && prevRaw.trim().equalsIgnoreCase(translation)) {
                     return null;
                 }
             }
         }
-        String trimmed = raw.trim();
-        String origTrimmed = LyricsTextUtils.displayLineText(line).trim();
-        return !trimmed.isEmpty() && !trimmed.equalsIgnoreCase(origTrimmed)
-                ? trimmed : null;
+        if (translation.isEmpty() || translation.equalsIgnoreCase(original)) {
+            return null;
+        }
+        return secondary && Settings.preserveBackgroundBrackets()
+                ? LyricsBracketSplitter.withBracketsOf(line.text(), translation)
+                : translation;
     }
 
     @Nullable
@@ -501,15 +501,16 @@ public final class LyricsSpanBuilder {
                                                   boolean isRightAligned, boolean centered, boolean applyKaraoke,
                                                   int baseColorOverride) {
         final int lineRgb = (baseColorOverride != 0 ? baseColorOverride : LyricsColors.lineTextColor()) | 0xFF000000;
+        final float smallSize = LyricsTuningConfig.get().typography().translationRelativeSize();
         ForegroundColorSpan unsungSpan = null;
         if (romaStart >= 0 && romaEnd > romaStart) {
-            text.setSpan(new RelativeSizeSpan(TRANSLATION_RELATIVE_SIZE), romaStart, romaEnd,
+            text.setSpan(new RelativeSizeSpan(smallSize), romaStart, romaEnd,
                     Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             text.setSpan(new ForegroundColorSpan(lineRgb),
                     romaStart, romaEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         if (transStart >= 0 && transEnd > transStart) {
-            text.setSpan(new RelativeSizeSpan(TRANSLATION_RELATIVE_SIZE), transStart, transEnd,
+            text.setSpan(new RelativeSizeSpan(smallSize), transStart, transEnd,
                     Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             text.setSpan(new ForegroundColorSpan(lineRgb),
                     transStart, transEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);

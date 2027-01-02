@@ -11,7 +11,6 @@ import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
@@ -27,14 +26,13 @@ import android.view.View;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import java.io.InputStream;
-import java.net.HttpURLConnection;
 import java.util.Map;
 
 import app.morphe.extension.music.patches.lyrics.LyricsManager;
+import app.morphe.extension.music.patches.lyrics.derive.LyricsTuningConfig;
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
-import app.morphe.extension.shared.requests.Requester;
+import app.morphe.extension.shared.ui.ThumbnailLoader;
 
 /**
  * Blurred album art background of the lyrics panel. Three rotated copies of the artwork drift
@@ -46,8 +44,8 @@ final class DynamicBackgroundView extends View {
     private static final int BUFFER_WIDTH = 24;
     private static final int BUFFER_HEIGHT = 48;
     private static final int ARTWORK_SIZE = 48;
-    private static final int BLUR_RADIUS_X = 2;
-    private static final int BLUR_RADIUS_Y = 4;
+    private static int BLUR_RADIUS_X = 2;
+    private static int BLUR_RADIUS_Y = 4;
 
     private static final int BACKGROUND_COLOR = 0xFF1E1E28;
     private static final int[] SCRIM_COLORS = {0xCC000000, 0x88000000, 0xCC000000};
@@ -55,16 +53,15 @@ final class DynamicBackgroundView extends View {
     private static final int TINT_COLOR = 0x27505050;
 
     /** 20 fps is smooth enough for a blurred background. */
-    private static final long FRAME_INTERVAL_MS = 50L;
+    private static long FRAME_INTERVAL_MS = 50L;
     private static final long MIN_FRAME_DELAY_MS = 16L;
     /** How often a paused track is checked for playback resuming. */
-    private static final long PAUSED_POLL_INTERVAL_MS = 250L;
-    private static final long ARTWORK_TRANSITION_DURATION_MS = 1000L;
+    private static final long PAUSED_POLL_INTERVAL_MS = 100L;
+    private static long ARTWORK_TRANSITION_DURATION_MS = 1000L;
     private static final long ROTATION_TICK_INTERVAL_MS = 50L;
     /** Frames further apart than this, such as after a pause, do not jump the animation ahead. */
     private static final float MAX_FRAME_ELAPSED_SECONDS = 0.1f;
 
-    private static final int THUMBNAIL_TIMEOUT_MS = 4000;
     private static final int THUMBNAIL_CACHE_SIZE = 8;
     private static final int MAX_VISUALIZER_CAPTURE_SIZE = 1024;
 
@@ -72,7 +69,7 @@ final class DynamicBackgroundView extends View {
     private static final int LAYER_COUNT = 3;
 
     // Movement and beat animation of each layer.
-    private static final float ROTATION_POWER = 0.8f;
+    private static float ROTATION_POWER = 0.8f;
     private static final float[] ROTATION_SPEEDS = {-0.10f, 0.10f, 0.25f};
     private static final float[] INITIAL_ROTATIONS = {0.3f, -2.1f, 2.4f};
     private static final float[] LAYER_SCALES = {1.4f, 1.26f, 1.26f};
@@ -85,10 +82,10 @@ final class DynamicBackgroundView extends View {
     private static final float[] BEAT_ROTATION_BOOST = {0.28f, -0.18f, 0.02f};
     private static final float[] BEAT_SPEED_BOOST = {0.8f, 0.2f, 0.5f};
     private static final float[] BEAT_SCALE_BOOST = {0.2f, 0.34f, 0.39f};
-    private static final float BEAT_ATTACK_SPEED = 12.0f;
-    private static final float BEAT_DECAY_SPEED = 2.0f;
+    private static float BEAT_ATTACK_SPEED = 12.0f;
+    private static float BEAT_DECAY_SPEED = 2.0f;
     private static final float BEAT_BASELINE_SPEED = 0.8f;
-    private static final float VISUALIZER_PULSE_DECAY = 0.85f;
+    private static float VISUALIZER_PULSE_DECAY = 0.85f;
     private static final float BEAT_PULSE_DECAY = 0.9f;
 
     /**
@@ -207,8 +204,7 @@ final class DynamicBackgroundView extends View {
             return;
         }
         fullscreenSurface = fullscreen;
-        lastDrawUptimeMs = 0;
-        lastRotationTickUptimeMs = 0;
+        resetFrameTiming();
         updateActive();
         invalidate();
     }
@@ -258,6 +254,18 @@ final class DynamicBackgroundView extends View {
         }
     }
 
+    static void onTuningChanged() {
+        LyricsTuningConfig.Background b = LyricsTuningConfig.get().background();
+        BLUR_RADIUS_X = b.blurRadiusX();
+        BLUR_RADIUS_Y = b.blurRadiusY();
+        FRAME_INTERVAL_MS = b.frameIntervalMs();
+        ARTWORK_TRANSITION_DURATION_MS = b.artworkTransitionMs();
+        ROTATION_POWER = b.rotationPower();
+        BEAT_ATTACK_SPEED = b.beatAttackSpeed();
+        BEAT_DECAY_SPEED = b.beatDecaySpeed();
+        VISUALIZER_PULSE_DECAY = b.visualizerPulseDecay();
+    }
+
     void onSettingsChanged() {
         visualizerFailed = false;
         updateActive();
@@ -282,7 +290,7 @@ final class DynamicBackgroundView extends View {
         }
 
         currentArtworkSource = null;
-        final String id = videoId;
+        String id = videoId;
         if (id == null || id.isEmpty()) {
             return;
         }
@@ -308,33 +316,18 @@ final class DynamicBackgroundView extends View {
 
     @Nullable
     private static Bitmap downloadThumbnail(String videoId, int targetSize) {
-        final String url = "https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg";
-        HttpURLConnection connection = null;
-        try {
-            connection = Requester.openConnection(url);
-            connection.setConnectTimeout(THUMBNAIL_TIMEOUT_MS);
-            connection.setReadTimeout(THUMBNAIL_TIMEOUT_MS);
-            try (InputStream input = connection.getInputStream()) {
-                Bitmap downloaded = BitmapFactory.decodeStream(input);
-                if (downloaded == null) {
-                    return null;
-                }
-                // The 4:3 thumbnail letterboxes a 16:9 frame, and a square cover sits in the
-                // middle of that frame, so the center square of the frame is the cover itself.
-                Bitmap artwork = cropAndScaleTo(downloaded, downloaded.getWidth() * 9 / 16, targetSize);
-                if (artwork != downloaded) {
-                    downloaded.recycle();
-                }
-                return artwork;
-            }
-        } catch (Exception ex) {
-            Logger.printDebug(() -> "Could not fetch thumbnail: " + url, ex);
+        Bitmap downloaded = ThumbnailLoader.downloadImage(
+                "https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg", null);
+        if (downloaded == null) {
             return null;
-        } finally {
-            if (connection != null) {
-                connection.disconnect();
-            }
         }
+        // The 4:3 thumbnail letterboxes a 16:9 frame, and a square cover sits in the
+        // middle of that frame, so the center square of the frame is the cover itself.
+        Bitmap artwork = cropAndScaleTo(downloaded, downloaded.getWidth() * 9 / 16, targetSize);
+        if (artwork != downloaded) {
+            downloaded.recycle();
+        }
+        return artwork;
     }
 
     /** Scales the centered square of at most {@code side} pixels to {@code targetSize}. */
@@ -390,7 +383,7 @@ final class DynamicBackgroundView extends View {
                 meshSource = cropAndScale(sessionBmp, sessionBmp.getHeight());
             }
         } else {
-            final String id = videoId;
+            String id = videoId;
             if (id != null && !id.isEmpty()) {
                 Bitmap hiResThumb = downloadThumbnail(id, 512);
                 if (hiResThumb != null) {
@@ -480,8 +473,7 @@ final class DynamicBackgroundView extends View {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        lastDrawUptimeMs = 0;
-        lastRotationTickUptimeMs = 0;
+        resetFrameTiming();
         updateActive();
     }
 
@@ -490,6 +482,12 @@ final class DynamicBackgroundView extends View {
         super.onDetachedFromWindow();
         removeCallbacks(frameRunnable);
         releaseVisualizer();
+    }
+
+    /** The next frame starts a new time span, so time without frames does not move the animation. */
+    private void resetFrameTiming() {
+        lastDrawUptimeMs = 0;
+        lastRotationTickUptimeMs = 0;
     }
 
     @Override
@@ -507,6 +505,7 @@ final class DynamicBackgroundView extends View {
     private void updateActive() {
         if (!isActive()) {
             removeCallbacks(frameRunnable);
+            resetFrameTiming();
             releaseVisualizer();
             return;
         }
@@ -575,8 +574,11 @@ final class DynamicBackgroundView extends View {
         }
         if (needsNextFrame()) {
             invalidate();
-        } else if (isAnimated()) {
-            postDelayed(frameRunnable, PAUSED_POLL_INTERVAL_MS);
+        } else {
+            resetFrameTiming();
+            if (isAnimated()) {
+                postDelayed(frameRunnable, PAUSED_POLL_INTERVAL_MS);
+            }
         }
     }
 

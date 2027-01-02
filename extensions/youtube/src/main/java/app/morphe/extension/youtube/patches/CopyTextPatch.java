@@ -10,6 +10,7 @@ package app.morphe.extension.youtube.patches;
 
 import static app.morphe.extension.shared.StringRef.str;
 
+import android.app.Activity;
 import android.content.Context;
 import android.graphics.Rect;
 import android.os.Handler;
@@ -21,6 +22,7 @@ import android.view.View;
 import android.view.ViewParent;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.Window;
 
 import androidx.annotation.GuardedBy;
 import androidx.annotation.Nullable;
@@ -32,13 +34,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
-import java.util.regex.Pattern;
 
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
+import app.morphe.extension.shared.patches.CommentTranslatePatch;
 import app.morphe.extension.shared.patches.ElementHostsPatch;
+import app.morphe.extension.shared.patches.RenderNextElementsPatch;
 import app.morphe.extension.shared.patches.components.ContextInterface;
 import app.morphe.extension.shared.ui.CustomDialog;
+import app.morphe.extension.shared.ui.WindowTouchInterceptor;
 import app.morphe.extension.youtube.patches.utils.FeedVideoCardsPatch;
 import app.morphe.extension.youtube.patches.utils.ProtoNode;
 import app.morphe.extension.youtube.settings.Settings;
@@ -52,8 +56,9 @@ public final class CopyTextPatch {
 
     private static final boolean COPY_VIDEO_TITLE = Settings.COPY_VIDEO_TITLE.get();
     private static final boolean COPY_COMMENTS = Settings.COPY_COMMENTS.get();
+    private static final boolean COPY_POST_TEXT = Settings.COPY_POST_TEXT.get();
     private static final boolean SELECT_TEXT = Settings.COPY_SELECT_TEXT.get();
-    private static final boolean ENABLED = COPY_VIDEO_TITLE || COPY_COMMENTS || SELECT_TEXT;
+    private static final boolean ENABLED = COPY_VIDEO_TITLE || COPY_COMMENTS || COPY_POST_TEXT || SELECT_TEXT;
 
     /**
      * Element of the description panel, which is a list of segments: texts, and attachments
@@ -74,6 +79,18 @@ public final class CopyTextPatch {
     private static final String COMMENT_THREAD_IDENTIFIER = "comment_thread.e";
     private static final String COMMENT_IDENTIFIER = "comment.e";
     /**
+     * Element of the title of the watch page, and field path of its title.
+     */
+    private static final String VIDEO_TITLE_IDENTIFIER = "video_metadata.e";
+    private static final int[] VIDEO_TITLE_PATH = {1, 168777401, 5, 377581260, 6, 1019, 1};
+    /**
+     * Element of the overlay of the Shorts player drawn with RenderNext, and field path of its title.
+     */
+    private static final String SHORTS_OVERLAY_IDENTIFIER = "reel_player_overlay.e";
+    private static final String SHORTS_OVERLAY_CSS_IDENTIFIER = "reel_player_overlay_css.e";
+    private static final int[] SHORTS_TITLE_PATH = {1, 168777401, 5, 413471385, 1, 2041, 1, 1198, 1, 1080, 1};
+    private static final int TITLE_TEXT_FIELD = 1;
+    /**
      * RenderNext pads a text it cuts off with an ellipsis with this character, to keep the length of the text.
      */
     private static final char ELLIPSIS_PADDING = '\uFEFF';
@@ -82,12 +99,6 @@ public final class CopyTextPatch {
      */
     private static final int MIN_POST_TEXT_LENGTH = 8;
     private static final int MAX_SELECTABLE_TEXTS = 300;
-
-    /**
-     * The comment text is nested deeper in the comment than the time and the "Pinned by" text.
-     */
-    private static final Pattern COMMENT_TEXT_PATH_PATTERN =
-            Pattern.compile("^(ContainerType\\|){7,}TextType\\|$");
 
     private static final int MAX_COMMENTS = 200;
     /**
@@ -117,7 +128,15 @@ public final class CopyTextPatch {
             Utils.createSizeRestrictedMap(MAX_SHORTS_TITLES, true);
 
     /**
-     * Normalized texts of the descriptions and posts laid out recently -> the texts.
+     * Normalized texts of the posts laid out recently -> the texts, if all of the text is copied.
+     */
+    @GuardedBy("itself")
+    private static final Map<String, String> postTexts =
+            Utils.createSizeRestrictedMap(MAX_SELECTABLE_TEXTS, true);
+
+    /**
+     * Normalized texts of the descriptions and posts laid out recently -> the texts,
+     * if a part of the text is selected to copy it.
      */
     @GuardedBy("itself")
     private static final Map<String, String> selectableTexts =
@@ -125,6 +144,8 @@ public final class CopyTextPatch {
 
     private enum RenderNextElementType {
         OTHER,
+        VIDEO_TITLE,
+        SHORTS_OVERLAY,
         DESCRIPTION,
         POST,
         COMMENT
@@ -187,12 +208,11 @@ public final class CopyTextPatch {
                 return text;
             }
 
-            if (SELECT_TEXT && isSelectableText(contextInterface, trimmed)) {
-                String key = normalize(trimmed);
-                synchronized (selectableTexts) {
-                    selectableTexts.put(key, trimmed);
-                }
-            } else if (COPY_COMMENTS && isCommentText(contextInterface)) {
+            if (SELECT_TEXT && isDescription(contextInterface)) {
+                addFullText(selectableTexts, trimmed);
+            } else if ((COPY_POST_TEXT || SELECT_TEXT) && isPostText(contextInterface, trimmed)) {
+                addFullText(COPY_POST_TEXT ? postTexts : selectableTexts, trimmed);
+            } else if (COPY_COMMENTS && CommentTranslatePatch.isCommentTextPath(contextInterface.patch_getPathBuilder())) {
                 synchronized (commentTexts) {
                     commentTexts.put(trimmed, Boolean.TRUE);
                 }
@@ -213,7 +233,7 @@ public final class CopyTextPatch {
 
     private static boolean isVideoTitle(ContextInterface contextInterface) {
         String identifier = contextInterface.patch_getIdentifier();
-        if (identifier == null || !identifier.startsWith("video_metadata.e")) {
+        if (identifier == null || !identifier.startsWith(VIDEO_TITLE_IDENTIFIER)) {
             return false;
         }
         // The subtitle with the channel and the views is in the same element.
@@ -232,18 +252,15 @@ public final class CopyTextPatch {
         return path != null && path.indexOf("|shorts_video_title.e") >= 0 && Utils.endsWith(path, "|TextType|");
     }
 
-    /**
-     * @return If the text is of a description or a post, which can be selected to copy a part of it.
-     */
-    private static boolean isSelectableText(ContextInterface contextInterface, String text) {
+    private static boolean isDescription(ContextInterface contextInterface) {
         String identifier = contextInterface.patch_getIdentifier();
-        if (identifier == null) {
-            return false;
-        }
-        if (identifier.startsWith(DESCRIPTION_IDENTIFIER) || identifier.startsWith(SHORTS_DESCRIPTION_IDENTIFIER)) {
-            return true;
-        }
-        if (text.length() < MIN_POST_TEXT_LENGTH) {
+        return identifier != null && (identifier.startsWith(DESCRIPTION_IDENTIFIER)
+                || identifier.startsWith(SHORTS_DESCRIPTION_IDENTIFIER));
+    }
+
+    private static boolean isPostText(ContextInterface contextInterface, String text) {
+        String identifier = contextInterface.patch_getIdentifier();
+        if (identifier == null || text.length() < MIN_POST_TEXT_LENGTH) {
             return false;
         }
         // Only the first element of the identifier is the post itself.
@@ -255,6 +272,16 @@ public final class CopyTextPatch {
         // The element of a post can include comments, such as when the post is opened.
         StringBuilder path = contextInterface.patch_getPathBuilder();
         return path != null && path.indexOf("|comment.e") < 0;
+    }
+
+    /**
+     * @param fullTexts {@link #postTexts} or {@link #selectableTexts}.
+     */
+    private static void addFullText(Map<String, String> fullTexts, String text) {
+        String key = normalize(text);
+        synchronized (fullTexts) {
+            fullTexts.put(key, text);
+        }
     }
 
     /**
@@ -281,24 +308,6 @@ public final class CopyTextPatch {
             builder.append(c);
         }
         return builder.toString();
-    }
-
-    /**
-     * Comments, replies and the comment above the replies all nest the same comment component.
-     */
-    private static boolean isCommentText(ContextInterface contextInterface) {
-        StringBuilder path = contextInterface.patch_getPathBuilder();
-        if (path == null) {
-            return false;
-        }
-        final int commentStart = path.lastIndexOf("|comment.e");
-        if (commentStart < 0) {
-            return false;
-        }
-        // Skip the name and the hash of the comment component.
-        final int nameEnd = path.indexOf("|", commentStart + 1);
-        final int hashEnd = nameEnd < 0 ? -1 : path.indexOf("|", nameEnd + 1);
-        return hashEnd >= 0 && COMMENT_TEXT_PATH_PATTERN.matcher(path.substring(hashEnd + 1)).matches();
     }
 
     /**
@@ -331,7 +340,7 @@ public final class CopyTextPatch {
                 longClickViewRef = new WeakReference<>(null);
             }
 
-            if (!findCopyableText(ElementHostsPatch.getTexts(host))) {
+            if (!findCopyableText(ElementHostsPatch.getTexts(host), true, true)) {
                 return;
             }
 
@@ -376,12 +385,18 @@ public final class CopyTextPatch {
             if (action == MotionEvent.ACTION_DOWN) {
                 // Parents get the touch before their children, so the view that draws the text
                 // is the last one found.
-                if (host == ElementHostsPatch.getRootView(host)) {
+                if (host == RenderNextElementsPatch.getRootView(host)) {
                     renderNextLongPress.reset();
                     renderNextLongPress.downX = event.getRawX();
                     renderNextLongPress.downY = event.getRawY();
                 }
-                if (findCopyableText(getRenderNextShownTexts(host, event))) {
+                // The texts of other elements can be the same as a text of a post or a comment, such as
+                // the subscribe button and the preview comment of the Shorts player.
+                RenderNextElementType type = getRenderNextElementType(host);
+                final boolean post = type == RenderNextElementType.POST;
+                if (findCopyableText(getRenderNextShownTexts(host, event),
+                        post || type == RenderNextElementType.COMMENT,
+                        post || type == RenderNextElementType.DESCRIPTION)) {
                     renderNextLongPress.schedule(host);
                 }
                 return false;
@@ -397,13 +412,8 @@ public final class CopyTextPatch {
 
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 renderNextLongPress.reset();
-            } else if (action == MotionEvent.ACTION_MOVE) {
-                final float dx = event.getRawX() - renderNextLongPress.downX;
-                final float dy = event.getRawY() - renderNextLongPress.downY;
-                final int slop = ViewConfiguration.get(host.getContext()).getScaledTouchSlop();
-                if (dx * dx + dy * dy > slop * slop) {
-                    renderNextLongPress.reset();
-                }
+            } else if (action == MotionEvent.ACTION_MOVE && renderNextLongPress.isMoved(event)) {
+                renderNextLongPress.reset();
             }
         } catch (Exception ex) {
             Logger.printException(() -> "onRenderNextTouch failure", ex);
@@ -414,9 +424,10 @@ public final class CopyTextPatch {
     /**
      * A long press of a RenderNext view. Used only on the main thread.
      */
-    private static final class RenderNextLongPress implements Runnable {
+    private static final class RenderNextLongPress implements Runnable, WindowTouchInterceptor.TouchHandler {
         private final Handler handler = new Handler(Looper.getMainLooper());
         private WeakReference<View> viewRef = new WeakReference<>(null);
+        private WeakReference<Window> windowRef = new WeakReference<>(null);
         private float downX;
         private float downY;
         /** Location of the view on the screen when the touch started. */
@@ -432,15 +443,48 @@ public final class CopyTextPatch {
             handler.removeCallbacks(this);
             viewRef = new WeakReference<>(view);
             view.getLocationOnScreen(viewLocation);
+            watchWindowTouches();
             scheduled = true;
             handler.postDelayed(this, ViewConfiguration.getLongPressTimeout());
         }
 
-        void reset() {
+        /**
+         * A view that does not handle the start of a touch does not get the rest of it, such as a tap
+         * of the Shorts player that pauses the video, so the end of the touch is taken from the window.
+         */
+        private void watchWindowTouches() {
+            Activity activity = Utils.getActivity();
+            Window window = activity == null ? null : activity.getWindow();
+            if (window != null && windowRef.get() != window) {
+                windowRef = new WeakReference<>(window);
+                WindowTouchInterceptor.install(window, this, null);
+            }
+        }
+
+        @Override
+        public boolean onWindowTouchEvent(WindowTouchInterceptor source, MotionEvent event) {
+            if (scheduled && (event.getActionMasked() != MotionEvent.ACTION_MOVE || isMoved(event))) {
+                unschedule();
+            }
+            return false;
+        }
+
+        boolean isMoved(MotionEvent event) {
+            final float dx = event.getRawX() - downX;
+            final float dy = event.getRawY() - downY;
+            final int slop = ViewConfiguration.get(Utils.getContext()).getScaledTouchSlop();
+            return dx * dx + dy * dy > slop * slop;
+        }
+
+        private void unschedule() {
             if (scheduled) {
                 handler.removeCallbacks(this);
                 scheduled = false;
             }
+        }
+
+        void reset() {
+            unschedule();
             viewRef = new WeakReference<>(null);
             copied = false;
         }
@@ -465,7 +509,7 @@ public final class CopyTextPatch {
                 copied = true;
                 view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
 
-                View root = ElementHostsPatch.getRootView(view);
+                View root = RenderNextElementsPatch.getRootView(view);
                 if (root != null) {
                     final long now = SystemClock.uptimeMillis();
                     MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
@@ -489,25 +533,47 @@ public final class CopyTextPatch {
      * RenderNext does not create its texts with the text hook, so the texts of a RenderNext view
      * are recognized when it is touched, by the element of the view.
      *
-     * @return The texts the RenderNext view group draws, with the texts of its child views under the touch
+     * @return The texts the RenderNext view group draws under the touch, with the texts of its child views under the touch
      *         that are not view groups, such as a text with links, which do not get the touch hook.
      */
     private static List<CharSequence> getRenderNextShownTexts(ViewGroup host, MotionEvent event) {
-        List<CharSequence> hostTexts = ElementHostsPatch.getTexts(host);
+        final int x = (int) event.getX();
+        final int y = (int) event.getY();
+        // A view group can be larger than its texts, such as the overlay of the Shorts player.
+        List<CharSequence> hostTexts = new ArrayList<>();
+        for (ElementHostsPatch.DrawnText text : ElementHostsPatch.getDrawnTexts(host)) {
+            if (text.bounds().contains(x, y)) {
+                hostTexts.add(text.text());
+            }
+        }
         List<CharSequence> childTexts = new ArrayList<>();
         Rect bounds = new Rect();
         for (int i = 0, count = host.getChildCount(); i < count; i++) {
             View child = host.getChildAt(i);
-            if (child instanceof ViewGroup || child.getVisibility() != View.VISIBLE || !ElementHostsPatch.isRenderNextView(child)) {
+            if (child instanceof ViewGroup || child.getVisibility() != View.VISIBLE || !RenderNextElementsPatch.isRenderNextView(child)) {
                 continue;
             }
             bounds.set(child.getLeft(), child.getTop(), child.getRight(), child.getBottom());
-            if (bounds.contains((int) event.getX(), (int) event.getY())) {
+            if (bounds.contains(x, y)) {
                 childTexts.addAll(ElementHostsPatch.getTexts(child));
             }
         }
 
         switch (getRenderNextElementType(host)) {
+            case VIDEO_TITLE -> {
+                String title = getRenderNextTitle(host, VIDEO_TITLE_PATH);
+                if (title != null) {
+                    shownTitle = title;
+                }
+            }
+            case SHORTS_OVERLAY -> {
+                String title = getRenderNextTitle(host, SHORTS_TITLE_PATH);
+                if (title != null) {
+                    synchronized (shortsTitles) {
+                        shortsTitles.put(title, Boolean.TRUE);
+                    }
+                }
+            }
             case DESCRIPTION -> {
                 // The description is drawn as one text, while the element has it in parts.
                 if (SELECT_TEXT) {
@@ -519,7 +585,7 @@ public final class CopyTextPatch {
                 // The comment text is not in the element. It is drawn by a child view of the column
                 // with the header row, the comment text and the buttons, which is the first node of the comment.
                 if (COPY_COMMENTS && host.getParent() instanceof View comment
-                        && comment.getParent() == ElementHostsPatch.getRootView(host)) {
+                        && comment.getParent() == RenderNextElementsPatch.getRootView(host)) {
                     synchronized (commentTexts) {
                         for (CharSequence text : childTexts) {
                             String trimmed = removeEllipsisPadding(text.toString()).trim();
@@ -542,13 +608,36 @@ public final class CopyTextPatch {
         return texts;
     }
 
+    /**
+     * The drawn title can be cut off, and differs from the title of the video if it is auto-translated.
+     *
+     * @return The full title in the element of the view, or null if titles are not copied or it has none.
+     */
+    @Nullable
+    private static String getRenderNextTitle(View view, int[] titlePath) {
+        if (!COPY_VIDEO_TITLE) {
+            return null;
+        }
+        byte[] element = RenderNextElementsPatch.getRootViewElement(RenderNextElementsPatch.getRootView(view));
+        List<ProtoNode> message = element == null ? null : ProtoNode.parse(element);
+        if (message == null) {
+            return null;
+        }
+        // Fields of the path are repeated, such as the parts of the Shorts overlay with the channel and the title.
+        for (ProtoNode title : ProtoNode.findMessages(message, titlePath)) {
+            ProtoNode text = ProtoNode.field(title.children, TITLE_TEXT_FIELD);
+            if (text != null && text.isText()) {
+                return text.getText().trim();
+            }
+        }
+        return null;
+    }
+
     private static void addSelectableTexts(List<CharSequence> texts) {
-        synchronized (selectableTexts) {
-            for (CharSequence text : texts) {
-                String trimmed = removeEllipsisPadding(text.toString()).trim();
-                if (!trimmed.isEmpty()) {
-                    selectableTexts.put(normalize(trimmed), trimmed);
-                }
+        for (CharSequence text : texts) {
+            String trimmed = removeEllipsisPadding(text.toString()).trim();
+            if (!trimmed.isEmpty()) {
+                addFullText(selectableTexts, trimmed);
             }
         }
     }
@@ -558,7 +647,7 @@ public final class CopyTextPatch {
      *         the texts of a post element are added, as a long post text is shown cut off.
      */
     private static RenderNextElementType getRenderNextElementType(View view) {
-        byte[] element = ElementHostsPatch.getRootViewElement(ElementHostsPatch.getRootView(view));
+        byte[] element = RenderNextElementsPatch.getRootViewElement(RenderNextElementsPatch.getRootView(view));
         if (element == null) {
             return RenderNextElementType.OTHER;
         }
@@ -579,19 +668,22 @@ public final class CopyTextPatch {
             }
         }
         if (identifier != null) {
-            if (identifier.startsWith(DESCRIPTION_IDENTIFIER) || identifier.startsWith(SHORTS_DESCRIPTION_IDENTIFIER)) {
+            if (identifier.startsWith(VIDEO_TITLE_IDENTIFIER)) {
+                type = RenderNextElementType.VIDEO_TITLE;
+            } else if (identifier.startsWith(SHORTS_OVERLAY_IDENTIFIER)
+                    || identifier.startsWith(SHORTS_OVERLAY_CSS_IDENTIFIER)) {
+                type = RenderNextElementType.SHORTS_OVERLAY;
+            } else if (identifier.startsWith(DESCRIPTION_IDENTIFIER) || identifier.startsWith(SHORTS_DESCRIPTION_IDENTIFIER)) {
                 type = RenderNextElementType.DESCRIPTION;
             } else if (identifier.startsWith(COMMENT_THREAD_IDENTIFIER) || identifier.startsWith(COMMENT_IDENTIFIER)) {
                 type = RenderNextElementType.COMMENT;
             } else if (identifier.contains(POST)) {
                 type = RenderNextElementType.POST;
-                if (SELECT_TEXT) {
-                    synchronized (selectableTexts) {
-                        for (String text : texts) {
-                            String trimmed = text.trim();
-                            if (trimmed.length() >= MIN_POST_TEXT_LENGTH && !FeedVideoCardsPatch.hasTemplate(trimmed)) {
-                                selectableTexts.put(normalize(trimmed), trimmed);
-                            }
+                if (COPY_POST_TEXT || SELECT_TEXT) {
+                    for (String text : texts) {
+                        String trimmed = text.trim();
+                        if (trimmed.length() >= MIN_POST_TEXT_LENGTH && !FeedVideoCardsPatch.hasTemplate(trimmed)) {
+                            addFullText(COPY_POST_TEXT ? postTexts : selectableTexts, trimmed);
                         }
                     }
                 }
@@ -601,7 +693,12 @@ public final class CopyTextPatch {
         return type;
     }
 
-    private static boolean findCopyableText(List<CharSequence> shownTexts) {
+    /**
+     * @param comments            If the texts can be of a comment.
+     * @param descriptionsOrPosts If the texts can be of a description or a post.
+     */
+    private static boolean findCopyableText(List<CharSequence> shownTexts, boolean comments,
+                                            boolean descriptionsOrPosts) {
         String shown = shownTitle;
         // Restore original titles replaces the shown title when its text hook runs after this one.
         String title = COPY_VIDEO_TITLE ? VideoInformation.getVideoTitle().trim() : "";
@@ -631,19 +728,29 @@ public final class CopyTextPatch {
                     return true;
                 }
             }
-            if (COPY_COMMENTS) {
-                // The full comment of the text, which can be a collapsed comment.
-                String comment;
-                synchronized (commentTexts) {
-                    comment = findShownText(itemText, commentTexts.keySet());
+            if (COPY_COMMENTS && comments) {
+                // The full comment of the text, which can be a collapsed comment. The text hook of
+                // the comment translation can run after the text hook of this patch.
+                String comment = CommentTranslatePatch.getTranslatedComment(text);
+                if (comment == null) {
+                    synchronized (commentTexts) {
+                        comment = findShownText(itemText, commentTexts.keySet());
+                    }
                 }
                 if (comment != null) {
                     setTouchedText(comment, "morphe_copy_comments_success", false);
                     return true;
                 }
             }
-            if (SELECT_TEXT) {
-                String selectable = findSelectableText(itemText);
+            if (COPY_POST_TEXT && descriptionsOrPosts) {
+                String post = findFullText(postTexts, itemText);
+                if (post != null) {
+                    setTouchedText(post, "morphe_copy_select_text_success", false);
+                    return true;
+                }
+            }
+            if (SELECT_TEXT && descriptionsOrPosts) {
+                String selectable = findFullText(selectableTexts, itemText);
                 if (selectable != null) {
                     setTouchedText(selectable, "", true);
                     return true;
@@ -668,14 +775,16 @@ public final class CopyTextPatch {
     }
 
     /**
-     * @return The full text of a description or a post, which can be the start of a collapsed post.
+     * @param fullTexts {@link #postTexts} or {@link #selectableTexts}.
+     * @param text      The shown text, which can be the start of a collapsed post.
+     * @return The full text of a description or a post.
      */
     @Nullable
-    private static String findSelectableText(String text) {
+    private static String findFullText(Map<String, String> fullTexts, String text) {
         String shown = normalize(text);
-        synchronized (selectableTexts) {
-            String key = findShownText(shown, selectableTexts.keySet());
-            return key == null ? null : selectableTexts.get(key);
+        synchronized (fullTexts) {
+            String key = findShownText(shown, fullTexts.keySet());
+            return key == null ? null : fullTexts.get(key);
         }
     }
 

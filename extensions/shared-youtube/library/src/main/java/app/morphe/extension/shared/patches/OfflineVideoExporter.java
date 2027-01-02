@@ -81,6 +81,7 @@ import app.morphe.extension.shared.innertube.SavedVideo.OfflinePlaylistData;
 import app.morphe.extension.shared.innertube.SavedVideo.OfflineVideoData;
 import app.morphe.extension.shared.innertube.SavedVideo.SavedPlayerResponse;
 import app.morphe.extension.shared.settings.SharedYouTubeSettings;
+import app.morphe.extension.shared.utils.Folders;
 
 /**
  * Exports a video or song saved by the app to a file in the shared Download folder.
@@ -226,7 +227,7 @@ public final class OfflineVideoExporter {
     /**
      * Thrown to stop an export that is canceled with the notification.
      */
-    static final class ExportCanceledException extends IOException {
+    static final class ExportCanceledException extends StreamDownloader.CanceledException {
     }
 
     /**
@@ -276,6 +277,42 @@ public final class OfflineVideoExporter {
                 Utils.showToastLong(text);
             }
         });
+    }
+
+    /**
+     * Saves a complete audio file to the export folder. Its notification shows the progress and the result.
+     * Blocks the calling thread.
+     *
+     * @param progressKey The text of the progress, with the percentage as its argument.
+     * @param savedKey    The text of the result, with the folder as its argument.
+     */
+    public static void exportAudio(MediaDataSource audio, long length, String title, String extension,
+                                   String mimeType, String progressKey, String savedKey) {
+        ExportNotification notification = new ExportNotification(title.hashCode(), title, length, progressKey);
+        try {
+            OutputFile output = OutputFile.create(null, getFileName(title), extension, mimeType);
+            String location;
+            try {
+                notification.setProgress(output.descriptor::getStatSize);
+                copy(audio, output.descriptor, notification);
+                location = output.finish();
+            } catch (Exception ex) {
+                output.delete();
+                throw ex;
+            }
+            String text = str(savedKey, location);
+            notification.showResult(text, output.uri, mimeType);
+            Utils.showToastLong(text);
+        } catch (ExportCanceledException ex) {
+            Logger.printDebug(() -> "Audio export canceled: " + title);
+            notification.dismiss();
+            Utils.showToastShort(str("morphe_export_video_download_canceled"));
+        } catch (Exception ex) {
+            Logger.printInfo(() -> "exportAudio failure: " + title, ex);
+            String text = str("morphe_settings_assistant_model_download_failed");
+            notification.showResult(text, null, null);
+            Utils.showToastLong(text);
+        }
     }
 
     /**
@@ -613,18 +650,8 @@ public final class OfflineVideoExporter {
      * Each signed in account has its own database.
      */
     private static List<File> getDatabases() {
-        List<File> databases = new ArrayList<>();
-        File folder = Utils.getContext().getDatabasePath(DATABASE_PREFIX).getParentFile();
-        File[] files = folder == null ? null : folder.listFiles();
-        if (files != null) {
-            for (File file : files) {
-                String name = file.getName();
-                if (name.startsWith(DATABASE_PREFIX) && name.endsWith(DATABASE_SUFFIX)) {
-                    databases.add(file);
-                }
-            }
-        }
-        return databases;
+        return Folders.list(Utils.getContext().getDatabasePath(DATABASE_PREFIX).getParentFile(),
+                name -> name.startsWith(DATABASE_PREFIX) && name.endsWith(DATABASE_SUFFIX));
     }
 
     @Nullable
@@ -709,14 +736,15 @@ public final class OfflineVideoExporter {
                         music.getTitle().isEmpty() ? title : music.getTitle(),
                         music.getArtist(),
                         music.getAlbum(),
-                        getArtwork(database, data.getThumbnail())
+                        getArtwork(database, data.getThumbnail()),
+                        ExportLyricsTags.forVideo(videoId)
                 );
             }
         } catch (Exception ex) {
             Logger.printException(() -> "Could not read the tags of: " + videoId, ex);
         }
 
-        return new AudioTagWriter.Tags(title, null, null, null);
+        return new AudioTagWriter.Tags(title, null, null, null, ExportLyricsTags.forVideo(videoId));
     }
 
     /**
@@ -795,8 +823,8 @@ public final class OfflineVideoExporter {
         if (file.isFile()) {
             return file;
         }
-        File[] files = folder.listFiles((dir, fileName) -> fileName.startsWith(hash + "."));
-        return files != null && files.length > 0 ? files[0] : null;
+        List<File> files = Folders.list(folder, name -> name.startsWith(hash + "."));
+        return files.isEmpty() ? null : files.get(0);
     }
 
     // endregion
@@ -1407,7 +1435,7 @@ public final class OfflineVideoExporter {
         // Cache keys are the video id, the itag and the last modified time of the stream,
         // such as "videoId.140.1758733303850123". If the video has several audio tracks,
         // the audio track is after the itag: "videoId.140:audioTrack.1758733303850123".
-        final String keyPrefix = videoId + "." + stream.itag();
+        String keyPrefix = videoId + "." + stream.itag();
 
         for (File streamsFolder : getStreamsFolders()) {
             Map<Integer, String> index = readCacheIndex(new File(streamsFolder, CACHE_INDEX_FILE), key);
@@ -1469,11 +1497,7 @@ public final class OfflineVideoExporter {
     private static List<File> getStreamsFolders() {
         List<File> folders = new ArrayList<>();
         for (File offlineFolder : getOfflineFolders()) {
-            File[] accounts = offlineFolder.listFiles();
-            if (accounts == null) {
-                continue;
-            }
-            for (File account : accounts) {
+            for (File account : Folders.list(offlineFolder)) {
                 File streams = new File(account, STREAMS_FOLDER);
                 if (new File(streams, CACHE_INDEX_FILE).isFile()) {
                     folders.add(streams);
@@ -1524,21 +1548,11 @@ public final class OfflineVideoExporter {
     private static TreeMap<Long, File> getSpans(File streamsFolder, int id) {
         TreeMap<Long, File> spans = new TreeMap<>();
         String prefix = id + ".";
-        File[] folders = streamsFolder.listFiles(File::isDirectory);
-        if (folders == null) {
-            return spans;
-        }
-        for (File folder : folders) {
-            File[] files = folder.listFiles();
-            if (files == null) {
-                continue;
-            }
-            for (File file : files) {
+        for (File folder : Folders.list(streamsFolder)) {
+            for (File file : Folders.list(folder, name -> name.startsWith(prefix) && name.endsWith(SPAN_FILE_SUFFIX))) {
                 String name = file.getName();
-                if (name.startsWith(prefix) && name.endsWith(SPAN_FILE_SUFFIX)) {
-                    String position = name.substring(prefix.length(), name.indexOf('.', prefix.length()));
-                    spans.put(Long.parseLong(position), file);
-                }
+                String position = name.substring(prefix.length(), name.indexOf('.', prefix.length()));
+                spans.put(Long.parseLong(position), file);
             }
         }
         return spans;

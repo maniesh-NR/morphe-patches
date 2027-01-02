@@ -8,6 +8,7 @@
 package app.morphe.patches.music.interaction.casting
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.util.addInstructionsAtControlFlowLabel
@@ -20,11 +21,35 @@ import app.morphe.patches.shared.MdxMediaRouteButtonPerformClickFingerprint
 import app.morphe.patches.shared.misc.mediasession.addSetMetadataWithSessionHook
 import app.morphe.patches.shared.misc.mediasession.addSetPlaybackStateHook
 import app.morphe.patches.shared.misc.mediasession.mediaSessionHookPatch
+import app.morphe.patches.shared.misc.settings.preference.ListPreference
 import app.morphe.patches.shared.misc.settings.preference.SwitchPreference
+import app.morphe.patches.shared.misc.settings.preference.noTitleUnsortedPreferenceCategory
+import app.morphe.util.findInstructionIndicesReversedOrThrow
 import app.morphe.util.fiveRegisters
+import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 
 private const val EXTENSION_CLASS = "Lapp/morphe/extension/music/patches/casting/CastingPatch;"
+
+/**
+ * Replaces the AudioTrack write of the ExoPlayer audio sink, for Casting, the Sound Studio
+ * effects of Smart loudness control, the Spectrogram and Third-party lyrics.
+ */
+internal val audioSinkWriteHookPatch = patch {
+    dependsOn(sharedExtensionPatch)
+
+    execute {
+        AudioSinkWriteFingerprint.let {
+            val index = it.instructionMatches.first().index
+
+            it.method.replaceInstruction(
+                index,
+                "invoke-static { ${it.method.fiveRegisters(index)} }, " +
+                        "$EXTENSION_CLASS->writeAudio(Landroid/media/AudioTrack;Ljava/nio/ByteBuffer;II)I"
+            )
+        }
+    }
+}
 
 @Suppress("unused")
 val castingPatch = patch(
@@ -35,14 +60,26 @@ val castingPatch = patch(
     dependsOn(
         sharedExtensionPatch,
         settingsPatch,
-        mediaSessionHookPatch
+        mediaSessionHookPatch,
+        audioSinkWriteHookPatch
     )
 
     compatibleWith(COMPATIBILITY_YOUTUBE_MUSIC)
 
     execute {
         PreferenceScreen.PLAYER.addPreferences(
-            SwitchPreference("morphe_music_casting", summary = true)
+            noTitleUnsortedPreferenceCategory(
+                SwitchPreference("morphe_music_casting", summary = true),
+                ListPreference(
+                    "morphe_music_casting_upnp_track_change",
+                    entryValuesKey = "morphe_music_casting_track_change_entry_values"
+                ),
+                ListPreference(
+                    "morphe_music_casting_cast_track_change",
+                    entryValuesKey = "morphe_music_casting_track_change_entry_values"
+                ),
+                ListPreference("morphe_music_casting_track_start_correction")
+            )
         )
 
         // Show the Cast button even with no Cast devices, as speakers can still be available.
@@ -73,25 +110,13 @@ val castingPatch = patch(
         )
 
         // Keep the phone muted while connected.
-        // Before the write hook, which changes the call the class fingerprint matches.
-        AudioSinkSetVolumeFingerprint.let {
+        AudioSinkSetVolumeFingerprint.match(AudioSinkWriteFingerprint.classDef).let {
             val index = it.instructionMatches.first().index
 
             it.method.replaceInstruction(
                 index,
                 "invoke-static { ${it.method.fiveRegisters(index)} }, " +
                         "$EXTENSION_CLASS->setVolume(Landroid/media/AudioTrack;F)I"
-            )
-        }
-
-        // Copy the decoded audio to the stream while connected.
-        AudioSinkWriteFingerprint.let {
-            val index = it.instructionMatches.first().index
-
-            it.method.replaceInstruction(
-                index,
-                "invoke-static { ${it.method.fiveRegisters(index)} }, " +
-                        "$EXTENSION_CLASS->writeAudio(Landroid/media/AudioTrack;Ljava/nio/ByteBuffer;II)I"
             )
         }
 
@@ -111,6 +136,27 @@ val castingPatch = patch(
         addSetMetadataWithSessionHook(
             "$EXTENSION_CLASS->onSetMetadata(Landroid/media/session/MediaSession;Landroid/media/MediaMetadata;)V"
         )
+
+        // Show the Cast icon as connected while streaming to a speaker.
+        CastButtonDrawableStateFingerprint.method.apply {
+            findInstructionIndicesReversedOrThrow(Opcode.RETURN_OBJECT).forEach { index ->
+                val register = getInstruction<OneRegisterInstruction>(index).registerA
+
+                addInstructionsAtControlFlowLabel(
+                    index,
+                    """
+                        invoke-static { v$register }, $EXTENSION_CLASS->getCastButtonState([I)[I
+                        move-result-object v$register
+                    """
+                )
+            }
+
+            // The app reuses the register of the button before it returns.
+            addInstructions(
+                0,
+                "invoke-static { p0 }, $EXTENSION_CLASS->onCreateCastButtonState(Landroid/view/View;)V"
+            )
+        }
 
         // Restart the stream on the speaker after a seek.
         addSetPlaybackStateHook("$EXTENSION_CLASS->onSetPlaybackState(Landroid/media/session/PlaybackState;)V")

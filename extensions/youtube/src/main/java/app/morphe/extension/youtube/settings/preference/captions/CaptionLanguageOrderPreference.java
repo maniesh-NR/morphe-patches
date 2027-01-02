@@ -20,6 +20,7 @@ import java.util.List;
 
 import app.morphe.extension.shared.settings.BooleanSetting;
 import app.morphe.extension.shared.settings.preference.AbstractPreferenceFragment;
+import app.morphe.extension.shared.settings.preference.SummaryLabels;
 import app.morphe.extension.shared.ui.CustomDialog;
 import app.morphe.extension.youtube.patches.captions.CaptionDialogs;
 import app.morphe.extension.youtube.patches.captions.CaptionLanguage;
@@ -46,7 +47,7 @@ public final class CaptionLanguageOrderPreference extends Preference {
         List<String> order = readOrder();
         List<String> labels = new ArrayList<>(order.size());
         for (String code : order) labels.add(CaptionLanguagePreference.label(getContext(), code));
-        String languages = String.join(str("morphe_caption_language_separator"), labels);
+        String languages = SummaryLabels.join(labels);
         if (!isAutoTranslateMenu()) {
             return order.isEmpty() ? str("morphe_caption_language_order_empty") : languages;
         }

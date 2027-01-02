@@ -21,9 +21,11 @@ import androidx.annotation.Nullable;
 
 import app.morphe.extension.reddit.settings.Settings;
 import app.morphe.extension.reddit.utils.ComposeUtils.ContentDrawScope;
+import app.morphe.extension.reddit.utils.ComposeUtils.DrawBehind;
 import app.morphe.extension.reddit.utils.ComposeUtils.Modifier;
 import app.morphe.extension.reddit.utils.ComposeUtils.WindowInsets;
 import app.morphe.extension.shared.Logger;
+import app.morphe.extension.shared.Utils;
 import kotlin.jvm.functions.Function1;
 
 @SuppressWarnings("unused")
@@ -75,50 +77,47 @@ public final class SeeThroughStatusBarPatch {
                 return;
             }
 
-            int[] colors = new int[FADE_STEPS + 1];
-            for (int i = 0; i <= FADE_STEPS; i++) {
-                final double remaining = 1 - (double) i / FADE_STEPS;
-                final int alpha = (int) Math.round(FADE_ALPHA * Math.pow(remaining, FADE_EXPONENT));
-                colors[i] = (alpha << 24) | (color & 0x00FFFFFF);
-            }
-
-            paint.setShader(new LinearGradient(0, 0, 0, height, colors, null, Shader.TileMode.CLAMP));
+            paint.setShader(new LinearGradient(0, 0, 0, height, getFadeColors(color), null, Shader.TileMode.CLAMP));
             shaderHeight = height;
             shaderColor = color;
         }
     }
 
     /**
+     * @return Gradient color stops for the status bar fade over the given background color.
+     */
+    static int[] getFadeColors(@ColorInt int color) {
+        int[] colors = new int[FadeDraw.FADE_STEPS + 1];
+        for (int i = 0; i <= FadeDraw.FADE_STEPS; i++) {
+            final double remaining = 1 - (double) i / FadeDraw.FADE_STEPS;
+            final int alpha = (int) Math.round(FadeDraw.FADE_ALPHA * Math.pow(remaining, FadeDraw.FADE_EXPONENT));
+            colors[i] = Utils.withAlpha(color, alpha);
+        }
+        return colors;
+    }
+
+    /**
      * Draws the background of the app bar and of the status bar above it.
      * Unlike the original background, it fades out together with the app bar.
      */
-    private static final class AppBarDraw implements Function1<ContentDrawScope, Object> {
-        private static final AppBarDraw INSTANCE = new AppBarDraw();
+    private static final DrawBehind APP_BAR_DRAW =
+            new DrawBehind("drawAppBar", SeeThroughStatusBarPatch::drawAppBar);
 
-        @Override
-        public Object invoke(ContentDrawScope scope) {
-            try {
-                // The menu button and the avatar have their own glass. With the tabs in the
-                // top bar row, the top bar is drawn with the color of the page until the feed scrolls.
-                final boolean fillTopTabsBar = GlassNavigationBarTopTabs.isShown()
-                        && GlassNavigationBarTopTabs.isFeedOnScreenAtTop();
-                if (fillTopTabsBar || !GlassNavigationBarPatch.isSearchButtonEnabled()) {
-                    final int statusBarHeight = getStatusBarHeight();
-                    final long size = scope.patch_getSize();
+    private static void drawAppBar(ContentDrawScope scope) {
+        // The menu button and the avatar have their own glass. With the tabs in the
+        // top bar row, the top bar is drawn with the color of the page until the feed scrolls.
+        final boolean fillTopTabsBar = GlassNavigationBarTopTabs.isShown()
+                && GlassNavigationBarTopTabs.isFeedOnScreenAtTop();
+        if (fillTopTabsBar || !GlassNavigationBarPatch.isSearchButtonEnabled()) {
+            final int statusBarHeight = getStatusBarHeight();
+            final long size = scope.patch_getSize();
 
-                    scope.patch_drawRoundRect(
-                            fillTopTabsBar ? GlassNavigationBarPatch.getPackedPageColor() : appBarColor,
-                            pack(0, -statusBarHeight),
-                            pack(unpackFirst(size), unpackSecond(size) + statusBarHeight),
-                            pack(0, 0)
-                    );
-                }
-            } catch (Exception ex) {
-                Logger.printException(() -> "AppBarDraw failure", ex);
-            }
-
-            scope.patch_drawContent();
-            return null;
+            scope.patch_drawRoundRect(
+                    fillTopTabsBar ? GlassNavigationBarPatch.getPackedPageColor() : appBarColor,
+                    pack(0, -statusBarHeight),
+                    pack(unpackFirst(size), unpackSecond(size) + statusBarHeight),
+                    pack(0, 0)
+            );
         }
     }
 
@@ -233,7 +232,7 @@ public final class SeeThroughStatusBarPatch {
      */
     public static Object getAppBarModifier(Modifier modifier) {
         return isEnabled()
-                ? modifier.patch_drawWithContent(AppBarDraw.INSTANCE)
+                ? modifier.patch_drawWithContent(APP_BAR_DRAW)
                 : modifier;
     }
 

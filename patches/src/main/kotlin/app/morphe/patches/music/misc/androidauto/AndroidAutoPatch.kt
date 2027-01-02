@@ -7,6 +7,7 @@
 
 package app.morphe.patches.music.misc.androidauto
 
+import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
@@ -16,6 +17,7 @@ import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.classDefBy
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
+import app.morphe.patcher.patch.validate
 import app.morphe.patcher.util.addInstructionsAtControlFlowLabel
 import app.morphe.patcher.util.addPatchInterface
 import app.morphe.patcher.util.cloneParameters
@@ -25,8 +27,10 @@ import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.registersUsed
 import app.morphe.patcher.util.returnEarly
 import app.morphe.patches.music.interaction.jam.decode
-import app.morphe.patches.music.interaction.jam.implementsType
 import app.morphe.patches.music.interaction.jam.resolveProto
+import app.morphe.patches.music.misc.browse.BrowseRequestCallsFingerprint
+import app.morphe.patches.music.misc.browse.BrowseResponseTabsFingerprint
+import app.morphe.patches.music.misc.browse.browseClientPatch
 import app.morphe.patches.music.misc.extension.sharedExtensionPatch
 import app.morphe.patches.music.misc.playservice.is_9_20_or_greater
 import app.morphe.patches.music.misc.playservice.is_9_41_or_greater
@@ -72,9 +76,8 @@ private const val MUSIC_BROWSER_SERVICE_CLASS =
 private const val MEDIA_DESCRIPTION_MEDIA_ID_REGISTER_OFFSET = 1
 private const val MEDIA_DESCRIPTION_TITLE_REGISTER_OFFSET = 2
 
-// YTM uses the same data type for playlists and songs.
-private const val TITLE_FIELD_NAME = "g"
-private const val SUBTITLE_FIELD_NAME = "h"
+// PlaybackStateCompat.ERROR_CODE_PREMIUM_ACCOUNT_REQUIRED
+private const val ERROR_CODE_PREMIUM_ACCOUNT_REQUIRED = 4
 
 /**
  * Reuses YTM's phone requests and playback commands for Home, Library, and search in Android Auto.
@@ -86,7 +89,8 @@ val androidAutoPatch = patch(
 ) {
     dependsOn(
         sharedExtensionPatch,
-        settingsPatch
+        settingsPatch,
+        browseClientPatch
     )
 
     compatibleWith(COMPATIBILITY_YOUTUBE_MUSIC)
@@ -130,6 +134,7 @@ val androidAutoPatch = patch(
             )
         }
 
+        ignorePremiumSessionError()
         hookPlaylistsTitleMediaIds()
         patchPhoneBrowseClient()
         patchPhoneBrowseResponses()
@@ -142,6 +147,28 @@ val androidAutoPatch = patch(
         patchSettingsTab()
     }
 }
+
+// region Premium account error
+
+/**
+ * The server can refuse a client's library request with "Premium account required", such as the
+ * request of Android's Bluetooth service in a car. YTM sets that error on the media session all
+ * clients share, so it replaces the player in Android Auto. Other errors are still set.
+ */
+private fun ignorePremiumSessionError() {
+    SetSessionErrorFingerprint.instructionMatches.last().getMethodCalled().addInstructions(
+        0,
+        """
+            const/4 t0, $ERROR_CODE_PREMIUM_ACCOUNT_REQUIRED
+            if-ne p1, t0, :set_error
+            return-void
+            :set_error
+            nop
+        """
+    )
+}
+
+// endregion
 
 // region Identify the Playlists folder in Android Auto's Library
 
@@ -175,71 +202,19 @@ private fun hookPlaylistsTitleMediaIds() {
  * Captures the client when MusicBrowserService starts so Android Auto can use it.
  */
 private fun patchPhoneBrowseClient() {
-    val (createPhoneBrowseRequestMethod, setRequestBrowseIdMethod, initializeTrackingMethod, sendPhoneBrowseRequestMethod) =
-        PhoneBrowseRequestCallsFingerprint.instructionMatches.mapNotNull { match ->
-            match.instruction.getReference<MethodReference>()
-        }
-    val phoneBrowseRequestType = createPhoneBrowseRequestMethod.returnType
+    val browseRequestMatches = BrowseRequestCallsFingerprint.instructionMatches
+    val createPhoneBrowseRequestMethod = browseRequestMatches.first().methodReference
     val phoneBrowseClientType = createPhoneBrowseRequestMethod.definingClass
 
-    val phoneBrowseClientClass = mutableClassDefBy(phoneBrowseClientType)
-    addPhoneBrowseRequestMethod(
-        phoneBrowseClientClass,
-        createPhoneBrowseRequestMethod,
-        setRequestBrowseIdMethod,
-        initializeTrackingMethod,
-        sendPhoneBrowseRequestMethod,
-    )
     addLibraryPaginationRequestMethod(
-        phoneBrowseClientClass,
-        phoneBrowseRequestType,
-        sendPhoneBrowseRequestMethod,
+        mutableClassDefBy(phoneBrowseClientType),
+        createPhoneBrowseRequestMethod.returnType,
+        browseRequestMatches.last().methodReference,
     )
     hookMusicBrowserServiceDependency(
         phoneBrowseClientType,
         PHONE_BROWSE_CLIENT,
         "$EXTENSION_CLASS->setPhoneBrowseClient($PHONE_BROWSE_CLIENT)V",
-    )
-}
-
-/**
- * Adds bridge methods to request phone pages by browse ID (YTM's page ID) or continuation token.
- * Both use YTM to create and send the request, then return its response future.
- */
-private fun addPhoneBrowseRequestMethod(
-    phoneBrowseClientClass: MutableClass,
-    createPhoneBrowseRequestMethod: MethodReference,
-    setRequestBrowseIdMethod: MethodReference,
-    initializeTrackingMethod: MethodReference,
-    sendPhoneBrowseRequestMethod: MethodReference,
-) {
-    phoneBrowseClientClass.addPatchInterface(
-        PHONE_BROWSE_CLIENT,
-        "patch_requestBrowse",
-        """
-            invoke-virtual { p0 }, $createPhoneBrowseRequestMethod
-            move-result-object v0
-            invoke-virtual { v0, p1 }, $setRequestBrowseIdMethod
-            invoke-virtual { v0 }, $initializeTrackingMethod
-            invoke-virtual { p0, v0, p2 }, $sendPhoneBrowseRequestMethod
-            move-result-object v0
-            return-object v0
-        """
-    )
-
-    val continuationField = PhoneBrowseContinuationFingerprint.instructionMatches.last().fieldReference
-    phoneBrowseClientClass.addPatchInterface(
-        PHONE_BROWSE_CLIENT,
-        "patch_requestBrowseContinuation",
-        """
-            invoke-virtual { p0 }, $createPhoneBrowseRequestMethod
-            move-result-object v0
-            iput-object p1, v0, $continuationField
-            invoke-virtual { v0 }, $initializeTrackingMethod
-            invoke-virtual { p0, v0, p2 }, $sendPhoneBrowseRequestMethod
-            move-result-object v0
-            return-object v0
-        """
     )
 }
 
@@ -302,8 +277,8 @@ internal fun hookMusicBrowserServiceDependency(
                 providerFieldMatch.fieldReference to providerGetMatch.methodReference
             }
             .distinctBy { (field, _) -> field }
-    // Select the provider on the component used when MusicBrowserService starts.
-    // The components are read from each other, so the read of the component is searched for.
+
+    // Several providers can supply the same type. Use the one MusicBrowserService reads at startup.
     val onCreateMethod = browserServiceOnCreateFingerprint(MUSIC_BROWSER_SERVICE_CLASS).method
     val (componentReadIndex, providerField, providerGetMethod) = providerCandidates
         .mapNotNull { (providerField, providerGetMethod) ->
@@ -338,8 +313,8 @@ internal fun hookMusicBrowserServiceDependency(
 // region Read Library responses
 
 /**
- * The first phone Library response wraps its grid in tabs and sections.
- * Later responses can contain the grid directly or inside their first section.
+ * The first Library page groups items under tabs. Later pages can return the grid of
+ * playlists directly, so the patch needs both ways to read the response.
  */
 private fun patchPhoneBrowseResponses() {
     addPhoneBrowseResponseInterface()
@@ -350,14 +325,12 @@ private fun patchPhoneBrowseResponses() {
 // Library pagination responses
 
 /**
- * Reuses YTM's Library pagination parser without creating the phone's Library screen.
- * It reads the grid directly or from the first section. An unrecognized result returns null.
+ * Lets Android Auto read later Library pages without opening the Library screen on the phone.
  */
 private fun addPaginatedLibraryGridDecoder(
     decodePaginatedLibraryGridMethod: Method,
 ): Method {
-    // YTM's pagination parser only needs response data, so copy it as a static method for Android Auto
-    // without creating the object that manages the phone's Library screen.
+    // The parser never reads the screen instance, so the copy can be static.
     val clonedDecoderMethod = decodePaginatedLibraryGridMethod.cloneMutable(
         name = "patch_decodePaginatedLibraryGrid",
         accessFlags = AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
@@ -374,9 +347,9 @@ private fun addPaginatedLibraryGridDecoder(
     return clonedDecoderMethod
 }
 
-/** Home and collections read the browse response. Library pagination uses YTM's grid parser. */
+/** Library playlists read the tabs of the browse response, and its pagination uses YTM's grid parser. */
 private fun addPhoneBrowseResponseInterface() {
-    val getTabsMethod = PhoneBrowseResponseTabsFingerprint.originalMethod
+    val getTabsMethod = BrowseResponseTabsFingerprint.originalMethod
     val decodePaginatedLibraryGridMethod = LibraryPaginationDecoderFingerprint.originalMethod
 
     val getLibraryPaginationResponseProtoMethod = PhoneBrowseResponsePaginationProtoFingerprint.method
@@ -385,12 +358,6 @@ private fun addPhoneBrowseResponseInterface() {
         decodePaginatedLibraryGridMethod,
     )
     val phoneBrowseResponseClass = mutableClassDefBy(getTabsMethod.definingClass)
-    val responseFields = getTabsMethod.instructions
-        .mapNotNull { it.getReference<FieldReference>() }
-        .filter { it.definingClass == phoneBrowseResponseClass.type }
-        .distinct()
-    val responseProto = responseFields.single { implementsType(it.type, "Lcom/google/protobuf/MessageLite;") }
-    phoneBrowseResponseClass.addPatchInterface(PHONE_BROWSE_RESPONSE, "patch_getResponse", responseProto)
     phoneBrowseResponseClass.addPatchInterface(PHONE_BROWSE_RESPONSE, "patch_getTabs", getTabsMethod)
 
     phoneBrowseResponseClass.addPatchInterface(
@@ -408,7 +375,9 @@ private fun addPhoneBrowseResponseInterface() {
     )
 }
 
-/** Exposes a phone tab's decoded section contents so the Library grid can be read. */
+/**
+ * A Library tab can contain several groups of items. One of them holds the playlist grid.
+ */
 private fun addPhoneBrowseTabInterface() {
     val (getSectionListMethod, getSectionRenderersMethod) = PhoneBrowseTabContentsFingerprint
         .instructionMatches.filter { it.instruction.opcode == Opcode.INVOKE_VIRTUAL }
@@ -460,37 +429,40 @@ private fun addGridRendererInterface() {
 
 // region Library items
 
-/** Exposes Library playlist metadata and returns YTM's media ID encoder for playback. */
-private fun patchPhoneBrowseItem(): MethodReference {
-    val phoneBrowseItemFields = classDefBy(phoneBrowseItemType).instanceFields.toList()
+/**
+ * YouTube Music uses several layouts for Library items. A single pair of getters can
+ * serve all of them only if each layout reads the same fields in the same order.
+ */
+private fun Fingerprint.browseItemFields() = matchAll()
+    .map { match ->
+        match.instructionMatches.mapNotNull { it.instruction.getReference<FieldReference>() }
+    }
+    .distinct()
+    .single()
 
-    // Both phone thumbnail renderers must agree on the container and decoded thumbnail fields.
-    val (artworkContainerField, thumbnailDetailsField) = PhoneBrowseItemArtworkFingerprint
-        .matchAll()
-        .map { match ->
-            match.instructionMatches.mapNotNull { it.instruction.getReference<FieldReference>() }
+/**
+ * Exposes playlist details from the phone's Library and returns YTM's media ID encoder.
+ */
+private fun patchPhoneBrowseItem(): MethodReference {
+    val (artworkContainerField, thumbnailDetailsField) = PhoneBrowseItemArtworkFingerprint.browseItemFields()
+    val (titleField, subtitleField) = PhoneBrowseItemTextFingerprint.browseItemFields()
+    if (validate) {
+        check(titleField != subtitleField && titleField.type == subtitleField.type) {
+            "Expected separate Library title and subtitle fields of the same type"
         }
-        .distinct()
-        .single()
-    val titleField = phoneBrowseItemFields.single { it.name == TITLE_FIELD_NAME }
-    val subtitleField = phoneBrowseItemFields.single { it.name == SUBTITLE_FIELD_NAME }
-    if (artworkContainerField.type == titleField.type || titleField.type != subtitleField.type) {
-        throw PatchException("Unexpected phone Browse item metadata fields")
+        check(titleField.type != artworkContainerField.type) {
+            "Expected different types for Library text and artwork"
+        }
     }
 
-    val browseIdField = CreatePhoneBrowseRequestFingerprint.instructionMatches
-        .single { match -> match.instruction.opcode == Opcode.IGET_OBJECT }
-        .instruction
-        .getReference<FieldReference>()
-        ?: throw PatchException("Could not resolve the BrowseEndpoint browse ID field")
-    // The native item builder encodes its command before converting its artwork.
+    val browseIdField = CreatePhoneBrowseRequestFingerprint.instructionMatches.first().fieldReference
     val (encodeCommandMatch, _, artworkUriMatch) =
         mediaDescriptionFingerprint(thumbnailDetailsField.type).instructionMatches
     val encodeCommandMediaIdMethod = encodeCommandMatch.methodReference
     val createArtworkUriMethod = artworkUriMatch.methodReference
     val itemCommandType = encodeCommandMediaIdMethod.parameterTypes.single().toString()
-    // Both tap commands are read; resolvePlaylistBrowseId does not depend on their order.
-    val commandFields = phoneBrowseItemFields.filter { it.type == itemCommandType }
+
+    val commandFields = classDefBy(phoneBrowseItemType).instanceFields.filter { it.type == itemCommandType }
     if (commandFields.size != 2) throw PatchException("Expected two phone item commands")
 
     val commandToBrowseEndpointMethod = browseEndpointFromCommandFingerprint(
@@ -522,7 +494,9 @@ private fun patchPhoneBrowseItem(): MethodReference {
     return encodeCommandMediaIdMethod
 }
 
-/** Reads both tap actions so conflicting playlist browse IDs can be rejected. */
+/**
+ * A Library item can have two tap actions. Let the extension check that they open the same playlist.
+ */
 private fun MutableClass.addPlaylistBrowseIdGetter(
     interfaceMethodName: String,
     firstCommandField: FieldReference,
@@ -530,7 +504,7 @@ private fun MutableClass.addPlaylistBrowseIdGetter(
     commandToBrowseEndpointMethod: Method,
     browseIdField: FieldReference,
 ) {
-    // YTM throws if the command does not open a page. collectPlaylistsFromGrid catches this and skips the item.
+    // YouTube Music throws for actions that do not open a page. The extension skips those items.
     addPatchInterface(
         PHONE_BROWSE_ITEM,
         interfaceMethodName,
@@ -560,7 +534,9 @@ private fun MutableClass.addPlaylistBrowseIdGetter(
 
 // Read playlist titles and artwork
 
-/** Titles and subtitles are stored as YTM text objects; use its formatter to read them. */
+/**
+ * Uses the phone's text formatter so Android Auto displays the same playlist names as the Library.
+ */
 private fun MutableClass.addTextGetter(
     interfaceMethodName: String,
     textField: FieldReference,
@@ -580,7 +556,9 @@ private fun MutableClass.addTextGetter(
     )
 }
 
-/** Uses YTM's artwork URI converter so Android Auto can load the phone item's thumbnail. */
+/**
+ * Lets Android Auto load the same thumbnail as the phone app.
+ */
 private fun addArtworkUriGetter(
     itemClass: MutableClass,
     artworkContainerField: FieldReference,

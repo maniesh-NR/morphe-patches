@@ -92,16 +92,25 @@ internal object VideoViewTypeFingerprint : Fingerprint(
 )
 
 /**
- * Types of views a video can be drawn on.
+ * Type of view a video can be drawn on. YouTube 21.50 and YouTube Music 9.50 and older.
  */
-internal object VideoViewTypeEnumFingerprint : Fingerprint(
+internal object VideoViewTypeGlSurfaceFingerprint : Fingerprint(
     name = "<clinit>",
     filters = listOf(
         string("GL_SURFACE"),
         fieldAccess(
             opcode = Opcode.SPUT_OBJECT,
             location = MatchAfterWithin(10)
-        ),
+        )
+    )
+)
+
+/**
+ * Type of view a video can be drawn on.
+ */
+internal object VideoViewTypeDualSurfaceFingerprint : Fingerprint(
+    name = "<clinit>",
+    filters = listOf(
         string("DUAL_SURFACE"),
         fieldAccess(
             opcode = Opcode.SPUT_OBJECT,
@@ -207,4 +216,37 @@ internal object VideoFrameListenerFingerprint : Fingerprint(
     returnType = "V",
     // Presentation time, release time, format and decoder output format.
     parameters = listOf("J", "J", "L", "Landroid/media/MediaFormat;")
+)
+
+/**
+ * Gives the size of the video to the view that it is drawn on, and to the OpenGL renderer.
+ */
+internal object VideoSizeFingerprint : Fingerprint(
+    returnType = "V",
+    parameters = listOf(),
+    filters = listOf(
+        opcode(Opcode.IGET_OBJECT),
+        methodCall(
+            opcode = Opcode.INVOKE_INTERFACE,
+            parameters = listOf("I", "I"),
+            returnType = "V"
+        ),
+        fieldAccess(
+            opcode = Opcode.IGET_BOOLEAN,
+            definingClass = "this",
+            location = MatchAfterImmediately()
+        ),
+        opcode(Opcode.IF_EQZ, MatchAfterImmediately()),
+        fieldAccess(
+            opcode = Opcode.IGET_OBJECT,
+            definingClass = "this",
+            location = MatchAfterImmediately()
+        ),
+        methodCall(
+            opcode = Opcode.INVOKE_INTERFACE,
+            parameters = listOf("I", "I"),
+            returnType = "V",
+            location = MatchAfterWithin(5)
+        )
+    )
 )

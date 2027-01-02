@@ -37,7 +37,14 @@ Second \"item\" text"</string>
   <string name="morphe_custom_branding_name_title">Όνομα εφαρμογής</string>
   <string name="morphe_custom_branding_name_ai_hint">Το όνομα που εμφανίζεται κάτω από το εικονίδιο της εφαρμογής στον εκτοξευτή</string>
   <!-- layout.theme.baseThemePatch -->
-  <string name="morphe_theme_color_dark_title">Χρώμα φόντου στο σκούρο θέμα</string>
+  <string name="morphe_theme_colors_title">Χρώματα θέματος</string>
+  <string name="morphe_theme_colors_summary">Χρώματα φόντου, κειμένου και έμφασης της εφαρμογής</string>
+  <string name="morphe_theme_colors_dark">Σκούρο θέμα</string>
+  <string name="morphe_theme_colors_light">Ανοιχτό θέμα</string>
+  <string name="morphe_theme_colors_background">Φόντο</string>
+  <string name="morphe_theme_colors_foreground">Κείμενο και εικονίδια</string>
+  <string name="morphe_theme_colors_accent">Έμφαση</string>
+  <string name="morphe_theme_colors_system">Χρώμα συστήματος</string>
   <string name="morphe_theme_color_dark_entry_2">Καθαρό μαύρο</string>
   <string name="morphe_theme_color_dark_entry_3">Material You (Καθαρό μαύρο)</string>
   <string name="morphe_theme_color_dark_entry_9">Κλασικό YouTube</string>
@@ -47,8 +54,6 @@ Second \"item\" text"</string>
   <string name="morphe_theme_color_dark_entry_13">Σκούρο κίτρινο</string>
   <string name="morphe_theme_color_dark_entry_14">Σκούρο πορτοκαλί</string>
   <string name="morphe_theme_color_dark_entry_15">Σκούρο κόκκινο</string>
-  <string name="morphe_theme_color_dark_custom_title">Προσαρμοσμένο σκοτεινό φόντο</string>
-  <string name="morphe_theme_color_dark_custom_summary">Ορίστε το χρώμα φόντου του σκούρου θέματος</string>
   <string name="morphe_theme_color_entry_1">Προεπιλογή εφαρμογής</string>
   <string name="morphe_theme_color_entry_4">Material You (Ουδέτερο)</string>
   <string name="morphe_theme_color_entry_5">Material You (Πρωτεύον)</string>
@@ -92,9 +97,9 @@ Second \"item\" text"</string>
   <string name="morphe_custom_branding_icon_entry_3">Morphe σκοτεινό</string>
   <string name="morphe_custom_branding_icon_entry_4">Morphe φωτεινό</string>
   <!-- Translation should match morphe_custom_branding_notification_icon_entry_3 -->
-  <string name="morphe_custom_branding_icon_entry_5">Morphe παιχνίδι φως</string>
+  <string name="morphe_custom_branding_icon_entry_5">Morphe play φως</string>
   <!-- Translation should match morphe_custom_branding_notification_icon_entry_3 -->
-  <string name="morphe_custom_branding_icon_entry_6">Morphe παιχνίδι μαύρο</string>
+  <string name="morphe_custom_branding_icon_entry_6">Morphe play μαύρο</string>
   <!-- Translations of this should be identical to morphe_custom_branding_name_entry_5 -->
   <string name="morphe_custom_branding_icon_entry_7">Προσαρμοσμένο</string>
   <string name="morphe_custom_branding_icon_user_dialog_message">"Αυτό αλλάζει το εικονίδιο που εμφανίζεται στο πρόγραμμα εκκίνησης εφαρμογών σας.
@@ -119,6 +124,8 @@ Second \"item\" text"</string>
   <string name="morphe_spoof_video_streams_summary">"Επιδιορθώνει προβλήματα αναπαραγωγής για τους περισσότερους χρήστες, ζητώντας μια συμβατή ροή βίντεο
 
 Εάν είστε συνδρομητής του YouTube Premium, αυτή η ρύθμιση ενδέχεται να μην απαιτείται."</string>
+  <!-- 'Morphe MicroG stream spoofing' must use the same translation as morphe_microg_stream_spoofing_title -->
+  <string name="morphe_spoof_video_streams_unavailable_summary">Για να χρησιμοποιήσετε αυτή τη λειτουργία, απενεργοποιήστε την «Εξομοίωση ροών Morphe MicroG»</string>
   <string name="morphe_spoof_video_streams_ai_hint">Διορθώνει βίντεο που δεν αναπαράγονται, συνεχίζουν να φορτώνουν ή να κάνουν buffering, ή εμφανίζουν σφάλμα αναπαραγωγής ή το μήνυμα \"το περιεχόμενο δεν είναι διαθέσιμο\"</string>
   <string name="morphe_spoof_video_streams_no_clients_toast">Αδυναμία λήψης προγράμματος ροής</string>
   <!-- 'Default client' must use the same translation as morphe_spoof_video_streams_client_type_title -->
@@ -134,12 +141,12 @@ Second \"item\" text"</string>
 
 Η αναπαραγωγή βίντεο απαιτεί το Android System WebView. Ενεργοποιήστε το και ενημερώστε το στην τελευταία έκδοση.
 
-Πατήστε OK για να ανοίξετε το Android System WebView."</string>
-  <string name="morphe_spoof_video_streams_webview_dialog_message_outdated">"Το Android System WebView είναι παλαιό (έκδοση %s).
+Πατήστε OK για να ανοίξετε το Android System WebView"</string>
+  <string name="morphe_spoof_video_streams_webview_dialog_message_outdated">"Το Android System WebView είναι παλιά έκδοση (έκδοση %s).
 
 Η αναπαραγωγή βίντεο ενδέχεται να αποτύχει μέχρι το Android System WebView να ενημερωθεί στην τελευταία έκδοση.
 
-Πατήστε OK για να ανοίξετε το Android System WebView."</string>
+Πατήστε OK για να ανοίξετε το Android System WebView"</string>
   <string name="morphe_spoof_video_streams_webview_toast_not_installed">Το Android System WebView δεν είναι εγκατεστημένο. Εγκαταστήστε το για να διορθώσετε την αναπαραγωγή βίντεο</string>
   <!-- 'Spoof video streams' must use the same translation as morphe_spoof_video_streams_title.
          "Sign in to Android VR" must use the same translation as morphe_spoof_video_streams_sign_in_android_vr_about_title -->
@@ -150,7 +157,7 @@ Second \"item\" text"</string>
   <string name="morphe_spoof_video_streams_player_js_scriptlets_title">Scriptlets μηχανής JavaScript</string>
   <string name="morphe_spoof_video_streams_player_js_scriptlets_summary">"Κώδικας JavaScript που εκτελείται στη μηχανή JavaScript του WebView (V8), πριν φορτωθεί το JavaScript του προγράμματος αναπαραγωγής
 
-Η μηχανή αφαιρεί την αస్పράνεια μόνο των ροών βίντεο των πελατών που το απαιτούν"</string>
+Η μηχανή αφαιρεί την ασάφεια μόνο των ροών βίντεο των πελατών που το απαιτούν"</string>
   <!-- Translate only the lines that start with //, the other lines are code. -->
   <string name="morphe_spoof_video_streams_player_js_scriptlets_failed">Αποτυχία scriptlets μηχανής JavaScript: %s</string>
   <string name="morphe_spoof_video_streams_website_scriptlets_title">Scriptlets σελίδας ιστότοπου</string>
@@ -161,43 +168,44 @@ Second \"item\" text"</string>
   <string name="morphe_spoof_video_streams_website_scriptlets_hint">"// Εκτελείται μία φορά σε κάθε σελίδα, όταν η σελίδα αρχίζει να φορτώνει, πριν από τον player της σελίδας
 // Ένα σφάλμα εμφανίζεται σε μια ειδοποίηση toast. Επανεκκινήστε την εφαρμογή μετά από μια αλλαγή·
 
-// Set a value before the player of the page reads it
+// Ορίζει μια τιμή πριν τη διαβάσει ο player της σελίδας
 Object.defineProperty(window, 'exampleFlag', { value: false });
 
-// Wrap a function of the page, such as its network requests
+// Τυλίγει μια συνάρτηση της σελίδας, όπως τα αιτήματα δικτύου
 const pageFetch = window.fetch;
 window.fetch = function (input, init) {
   return pageFetch.apply(this, arguments);
 };
 
-// Change the data the page reads
+// Αλλάζει τα δεδομένα που διαβάζει η σελίδα
 const parse = JSON.parse;
 JSON.parse = function (text, reviver) {
   return parse.apply(this, arguments);
 };
 
-// Run code once the page is loaded. console.error is shown in the debug log
+// Εκτελεί κώδικα όταν φορτωθεί η σελίδα. Το console.error εμφανίζεται στο αρχείο καταγραφής εντοπισμού σφαλμάτων
 document.addEventListener('DOMContentLoaded', () =&gt; {
   console.error(document.title);
 });"</string>
   <string name="morphe_spoof_video_streams_website_scriptlets_failed">Αποτυχία scriptlets σελίδας ιστότοπου: %s</string>
+  <string name="morphe_spoof_video_streams_website_unusual_traffic">Η Google απέκλεισε τη σελίδα του web client λόγω ασυνήθιστης κίνησης (google.com/sorry). Αυτό δεν είναι ο έλεγχος bot του YouTube. Χρήση άλλου client</string>
   <!-- Ensure this translation matches the translation of morphe_spoof_video_streams_no_clients_suggest_vr_toast -->
   <string name="morphe_spoof_video_streams_sign_in_android_vr_about_title">Είσοδος με \"Android VR\"</string>
   <string name="morphe_spoof_video_streams_sign_in_android_vr_about_summary">Το \'Android VR\' απαιτεί ξεχωριστή είσοδο. Πατήστε εδώ για να συνεχίσετε</string>
   <string name="morphe_spoof_video_streams_sign_in_android_vr_about_summary_signed_in">Τρέχουσα σύνδεση στο \'Android VR\'</string>
   <!-- "Default client" must be the same translated text as morphe_spoof_video_streams_client_type_title -->
   <string name="morphe_spoof_video_streams_sign_in_android_vr_about_summary_disabled_generic">Για να χρησιμοποιήσετε αυτή τη δυνατότητα, αλλάξτε το \'Προεπιλεγμένο πρόγραμμα αναπαραγωγής\' σε \'Android VR\'</string>
-  <!-- "Sign in to Google apps" must be the same translated text as morphe_gms_core_remote_auth_title -->
-  <string name="morphe_spoof_video_streams_sign_in_android_vr_about_summary_disabled_remote">"Ελέγχεται από το MicroG-RE
+  <!-- "Sign in to Google apps" must be the same translated text as morphe_microg_remote_auth_title -->
+  <string name="morphe_spoof_video_streams_sign_in_android_vr_about_summary_disabled_remote">"Ελεγχόμενο από το MicroG
 
-Για να χρησιμοποιήσετε την παλαιότερη ροή σύνδεσης, απενεργοποιήστε την επιλογή 'Σύνδεση σε εφαρμογές Google'"</string>
+Για να χρησιμοποιήσετε τη παλιά διαδικασία σύνδεσης, απενεργοποιήστε την επιλογή \"Σύνδεση σε εφαρμογές Google\""</string>
   <string name="morphe_spoof_video_streams_sign_in_android_vr_dialog_title">Είσοδος στο \'Android VR\'</string>
   <string name="morphe_spoof_video_streams_sign_in_android_vr_dialog_not_signed_in_message">"Η είσοδος στο \"Android VR\" μπορεί να επιλύσει τα προβλήματα αναπαραγωγής για ορισμένους χρήστες
 
 Για να εισέλθετε, πατήστε \"Συνέχεια\" παρακάτω"</string>
   <string name="morphe_spoof_video_streams_sign_in_android_vr_dialog_reset">Αποσύνδεση</string>
   <string name="morphe_spoof_video_streams_sign_in_android_vr_activation_code_dialog_title">Οδηγίες</string>
-  <!-- "Open website" must use the same translation as gms_core_dialog_open_website_text -->
+  <!-- "Open website" must use the same translation as microg_dialog_open_website_text -->
   <string name="morphe_spoof_video_streams_sign_in_android_vr_activation_code_dialog_message">"Κωδικός ενεργοποίησης: %s
 
 1. Πατήστε 'Άνοιγμα ιστοσελίδας' παρακάτω για να ανοίξετε την ιστοσελίδα 'Σύνδεση συσκευής'
@@ -250,9 +258,12 @@ document.addEventListener('DOMContentLoaded', () =&gt; {
   <string name="morphe_hide_notification_media_prev_next_summary">Αποκρύπτει τα κουμπιά Προηγούμενο και Επόμενο στην ειδοποίηση πολυμέσων, στην οθόνη κλειδώματος και στα χειριστήρια ακουστικών</string>
   <string name="morphe_disable_notification_media_seekbar_title">Απενεργοποίηση γραμμής αναζήτησης</string>
   <string name="morphe_disable_notification_media_seekbar_summary">Αποτρέπει τη μεταφορά της γραμμής αναζήτησης στην οθόνη κλειδώματος και στον πίνακα ειδοποιήσεων</string>
-  <string name="morphe_seek_notification_media_prev_next_title">Αναζήτηση με τα κουμπιά Προηγούμενο &amp; Επόμενο</string>
-  <string name="morphe_seek_notification_media_prev_next_ai_hint">Ρυθμίστε τα κουμπιά των ειδοποιήσεων και της οθόνης κλειδώματος να προχωρούν ή να επιστρέφουν αντί να αλλάζουν κομμάτια</string>
-  <string name="morphe_seek_notification_media_prev_next_summary">Οι ελέγχοι για τις ειδοποιήσεις πολυμέσων, την οθόνη κλειδώματος και τα ακουστικά αναζητούν αντί να αλλάζουν τα βίντεο</string>
+  <string name="morphe_notification_media_prev_next_title">Κουμπιά Προηγούμενο &amp; Επόμενο</string>
+  <string name="morphe_notification_media_prev_next_ai_hint">Τα κουμπιά ειδοποίησης και οθόνης κλειδώματος να μεταπηδούν προς τα εμπρός και πίσω αντί να αλλάζουν κομμάτια</string>
+  <string name="morphe_notification_media_prev_next_summary">Για την ειδοποίηση πολυμέσων, την οθόνη κλειδώματος και τα χειριστήρια ακουστικών</string>
+  <string name="morphe_notification_media_prev_next_entry_change_video">Αλλαγή βίντεο</string>
+  <string name="morphe_notification_media_prev_next_entry_seek">Πίσω και γρήγορη προώθηση</string>
+  <string name="morphe_notification_media_prev_next_entry_hide">Απόκρυψη</string>
   <string name="morphe_seek_notification_media_rewind_length_title">Μήκος επαναφοράς</string>
   <string name="morphe_seek_notification_media_rewind_length_summary">Δευτερόλεπτα για επαναφορά με το κουμπί Προηγούμενο</string>
   <string name="morphe_seek_notification_media_fast_forward_length_title">Μήκος ταχείας προώθησης</string>
@@ -269,6 +280,10 @@ document.addEventListener('DOMContentLoaded', () =&gt; {
   <string name="morphe_disable_drc_audio_stream_summary">Αναπαράγει τον αρχικό ήχο αντί για την έκδοση με συμπιεσμένο δυναμικό εύρος</string>
   <string name="morphe_disable_loudness_normalization_title">Απενεργοποίηση κανονικοποίησης έντασης</string>
   <string name="morphe_disable_loudness_normalization_summary">Αναπαράγει τον δυνατό ήχο στην αρχική του ένταση αντί για τη μείωσή του σε ένα τυπικό επίπεδο</string>
+  <!-- misc.audio.focus.ignoreAudioFocusPatch -->
+  <string name="morphe_ignore_audio_focus_title">Αγνόηση εστίασης ήχου</string>
+  <string name="morphe_ignore_audio_focus_ai_hint">Ανάμειξη του ήχου με μουσική, παιχνίδια, podcasts ή ροή από μια άλλη εφαρμογή, χωρίς η μία να σταματά την άλλη</string>
+  <string name="morphe_ignore_audio_focus_summary">Αναπαραγωγή ταυτόχρονα με άλλες εφαρμογές που αναπαράγουν ή εγγράφουν ήχο. Η αναπαραγωγή δεν διακόπτεται επίσης για τηλεφωνικές κλήσεις ή συναγερμούς</string>
   <!-- misc.audio.tracks.forceOriginalAudioPatch -->
   <string name="morphe_force_original_audio_title">Εξαναγκασμός αρχικής γλώσσας ήχου</string>
   <string name="morphe_force_original_audio_summary">Παίζει πάντα την αρχική ηχητική γραμμή του βίντεο αντί για μια μεταγλωττισμένη έκδοση</string>
@@ -294,9 +309,9 @@ document.addEventListener('DOMContentLoaded', () =&gt; {
   <string name="morphe_video_effects_custom_error_message">"Τα βίντεο εμφανίζονται χωρίς το εφέ μέχρι να διορθωθεί ο κώδικας. Δώστε αυτό το σφάλμα στο AI που έγραψε τον κώδικα:
 
 %s"</string>
-  <string name="morphe_video_effects_custom_cut_off_message">"Ο κώδικας τελειώνει μέσα σε μια συνάρτηση ή σχόλιο, οπότε πιθανόν να κόπηκε κατά την αντιγραφή ή την επικόλληση. Το κείμενο που επικολλήθηκε μπορεί να κόβεται στους %s χαρακτήρες.
+  <string name="morphe_video_effects_custom_cut_off_message">"Ο κώδικας τελειώνει μέσα σε μια συνάρτηση ή σχόλιο, επομένως πιθανότατα αποκοπτόταν κατά την αντιγραφή ή την επικόλληση. Το κείμενο που επικολλήθηκε μπορεί να αποκοπεί στους %s χαρακτήρες.
 
-Ζητήστε από το AI πιο σύντομο κώδικα ή επικολλήστε τον κώδικα σε τμήματα."</string>
+Ζητήστε από το AI πιο σύντομο κώδικα ή επικολλήστε τον κώδικα σε τμήματα"</string>
   <string name="morphe_video_effects_custom_copy_error">Σφάλμα αντιγραφής</string>
   <string name="morphe_video_effects_custom_save_anyway">Αποθήκευση ούτως ή άλλως</string>
   <string name="morphe_video_effects_custom_delete_title">Διαγραφή εφέ;</string>
@@ -318,7 +333,7 @@ document.addEventListener('DOMContentLoaded', () =&gt; {
   <string name="morphe_proxy_auth_username_summary">Όνομα χρήστη για βασικό έλεγχο ταυτότητας μεσολαβητή</string>
   <string name="morphe_proxy_auth_password_title">Κωδικός πρόσβασης μεσολαβητή</string>
   <string name="morphe_proxy_auth_password_summary">Κωδικός πρόσβασης για βασικό έλεγχο ταυτότητας μεσολαβητή</string>
-  <string name="morphe_proxy_allow_direct_fallback_title">Νε επιτρέεπται άμεση ανακατεύθυνση</string>
+  <string name="morphe_proxy_allow_direct_fallback_title">Να επιτρέπεται απευθείας σύνδεση</string>
   <string name="morphe_proxy_allow_direct_fallback_summary">Σύνδεση απευθείας αν ο μεσολαβητής αποτύχει</string>
   <!-- ad.hideFullscreenAdsPatch -->
   <string name="morphe_hide_fullscreen_ads_title">Απόκρυψη διαφημίσεων πλήρους οθόνης</string>
@@ -362,38 +377,29 @@ document.addEventListener('DOMContentLoaded', () =&gt; {
   <!-- interaction.dialog.removeViewerDiscretionDialogPatch -->
   <string name="morphe_remove_viewer_discretion_dialog_title">Αφαίρεση διαλόγου προειδοποίησης περιεχομένου</string>
   <string name="morphe_remove_viewer_discretion_dialog_summary">Αυτό δεν παρακάμπτει τον περιορισμό ηλικίας. Απλώς τον αποδέχεται αυτόματα</string>
-  <!-- misc.potoken.poTokenProviderPatch -->
-  <string name="morphe_potoken_provider_screen_title">Πάροχος PoToken</string>
-  <string name="morphe_potoken_provider_screen_summary">Ρυθμίστε τον πάροχο PoToken για να αποτρέψετε προβλήματα αναπαραγωγής</string>
-  <string name="morphe_external_potoken_provider_title">Εξωτερικός πάροχος PoToken</string>
-  <string name="morphe_external_potoken_provider_summary">"Διορθώνει προβλήματα αναπαραγωγής χρησιμοποιώντας έναν εξωτερικό κατασκευαστή PoToken (Πειραματικό)
-
-Εάν είστε χρήστης του YouTube Premium, αυτή η ρύθμιση μπορεί να μην είναι απαραίτητη"</string>
-  <!-- "Fixes playback issues using an external PoToken minter (Experimental)" should use the same wording as morphe_external_potoken_provider_summary
-         'Spoof video streams' must use the same translation as morphe_spoof_video_streams_title -->
-  <string name="morphe_external_potoken_provider_unavailable_summary">"Διορθώνει προβλήματα αναπαραγωγής χρησιμοποιώντας εξωτερικό δημιουργό PoToken (Πειραματικό)
-
-Για να χρησιμοποιήσετε αυτή τη λειτουργία, απενεργοποιήστε την «Πλαστογράφηση ροών βίντεο»"</string>
-  <string name="morphe_external_potoken_provider_user_dialog_message">Εάν δεν λειτουργεί, προσπαθήστε να κλείσετε αναγκαστικά το MicroG</string>
-  <string name="morphe_external_potoken_provider_settings_summary">Ανοίξτε τις ρυθμίσεις του PotHelper</string>
-  <string name="morphe_external_potoken_provider_about_summary">"Αυτή η λειτουργία βρίσκεται υπό ανάπτυξη και μπορεί να μην λειτουργεί
-
-Πατήστε εδώ για να κατεβάσετε το PotHelper"</string>
-  <string name="morphe_external_potoken_provider_expired_dialog_title">Το PotHelper δεν λειτουργεί πλέον</string>
+  <!-- misc.spoof.microGStreamSpoofingPatch -->
+  <string name="morphe_microg_stream_spoofing_title">Εξομοίωση ροών Morphe MicroG</string>
+  <string name="morphe_microg_stream_spoofing_entry_1">Απενεργοποιημένο</string>
+  <string name="morphe_microg_stream_spoofing_entry_2">Τοπική πλαστοποίηση Morphe MicroG (προτείνεται)</string>
+  <string name="morphe_microg_stream_spoofing_entry_3">Πλαστοποίηση API Morphe MicroG</string>
+  <string name="morphe_microg_stream_spoofing_unsupported_toast">Ενημερώστε το MicroG. Η εγκατεστημένη έκδοση δεν υποστηρίζει εξομοίωση ροών</string>
+  <string name="morphe_microg_stream_spoofing_dialog_title">Η εξομοίωση ροών Morphe MicroG δεν λειτουργεί</string>
   <!-- 'Spoof video streams' must use the same translation as morphe_spoof_video_streams_title -->
-  <string name="morphe_external_potoken_provider_expired_dialog_message">"Το token που είναι ενσωματωμένο σε αυτήν την έκδοση του PotHelper δεν λειτουργεί πλέον
+  <string name="morphe_microg_stream_spoofing_dialog_message">"Το Morphe MicroG δεν μπόρεσε να λάβει όσα απαιτούνται για την αναπαραγωγή βίντεο
 
-Ενεργοποιήστε την επιλογή «Πλαστογράφηση ροών βίντεο» για να διορθωθεί η αναπαραγωγή"</string>
-  <string name="morphe_external_potoken_provider_expired_dialog_turn_on">Ενεργοποίηση</string>
+Ενεργοποιήστε την «Εξομοίωση ροών βίντεο» για να διορθώσετε την αναπαραγωγή"</string>
+  <string name="morphe_microg_stream_spoofing_dialog_turn_on">Ενεργοποίηση</string>
   <!-- misc.spoof.appversion.spoofAppVersionPatch -->
   <string name="morphe_spoof_app_version_title">Πλαστογράφηση έκδοσης εφαρμογής</string>
   <string name="morphe_spoof_app_version_ai_hint">Επαναφορά μιας παλαιότερης εμφάνισης και διάταξης της εφαρμογής</string>
   <string name="morphe_spoof_app_version_summary">Εξαπατά τον διακομιστή ώστε να νομίζει ότι χρησιμοποιείτε μια παλαιότερη έκδοση εφαρμογής για να επαναφέρετε παλαιότερα στοιχεία διεπαφής χρήστη</string>
-  <string name="morphe_spoof_app_version_user_dialog_message">"Η έκδοση της εφαρμογής θα πλαστογραφηθεί σε παλαιότερη.
+  <string name="morphe_spoof_app_version_user_dialog_message">"Η έκδοση της εφαρμογής θα παραποιηθεί σε παλαιότερη έκδοση.
 
-Αυτό θα αλλάξει την εμφάνιση και τα χαρακτηριστικά της εφαρμογής, αλλά ενδέχεται να εμφανιστούν άγνωστες παρενέργειες.
+Αυτό θα αλλάξει την εμφάνιση και τις λειτουργίες της εφαρμογής, ωστόσο μπορεί να αντιμετωπίσετε σφάλματα και άλλες δυσλειτουργίες της εφαρμογής.
 
-Εάν απενεργοποιηθεί αργότερα, συνιστάται η εκκαθάριση των δεδομένων της εφαρμογής για την αποφυγή σφαλμάτων UI"</string>
+Αντί να χρησιμοποιήσετε αυτή τη λειτουργία, συνιστάται ανεπιφύλακτα να χρησιμοποιήσετε τη λειτουργία expert mode του Morphe Manager και να εφαρμόσετε patch σε μια παλαιότερη υποστηριζόμενη έκδοση αυτής της εφαρμογής.
+
+Αν αργότερα απενεργοποιηθεί, συνιστάται να εκκαθαρίσετε τα δεδομένα της εφαρμογής για να αποφύγετε σφάλματα διεπαφής χρήστη"</string>
   <string name="morphe_spoof_app_version_target_title">Έκδοση πλαστογράφησης της εφαρμογής</string>
   <!-- misc.framerate.baseAppRefreshRatePatch -->
   <string name="morphe_app_refresh_rate_title">Ρυθμός ανανέωσης εφαρμογής</string>
@@ -412,11 +418,15 @@ document.addEventListener('DOMContentLoaded', () =&gt; {
   <string name="morphe_custom_font_file_summary">Επιλέξτε ένα αρχείο γραμματοσειράς TTF ή OTF</string>
   <string name="morphe_custom_font_file_invalid">Το επιλεγμένο αρχείο δεν είναι γραμματοσειρά TTF ή OTF</string>
   <string name="morphe_custom_font_failed_to_load">Η προσαρμοσμένη γραμματοσειρά δεν ήταν δυνατό να φορτωθεί και είναι απενεργοποιημένη</string>
+  <!-- layout.liquidglass.baseLiquidGlassPatch -->
+  <string name="morphe_glass_style_title">Στυλ γυαλιού</string>
+  <string name="morphe_glass_style_summary">Το ματ γυαλί θολώνει ό,τι βρίσκεται πίσω του, ενώ το υγρό γυαλί το καμπυλώνει επίσης. Η επιλογή \"Απενεργοποίηση\" απενεργοποιεί το γυαλί παντού, ανεξάρτητα από το τι έχει επιλεγεί παρακάτω</string>
+  <string name="morphe_glass_style_entry_frosted">Ματ</string>
+  <string name="morphe_glass_style_entry_liquid">Υγρό</string>
   <!-- layout.glassmenus.glassMenusPatch -->
-  <string name="morphe_glass_menus_screen_title">Γυάλινα μενού</string>
-  <string name="morphe_glass_menus_screen_summary">Μενού σαν θαλωμένο γυαλί πάνω από το θολό περιεχόμενο πίσω τους</string>
+  <string name="morphe_glass_menus_screen_title">Μενού</string>
   <string name="morphe_glass_menus_title">Ενεργοποίηση γυάλινων μενού</string>
-  <string name="morphe_glass_menus_summary">Εμφανίζει τα μενού και τα bottom sheets ως ματ γυαλί, με το περιεχόμενο πίσω από αυτά θολό</string>
+  <string name="morphe_glass_menus_summary">Εμφανίζει τα μενού και τα bottom sheets ως γυαλί, με το περιεχόμενο πίσω από αυτά να είναι θολό</string>
   <string name="morphe_glass_menus_opacity_summary">Πόσο καλύπτει το μενού το θολό περιεχόμενο (0 είναι διαφές, 100 είναι αδιαφανές)</string>
   <string name="morphe_glass_menus_blur_title">Θόλωμα</string>
   <string name="morphe_glass_menus_blur_summary">Πόσο θολό είναι το περιεχόμενο πίσω από το μενού</string>
@@ -501,8 +511,16 @@ document.addEventListener('DOMContentLoaded', () =&gt; {
   <string name="morphe_flyout_menu_screen_title">Αναδυόμενο μενού</string>
   <string name="morphe_miniplayer_screen_title">Ελαχιστοποιημένη οθόνη αναπαραγωγής</string>
   <string name="morphe_appearance_title">Εμφάνιση</string>
+  <string name="morphe_buttons_category_title">Κουμπιά</string>
+  <string name="morphe_glass_category_title">Γυαλί</string>
+  <string name="morphe_glass_places_category_title">Πού να το χρησιμοποιήσετε</string>
+  <string name="morphe_glass_screen_summary">Γυάλινο εφέ για τη γραμμή πλοήγησης, τον miniplayer, τα μενού και άλλα μέρη της εφαρμογής</string>
   <string name="morphe_cancel">Ακύρωση</string>
   <string name="morphe_comments_screen_summary">Επιλέξτε ποια στοιχεία εμφανίζονται στην ενότητα σχολίων</string>
+  <string name="morphe_comment_translate_title">Μετάφραση σχολίων</string>
+  <string name="morphe_comment_translate_summary">Μεταφράζει τα σχόλια μόλις εμφανιστούν στην οθόνη</string>
+  <string name="morphe_comment_translate_style_title">Στυλ μετάφρασης</string>
+  <string name="morphe_comment_translate_style_original_and_translated">Πρωτότυπο (μεταφρασμένο)</string>
   <string name="morphe_copy_code">Αντιγραφή κώδικα</string>
   <string name="morphe_corner_radius_title">Ακτίνα γωνίας</string>
   <string name="morphe_do_not_show_again">Να μην εμφανιστεί ξανά</string>
@@ -524,7 +542,7 @@ document.addEventListener('DOMContentLoaded', () =&gt; {
   <string name="morphe_hide_like_dislike_button_title">Απόκρυψη κουμπιών «Μου αρέσει» και «Δεν μου αρέσει»</string>
   <string name="morphe_hide_like_dislike_buttons_title">Απόκρυψη κουμπιών «Μου αρέσει» και «Δεν μου αρέσει»</string>
   <string name="morphe_hide_navigation_bar_title">Απόκρυψη Γραμμή Πλοήγησης</string>
-  <string name="morphe_hide_navigation_button_labels_title">Ονομασίες κουμπιών γραμμής πλοήγησης</string>
+  <string name="morphe_hide_navigation_button_labels_title">Απόκρυψη ονομασιών κουμπιών γραμμής πλοήγησης</string>
   <string name="morphe_hide_previous_next_buttons_title">Απόκρυψη κουμπιών «Προηγούμενο» &amp; «Επόμενο»</string>
   <string name="morphe_hide_search_button_title">Απόκρυψη κουμπιού αναζήτησης</string>
   <string name="morphe_hide_translate_button_title">Απόκρυψη κουμπιού «Μετάφραση»</string>
@@ -543,7 +561,9 @@ document.addEventListener('DOMContentLoaded', () =&gt; {
   <string name="morphe_private_user_id_title">Το ιδιωτικό σας αναγνωριστικό χρήστη</string>
   <string name="morphe_rename">Μετονομασία</string>
   <string name="morphe_show_settings_button_title">Εμφάνιση κουμπιού «Ρυθμίσεις»</string>
-  <string name="morphe_show_settings_button_type_title">Ενέργεια κουμπιού ρυθμίσεων</string>
+  <string name="morphe_settings_button_entry_off">Ανενεργό</string>
+  <string name="morphe_settings_button_entry_morphe">Με πάτημα ανοίγουν οι ρυθμίσεις του Morphe, με παρατεταμένο πάτημα οι ρυθμίσεις της εφαρμογής</string>
+  <string name="morphe_settings_button_entry_app">Με πάτημα ανοίγουν οι ρυθμίσεις της εφαρμογής, με παρατεταμένο πάτημα οι ρυθμίσεις του Morphe</string>
   <string name="morphe_show_video_effect_menu_title">Εμφάνιση μενού εφέ βίντεο</string>
   <string name="morphe_submit">Υποβολή</string>
   <string name="morphe_time_adjustment_step_title">Βήμα ρύθμισης χρόνου</string>
@@ -564,19 +584,21 @@ document.addEventListener('DOMContentLoaded', () =&gt; {
   <string name="morphe_discord_rpc_enabled_title">Ενεργοποίηση Discord Rich Presence</string>
   <string name="morphe_discord_rpc_account_title">Λογαριασμός Discord</string>
   <string name="morphe_discord_rpc_account_login_failed">Δεν ήταν δυνατή η σύνδεση στο Discord: %s</string>
-  <string name="morphe_discord_rpc_account_no_browser">Δεν ήταν δυνατή η σύνδεση στο Discord, δεν είναι εγκατεστημένος κάποιος ιστός περιήγησης</string>
+  <string name="morphe_discord_rpc_account_no_browser">Δεν ήταν δυνατή η σύνδεση στο Discord, δεν είναι εγκατεστημένο κανένα πρόγραμμα περιήγησης ιστού</string>
   <string name="morphe_discord_rpc_account_summary_discord_app">Δεν είναι απαραίτητο, η εφαρμογή Discord σε αυτή τη συσκευή εμφανίζει τη δραστηριότητά σας. Πατήστε για σύνδεση ούτως ή άλλως</string>
   <string name="morphe_discord_rpc_account_summary_logged_in">Συνδεδεμένος ως %s</string>
   <string name="morphe_discord_rpc_account_summary_logged_out">Δεν είστε συνδεδεμένος. Πατήστε για σύνδεση</string>
   <string name="morphe_discord_rpc_account_log_out">Αποσύνδεση</string>
   <string name="morphe_discord_rpc_account_logged_out_toast">Αποσυνδεθήκατε</string>
   <string name="morphe_discord_rpc_activity_name_title">Όνομα δραστηριότητας</string>
+  <string name="morphe_discord_rpc_activity_name_entry_custom">Προσαρμοσμένο</string>
   <string name="morphe_discord_rpc_button_label_title">Ετικέτα κουμπιού</string>
+  <string name="morphe_discord_rpc_custom_activity_name_title">Προσαρμοσμένο όνομα δραστηριότητας</string>
   <string name="morphe_discord_rpc_details_template_title">Πρώτη γραμμή</string>
   <string name="morphe_discord_rpc_display_category_title">Προβολή</string>
   <string name="morphe_discord_rpc_hide_when_paused_title">Απόκρυψη κατά την αναμονή</string>
   <string name="morphe_discord_rpc_show_buttons_title">Εμφάνιση κουμπιού</string>
-  <string name="morphe_discord_rpc_show_timestamps_title">Εμφάνιση χρονοσημαντών</string>
+  <string name="morphe_discord_rpc_show_timestamps_title">Εμφάνιση χρονοσημάνσεων</string>
   <string name="morphe_discord_rpc_state_template_title">Δεύτερη γραμμή</string>
   <string name="morphe_discord_rpc_templates_category_title">Κείμενο</string>
 </resources>

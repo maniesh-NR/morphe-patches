@@ -22,9 +22,12 @@ import app.morphe.patcher.patch.validate
 import app.morphe.patcher.resource.ResourceType
 import app.morphe.patcher.resource.resourceId
 import app.morphe.patcher.util.addInstructionsAtControlFlowLabel
+import app.morphe.patcher.util.addPatchInterface
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import app.morphe.patches.music.layout.miniplayer.miniplayerColorHookPatch
+import app.morphe.patches.music.layout.subscriptions.subscriptionsFeedPatch
 import app.morphe.patches.music.misc.extension.sharedExtensionPatch
+import app.morphe.patches.music.misc.playservice.is_9_30_or_greater
 import app.morphe.patches.music.misc.playservice.is_9_38_or_greater
 import app.morphe.patches.music.misc.playservice.is_9_39_or_greater
 import app.morphe.patches.music.misc.playservice.is_9_50_or_greater
@@ -34,12 +37,20 @@ import app.morphe.patches.music.misc.settings.settingsPatch
 import app.morphe.patches.music.misc.toolbar.addToolbarButton
 import app.morphe.patches.music.shared.Constants.COMPATIBILITY_YOUTUBE_MUSIC
 import app.morphe.patches.music.shared.MUSIC_PLAYBACK_CONTROLS_TIME_BAR_CLASS_TYPE
+import app.morphe.patches.shared.misc.fix.proto.addParseWithRegistryMethod
 import app.morphe.patches.shared.misc.fix.proto.fixProtoLibraryPatch
 import app.morphe.patches.shared.misc.mediasession.addSetPlaybackStateHook
 import app.morphe.patches.shared.misc.mediasession.mediaSessionHookPatch
+import app.morphe.patches.shared.misc.settings.preference.ListPreference
 import app.morphe.patches.shared.misc.settings.preference.NonInteractivePreference
+import app.morphe.patches.shared.misc.settings.preference.PreferenceCategory
 import app.morphe.patches.shared.misc.settings.preference.PreferenceScreenPreference
+import app.morphe.patches.shared.misc.settings.preference.PreferenceScreenPreference.Sorting
 import app.morphe.patches.shared.misc.settings.preference.SwitchPreference
+import app.morphe.patches.shared.misc.settings.preference.seekBarPreference
+import app.morphe.patches.shared.misc.settings.preference.settingsButtonPreference
+import app.morphe.util.ResourceGroup
+import app.morphe.util.copyResources
 import app.morphe.util.findInstructionIndicesReversedOrThrow
 import app.morphe.util.indexOfFirstInstructionOrThrow
 import app.morphe.util.indexOfFirstLiteralInstructionOrThrow
@@ -54,6 +65,7 @@ import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 import com.android.tools.smali.dexlib2.util.MethodUtil
 
 private const val EXTENSION_CLASS = "Lapp/morphe/extension/music/patches/NavigationBarPatch;"
+private const val EXTENSION_BACK_CALLBACK_INTERFACE = $$"Lapp/morphe/extension/music/patches/NavigationBarPatch$BackCallback;"
 private const val EXTENSION_GLASS_CLASS = "Lapp/morphe/extension/music/patches/MusicGlassNavigationBar;"
 private const val EXTENSION_GLASS_MINIPLAYER_CLASS = "Lapp/morphe/extension/music/patches/MusicGlassMiniplayer;"
 private const val EXTENSION_TIME_BAR_INTERFACE = $$"Lapp/morphe/extension/music/patches/MusicGlassMiniplayer$TimeBar;"
@@ -70,8 +82,24 @@ val navigationBarPatch = patch(
         miniplayerColorHookPatch,
         // If a song plays, for the spinning artwork of the glass miniplayer.
         mediaSessionHookPatch,
+        // The page of the Subscriptions button.
+        subscriptionsFeedPatch,
         fixProtoLibraryPatch,
-        versionCheckPatch
+        versionCheckPatch,
+        patch {
+            execute {
+                copyResources(
+                    "musicnavigationbar",
+                    ResourceGroup(
+                        "drawable",
+                        "morphe_music_downloads_selected.xml",
+                        "morphe_music_subscriptions.xml",
+                        "morphe_music_subscriptions_fill.xml",
+                        "morphe_music_subscriptions_outline.xml"
+                    )
+                )
+            }
+        }
     )
 
     compatibleWith(COMPATIBILITY_YOUTUBE_MUSIC)
@@ -80,50 +108,70 @@ val navigationBarPatch = patch(
         PreferenceScreen.NAVIGATION.addPreferences(
             PreferenceScreenPreference(
                 key = "morphe_navigation_bar_screen",
-                sorting = PreferenceScreenPreference.Sorting.UNSORTED,
+                sorting = Sorting.UNSORTED,
                 preferences = setOf(
-                    SwitchPreference("morphe_music_hide_navigation_bar_home_button"),
-                    SwitchPreference("morphe_music_hide_navigation_bar_samples_button"),
-                    SwitchPreference("morphe_music_hide_navigation_bar_explore_button"),
-                    SwitchPreference("morphe_music_hide_navigation_bar_library_button"),
-                    SwitchPreference("morphe_music_hide_navigation_bar_upgrade_button"),
-                    SwitchPreference("morphe_music_show_navigation_bar_downloads_button"),
-                    SwitchPreference("morphe_music_show_navigation_bar_settings_button", titleKey = "morphe_show_settings_button_title"),
-                    SwitchPreference("morphe_music_show_navigation_bar_settings_button_type", titleKey = "morphe_show_settings_button_type_title", summary = true),
-                    SwitchPreference("morphe_music_hide_navigation_bar", titleKey = "morphe_hide_navigation_bar_title"),
-                    NonInteractivePreference(
-                        "morphe_music_navigation_buttons_order",
-                        titleKey = "morphe_navigation_buttons_order_title",
-                        summaryKey = "morphe_navigation_buttons_order_summary",
-                        tag = "app.morphe.extension.music.settings.preference.NavigationButtonsOrderPreference",
-                        selectable = true
+                    PreferenceCategory(
+                        key = "morphe_music_navigation_bar_buttons_category",
+                        titleKey = "morphe_buttons_category_title",
+                        sorting = Sorting.UNSORTED,
+                        preferences = setOf(
+                            SwitchPreference("morphe_music_hide_navigation_bar_home_button"),
+                            SwitchPreference("morphe_music_hide_navigation_bar_samples_button"),
+                            SwitchPreference("morphe_music_hide_navigation_bar_explore_button"),
+                            SwitchPreference("morphe_music_hide_navigation_bar_library_button"),
+                            SwitchPreference("morphe_music_hide_navigation_bar_upgrade_button"),
+                            SwitchPreference("morphe_music_restore_navigation_bar_samples_tab", summary = true),
+                            SwitchPreference("morphe_music_show_navigation_bar_subscriptions_button", summary = true),
+                            SwitchPreference("morphe_music_show_navigation_bar_downloads_button"),
+                            settingsButtonPreference("morphe_music_navigation_bar_settings_button"),
+                            NonInteractivePreference(
+                                "morphe_music_navigation_buttons_order",
+                                titleKey = "morphe_navigation_buttons_order_title",
+                                summaryKey = "morphe_navigation_buttons_order_summary",
+                                tag = "app.morphe.extension.music.settings.preference.NavigationButtonsOrderPreference",
+                                selectable = true
+                            )
+                        )
                     ),
-                    SwitchPreference("morphe_music_hide_navigation_bar_labels", titleKey = "morphe_hide_navigation_button_labels_title"),
-                    SwitchPreference("morphe_music_navigation_bar_glass", titleKey = "morphe_navigation_bar_glass_title", summary = true),
-                    // Height, width, button spacing, opacity and rim brightness, with a preview.
-                    NonInteractivePreference(
-                        key = "morphe_music_navigation_bar_glass_height",
-                        titleKey = "morphe_music_navigation_bar_glass_size_title",
-                        summaryKey = "morphe_music_navigation_bar_glass_size_summary",
-                        tag = "app.morphe.extension.music.settings.preference.MusicGlassNavigationBarPreference",
-                        selectable = true
-                    ),
-                    SwitchPreference("morphe_music_navigation_bar_glass_full_width", summary = true),
-                    SwitchPreference("morphe_music_navigation_bar_glass_round", summary = true),
-                    NonInteractivePreference(
-                        key = "morphe_music_navigation_bar_glass_blur",
-                        tag = "app.morphe.extension.shared.settings.preference.SeekBarPreference"
-                    ),
-                    SwitchPreference("morphe_music_navigation_bar_glass_light", summary = true),
-                    SwitchPreference("morphe_music_navigation_bar_glass_album_tint", summary = true),
-                    SwitchPreference("morphe_music_navigation_bar_glass_hide_indicator", summary = true),
+                    PreferenceCategory(
+                        key = "morphe_music_navigation_bar_appearance_category",
+                        titleKey = "morphe_appearance_title",
+                        sorting = Sorting.UNSORTED,
+                        preferences = setOf(
+                            SwitchPreference("morphe_music_hide_navigation_bar", titleKey = "morphe_hide_navigation_bar_title"),
+                            SwitchPreference("morphe_music_hide_navigation_bar_labels", titleKey = "morphe_hide_navigation_button_labels_title")
+                        )
+                    )
                 )
             )
         )
 
-        PreferenceScreen.MINIPLAYER.addPreferences(
+        PreferenceScreen.NAVIGATION.addPreferences(
+            ListPreference("morphe_music_back_action")
+        )
+
+        PreferenceScreen.GLASS_NAVIGATION_BAR.addPreferences(
+            SwitchPreference("morphe_music_navigation_bar_glass", titleKey = "morphe_navigation_bar_glass_title", summary = true),
+            // Height, width, button spacing, opacity and rim brightness, with a preview.
+            NonInteractivePreference(
+                key = "morphe_music_navigation_bar_glass_height",
+                titleKey = "morphe_music_navigation_bar_glass_size_title",
+                summaryKey = "morphe_music_navigation_bar_glass_size_summary",
+                tag = "app.morphe.extension.music.settings.preference.MusicGlassNavigationBarPreference",
+                selectable = true
+            ),
+            SwitchPreference("morphe_music_navigation_bar_glass_full_width", summary = true),
+            SwitchPreference("morphe_music_navigation_bar_glass_round", summary = true),
+            seekBarPreference("morphe_music_navigation_bar_glass_blur"),
+            SwitchPreference("morphe_music_navigation_bar_glass_light", summary = true),
+            SwitchPreference("morphe_music_navigation_bar_glass_album_tint", summary = true),
+            SwitchPreference("morphe_music_navigation_bar_glass_hide_indicator", summary = true)
+        )
+
+        PreferenceScreen.GLASS_MINIPLAYER.addPreferences(
             SwitchPreference("morphe_music_miniplayer_glass", summary = true),
             SwitchPreference("morphe_music_miniplayer_glass_merge_navigation_bar", summary = true),
+            SwitchPreference("morphe_music_miniplayer_glass_normal_in_panels", summary = true),
             // Corner radius, artwork padding, rim brightness and opacity, with a preview.
             NonInteractivePreference(
                 key = "morphe_music_miniplayer_glass_corner_radius",
@@ -132,10 +180,9 @@ val navigationBarPatch = patch(
                 tag = "app.morphe.extension.music.settings.preference.MusicGlassMiniplayerPreference",
                 selectable = true
             ),
-            NonInteractivePreference(
-                key = "morphe_music_miniplayer_glass_blur",
-                titleKey = "morphe_music_navigation_bar_glass_blur_title",
-                tag = "app.morphe.extension.shared.settings.preference.SeekBarPreference"
+            seekBarPreference(
+                "morphe_music_miniplayer_glass_blur",
+                titleKey = "morphe_music_navigation_bar_glass_blur_title"
             ),
             SwitchPreference(
                 "morphe_music_miniplayer_glass_light",
@@ -173,6 +220,8 @@ val navigationBarPatch = patch(
                     """
                         invoke-static { v$pivotTabRegister }, $EXTENSION_CLASS->hideNavigationButton(Landroid/view/View;)V
                         invoke-static { v$pivotTabRegister }, $EXTENSION_CLASS->setNavigationSettingsButton(Landroid/view/View;)V
+                        invoke-static { v$pivotTabRegister }, $EXTENSION_CLASS->setNavigationSubscriptionsButton(Landroid/view/View;)V
+                        invoke-static { v$pivotTabRegister }, $EXTENSION_CLASS->setNavigationDownloadsButton(Landroid/view/View;)V
                         invoke-static { v$pivotTabRegister }, $EXTENSION_GLASS_CLASS->navigationTabCreated(Landroid/view/View;)V
                     """
                 )
@@ -197,7 +246,7 @@ val navigationBarPatch = patch(
             }
         }
 
-        // Region for the Downloads and Settings buttons in the navigation bar.
+        // Region for the Samples, Subscriptions, Downloads and Settings buttons in the navigation bar.
         // The buttons are created with the factory of the buttons shown before the guide response is loaded.
         val navigationButtonFactory = DefaultNavigationButtonsFingerprint.instructionMatches.last().getMethodCalled()
         val factoryType = navigationButtonFactory.definingClass
@@ -259,6 +308,9 @@ val navigationBarPatch = patch(
             """
         )
 
+        // The endpoint of the Samples button is an extension of its command, which is kept only with the registry.
+        addParseWithRegistryMethod(EXTENSION_CLASS)
+
         NavigationButtonsListFingerprint.let {
             it.method.apply {
                 val index = it.instructionMatches[1].index
@@ -287,20 +339,158 @@ val navigationBarPatch = patch(
             }
         }
 
-        // The glass navigation bar shows the indicator behind the button the app shows as selected.
+        // The app opens the Downloads page in the Library tab, and shows the Library button as selected.
+        // With the Downloads button the page has its own tab.
+        val (libraryTabPageFingerprint, checkIndices) = if (is_9_30_or_greater) {
+            // The method returns after the first check if the page is not part of the library.
+            LibraryTabPageFingerprint to listOf(0)
+        } else {
+            LibraryTabPageLegacyFingerprint to listOf(4, 1)
+        }
+        libraryTabPageFingerprint.let {
+            it.method.apply {
+                // Modify in reverse order to preserve match indices.
+                checkIndices.forEach { checkIndex ->
+                    val pageRegister = it.instructionMatches[checkIndex]
+                        .getInstruction<FiveRegisterInstruction>().registerD
+                    val resultIndex = it.instructionMatches[checkIndex + 1].index
+                    val resultRegister = getInstruction<OneRegisterInstruction>(resultIndex).registerA
+
+                    addInstructions(
+                        resultIndex + 1,
+                        """
+                            invoke-static { v$pageRegister }, $EXTENSION_CLASS->isDownloadsButtonPage(Ljava/lang/String;)Z
+                            move-result t0
+                            if-eqz t0, :not_downloads_button
+                            const/4 v$resultRegister, 0x0
+                            :not_downloads_button
+                            nop
+                        """
+                    )
+                }
+            }
+        }
+
+        // The chips of the Downloads page show other pages of the library in the same tab,
+        // so the Downloads button always opens its page and not the last page of the tab.
+        OpenTabFingerprint.let {
+            it.method.apply {
+                // Modify in reverse order to preserve match indices.
+                addInstruction(
+                    it.instructionMatches[5].index,
+                    "invoke-static { p1 }, $EXTENSION_CLASS->openPageOfTab(Ljava/lang/String;)V"
+                )
+
+                listOf(4, 1).forEach { matchIndex ->
+                    val index = it.instructionMatches[matchIndex].index
+                    val register = getInstruction<OneRegisterInstruction>(index).registerA
+
+                    addInstructions(
+                        index + 1,
+                        """
+                            invoke-static { p1 }, $EXTENSION_CLASS->isDownloadsButtonPage(Ljava/lang/String;)Z
+                            move-result t0
+                            if-eqz t0, :not_downloads_button
+                            const/4 v$register, 0x0
+                            :not_downloads_button
+                            nop
+                        """
+                    )
+                }
+            }
+        }
+
+        // The Library button opens the page of the library that was used last, also after a restart.
+        // If that is the Downloads page then open the library, the same as the app does for the old liked page.
+        OpenPageFingerprint.let {
+            it.method.apply {
+                val pageRegister = it.instructionMatches[1].getInstruction<FiveRegisterInstruction>().registerC
+                val resultIndex = it.instructionMatches[2].index
+                val resultRegister = getInstruction<OneRegisterInstruction>(resultIndex).registerA
+
+                addInstructions(
+                    resultIndex + 1,
+                    """
+                        invoke-static { v$pageRegister, v$resultRegister }, $EXTENSION_CLASS->openLibrary(Ljava/lang/String;Z)Z
+                        move-result v$resultRegister
+                    """
+                )
+            }
+        }
+
+        // The Subscriptions button and the selected Downloads button have their own icons, and the glass
+        // navigation bar shows the indicator behind the button the app shows as selected.
         NavigationButtonIconsFingerprint.let {
             it.method.apply {
+                val setIconIndex = it.instructionMatches.last().index
+                val setIconInstruction = getInstruction<FiveRegisterInstruction>(setIconIndex)
+                val iconIdRegister = setIconInstruction.registerD
+                addInstructionsAtControlFlowLabel(
+                    setIconIndex,
+                    """
+                        invoke-static { v${setIconInstruction.registerC}, v$iconIdRegister }, $EXTENSION_CLASS->getNavigationButtonIcon(Landroid/widget/ImageView;I)I
+                        move-result v$iconIdRegister
+                    """
+                )
+
                 val selectedRegister = getInstruction<OneRegisterInstruction>(it.instructionMatches[1].index).registerA
                 val iconIndex = it.instructionMatches[4].index
                 val iconRegister = getInstruction<OneRegisterInstruction>(iconIndex).registerA
 
-                addInstruction(
+                addInstructions(
                     iconIndex + 1,
-                    "invoke-static { v$iconRegister, v$selectedRegister }, " +
-                            "$EXTENSION_GLASS_CLASS->navigationButtonIconSet(Landroid/view/View;Z)V"
+                    """
+                        invoke-static { v$iconRegister, v$selectedRegister }, $EXTENSION_CLASS->setNavigationButtonSelected(Landroid/view/View;Z)V
+                        invoke-static { v$iconRegister, v$selectedRegister }, $EXTENSION_GLASS_CLASS->navigationButtonIconSet(Landroid/view/View;Z)V
+                    """
+                )
+
+                // The parameter can also be the ID of a page, which the app shows without changing the selected button.
+                val equalsIndex = it.instructionMatches.first().index
+                val equalsInstruction = getInstruction<FiveRegisterInstruction>(equalsIndex)
+                addInstruction(
+                    equalsIndex,
+                    "invoke-static { v${equalsInstruction.registerC}, v${equalsInstruction.registerD} }, " +
+                            "$EXTENSION_CLASS->setSelectedButton(Ljava/lang/String;Ljava/lang/String;)V"
                 )
             }
         }
+
+        // Back opens the Home tab, and closes the app from there if it is used again. The first page of a tab
+        // has no page to go back to, so the back callback of the app is enabled for it.
+        UpdateBackCallbackFingerprint.let {
+            it.classDef.addPatchInterface(
+                EXTENSION_BACK_CALLBACK_INTERFACE,
+                "patch_updateBackCallback",
+                it.originalMethod
+            )
+
+            it.method.apply {
+                val index = it.instructionMatches[1].index
+                val peerRegister = getInstruction<TwoRegisterInstruction>(index).registerB
+                val enabledRegister = getInstruction<FiveRegisterInstruction>(index + 1).registerD
+
+                addInstructionsAtControlFlowLabel(
+                    index,
+                    """
+                        invoke-static { v$peerRegister, v$enabledRegister }, $EXTENSION_CLASS->isBackCallbackEnabled(${EXTENSION_BACK_CALLBACK_INTERFACE}Z)Z
+                        move-result v$enabledRegister
+                    """
+                )
+            }
+        }
+
+        BackCallbackFingerprint.method.addInstructions(
+            0,
+            """
+                invoke-static { }, $EXTENSION_CLASS->onBack()Z
+                move-result t0
+                if-eqz t0, :open_previous_page
+                return-void
+                :open_previous_page
+                nop
+            """
+        )
 
         // The glass navigation bar leaves the room around the capsule clear, so the page is laid out
         // behind the bar, down to the bottom of the screen.
@@ -337,21 +527,13 @@ val navigationBarPatch = patch(
             SwitchPreference("morphe_music_hide_search_button", titleKey = "morphe_hide_search_button_title"),
             SwitchPreference("morphe_music_hide_sound_search_button"),
             SwitchPreference("morphe_music_hide_voice_search_button"),
-            SwitchPreference(
-                "morphe_music_show_toolbar_settings_button",
-                titleKey = "morphe_show_settings_button_title"
-            ),
-            SwitchPreference(
-                "morphe_music_show_toolbar_settings_button_type",
-                titleKey = "morphe_show_settings_button_type_title",
-                summaryKey = "morphe_music_show_navigation_bar_settings_button_type_summary"
-            )
+            settingsButtonPreference("morphe_music_toolbar_settings_button")
         )
 
         PreferenceScreen.NAVIGATION.addPreferences(
             PreferenceScreenPreference(
                 key = "morphe_toolbar_screen",
-                sorting = PreferenceScreenPreference.Sorting.UNSORTED,
+                sorting = Sorting.UNSORTED,
                 preferences = toolbarPreferences
             )
         )

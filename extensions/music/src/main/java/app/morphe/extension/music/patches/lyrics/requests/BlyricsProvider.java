@@ -11,12 +11,14 @@ import androidx.annotation.Nullable;
 
 import org.json.JSONObject;
 
+import java.io.IOException;
 import java.net.HttpURLConnection;
 
 import app.morphe.extension.music.patches.lyrics.model.TrackInfo;
 import app.morphe.extension.music.patches.lyrics.parsers.TTMLParser;
 import app.morphe.extension.music.settings.Settings;
 import app.morphe.extension.shared.requests.Requester;
+import app.morphe.extension.shared.utils.JsonUtils;
 
 public final class BlyricsProvider implements LyricsProvider {
 
@@ -34,7 +36,7 @@ public final class BlyricsProvider implements LyricsProvider {
     @Nullable
     @Override
     public FetchResult fetch(TrackInfo track) throws Exception {
-        if (track.title().isEmpty() || track.artist().isEmpty()) {
+        if (!track.hasTitleAndArtist()) {
             return null;
         }
 
@@ -51,12 +53,17 @@ public final class BlyricsProvider implements LyricsProvider {
         HttpURLConnection connection = null;
         try {
             connection = LyricsRequests.openConnection(url.toString());
-            if (connection.getResponseCode() != Requester.HTTP_STATUS_CODE_SUCCESS) {
-                LyricsRequests.logFailure(name(), connection);
+            final int code = connection.getResponseCode();
+            if (code == Requester.HTTP_STATUS_CODE_NOT_FOUND) {
                 return null;
             }
+            if (code != Requester.HTTP_STATUS_CODE_SUCCESS) {
+                // Such as 401 for a song that is not in the cache of the server yet. Returning
+                // nothing instead would save the track as one that has no lyrics.
+                throw new IOException("bLyrics HTTP " + code);
+            }
             JSONObject root = Requester.parseJSONObject(connection);
-            String ttml = LyricsRequests.optString(root, "ttml");
+            String ttml = JsonUtils.findString(root, "ttml");
             if (ttml == null) {
                 return null;
             }

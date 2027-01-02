@@ -14,8 +14,8 @@ import app.morphe.patcher.patch.patch
 import app.morphe.patcher.util.addInstructionsAtControlFlowLabel
 import app.morphe.patcher.util.matchAllMethodIndicesForEach
 import app.morphe.patches.youtube.misc.extension.sharedExtensionPatch
-import app.morphe.patches.youtube.misc.navigation.SearchResultsFragmentOnCreateViewFingerprint
 import app.morphe.patches.youtube.misc.playservice.is_21_07_or_greater
+import app.morphe.patches.youtube.misc.playservice.is_21_30_or_greater
 import app.morphe.patches.youtube.misc.playservice.is_21_46_or_greater
 import app.morphe.patches.youtube.misc.playservice.versionCheckPatch
 import app.morphe.patches.youtube.shared.Constants.COMPATIBILITY_YOUTUBE
@@ -114,9 +114,26 @@ internal val fixPagePaddingPatch = patch(
             }
         }
 
+        // The lists that the app may leave no room for the glass navigation bar in.
+        if (is_21_30_or_greater) {
+            PageListCreationFingerprint.let {
+                val (flag, withoutRoomCheck, listCall) = it.instructionMatches
+                val withoutRoomRegister = withoutRoomCheck.getInstruction<OneRegisterInstruction>().registerA
+                val listRegister = listCall.getInstruction<FiveRegisterInstruction>().registerC
+
+                it.method.addInstructions(
+                    flag.index,
+                    """
+                        move/from16 t0, v$withoutRoomRegister
+                        invoke-static { v$listRegister, t0 }, $EXTENSION_CLASS->onPageListCreated(Landroid/view/View;Z)V
+                    """
+                )
+            }
+        }
+
         listOf(
             FeedListPaddingFingerprint,
-            SearchResultsListBottomPaddingFingerprint(SearchResultsFragmentOnCreateViewFingerprint.originalClassDef.type)
+            searchResultsListBottomPaddingFingerprint()
         ).forEach {
             it.method.apply {
                 val index = it.instructionMatches.last().index

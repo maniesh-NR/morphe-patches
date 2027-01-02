@@ -82,10 +82,9 @@ public final class SongMenuFilter extends Filter {
                               FilterContentType contentType,
                               int contentIndex) {
         try {
-            // Nested components of the header have their own buffer.
             if (contentIndex == 0
                     && DownloadsPatch.isFlyoutMenuOverridden()
-                    && Utils.indexOf(path, ".e", identifier.length()) < 0) {
+                    && isRootComponent(identifier, path)) {
                 String videoId = findLikeButtonVideoId(buffer);
                 InAppDownloadState.onMenuHeader(videoId);
                 if (!Objects.equals(videoId, menuVideoId)) {
@@ -101,10 +100,17 @@ public final class SongMenuFilter extends Filter {
     }
 
     /**
+     * @return If the component is the header itself. Nested components of the header have their own buffer.
+     */
+    static boolean isRootComponent(String identifier, CharSequence path) {
+        return Utils.indexOf(path, ".e", identifier.length()) < 0;
+    }
+
+    /**
      * @return The video ID of the like button, or null if the header has no like button.
      */
     @Nullable
-    private static String findLikeButtonVideoId(byte[] buffer) {
+    public static String findLikeButtonVideoId(byte[] buffer) {
         FilterGroupResult result = LIKE_BUTTON.check(buffer);
         if (!result.isFiltered()) return null;
 

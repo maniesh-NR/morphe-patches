@@ -18,12 +18,12 @@ internal object Constants {
         ),
         targets = listOf(
             AppTarget(
-                version = "9.50.51",
+                version = "9.51.51",
                 minSdk = 28,
                 isExperimental = true,
             ),
             AppTarget(
-                version = "9.49.54",
+                version = "9.50.51",
                 minSdk = 28,
                 isExperimental = true,
             ),
@@ -33,7 +33,11 @@ internal object Constants {
                 isExperimental = true,
             ),
             AppTarget(
-                version = "9.35.54",
+                version = "9.40.51", // 9.40.52 is only available with arm64 releases
+                minSdk = 26
+            ),
+            AppTarget(
+                version = "9.35.54", // TODO: Remove this target
                 minSdk = 26
             ),
             AppTarget(

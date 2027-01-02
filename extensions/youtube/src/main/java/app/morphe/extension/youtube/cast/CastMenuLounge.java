@@ -176,6 +176,16 @@ public final class CastMenuLounge {
     private static final Set<String> seenIds = new HashSet<>();
     private static long finderStartMillis;
     /**
+     * When the screens were added, by the lounge device id.
+     */
+    private static final Map<String, Long> screenAddedMillis = new ConcurrentHashMap<>();
+    /**
+     * A session that connects this soon after its screen was added was not started by picking the device. The app
+     * restores the session of the last device as soon as it finds the screen, such as after it was closed by
+     * the system during a cast.
+     */
+    private static final long RESTORED_SESSION_MILLISECONDS = 500;
+    /**
      * How long after the Cast menu closed a session that connects was started by picking its device.
      */
     private static final long CAST_MENU_PICK_MILLISECONDS = 10_000;
@@ -203,6 +213,7 @@ public final class CastMenuLounge {
     @Nullable
     private static volatile CloudChannelInterface channel;
     private static volatile String channelDeviceId = "";
+    private static volatile boolean channelRestored;
     @Nullable
     private static volatile CastDeviceFinder.CastDevice device;
     private static volatile String videoId = "";
@@ -298,6 +309,9 @@ public final class CastMenuLounge {
                 return;
             }
             Logger.printDebug(() -> "Session connecting to our screen: " + deviceId);
+            @Nullable Long addedMillis = screenAddedMillis.get(deviceId);
+            channelRestored = addedMillis != null
+                    && System.currentTimeMillis() - addedMillis < RESTORED_SESSION_MILLISECONDS;
             channel = cloudChannel;
             channelDeviceId = deviceId;
         } catch (Exception ex) {
@@ -350,7 +364,7 @@ public final class CastMenuLounge {
             return null;
         }
         try {
-            final String name = method.name();
+            String name = method.name();
             Logger.printDebug(() -> "App to device: " + name + " " + params);
             executor.execute(() -> onCommand(name, params));
         } catch (Exception ex) {
@@ -372,10 +386,7 @@ public final class CastMenuLounge {
             Logger.printDebug(() -> "App disconnected from " + channelDeviceId);
             channel = null;
             channelDeviceId = "";
-            Context context = Utils.getContext();
-            if (CastAdFreeService.isRunning()) {
-                Utils.runOnMainThread(() -> CastAdFreeService.stop(context));
-            }
+            Utils.runOnMainThread(CastAdFreeService::stop);
         } catch (Exception ex) {
             Logger.printException(() -> "disconnect failure", ex);
         }
@@ -403,6 +414,23 @@ public final class CastMenuLounge {
     }
 
     /**
+     * Called by the cast service with the volume of the device, once connected and when it changes. The app
+     * changes the volume from the last one it knows, so without this a volume key could make a quiet speaker loud.
+     *
+     * @param level From 0 to 1.
+     */
+    static void onVolume(double level) {
+        executor.execute(() -> {
+            try {
+                sendToApp("ON_VOLUME_CHANGED", new JSONObject()
+                        .put("volume", String.valueOf(Math.round(level * 100))).put("muted", "false"));
+            } catch (JSONException ex) {
+                Logger.printException(() -> "onVolume failure", ex);
+            }
+        });
+    }
+
+    /**
      * Called by the cast service with each media status of the receiver.
      */
     static void onMediaStatus(JSONObject status) {
@@ -411,7 +439,7 @@ public final class CastMenuLounge {
         }
         executor.execute(() -> {
             try {
-                final String playerState = status.optString("playerState");
+                String playerState = status.optString("playerState");
                 // A video that is replaced by the next one also becomes idle, but it did not end.
                 if (playerState.equals("IDLE") && !status.optString("idleReason").equals("FINISHED")) {
                     return;
@@ -457,7 +485,7 @@ public final class CastMenuLounge {
         Logger.printDebug(() -> "Finding Cast devices");
         seenIds.clear();
         finderStartMillis = System.currentTimeMillis();
-        finder = new CastDeviceFinder(context, false, CastMenuLounge::addScreen);
+        finder = new CastDeviceFinder(context, Settings.CAST_AD_FREE_SPEAKERS.get(), CastMenuLounge::onDeviceFound);
         finder.start();
     }
 
@@ -471,7 +499,7 @@ public final class CastMenuLounge {
         }
         finder.stop();
         finder = null;
-        final ScreenManagerInterface manager = screenManager;
+        ScreenManagerInterface manager = screenManager;
         if (System.currentTimeMillis() - finderStartMillis < FULL_SCAN_MILLISECONDS || manager == null) {
             return;
         }
@@ -487,20 +515,39 @@ public final class CastMenuLounge {
         }
     }
 
+    /**
+     * Lists a speaker only once it answered that it can play. The speakers of a stereo pair cannot.
+     */
+    private static void onDeviceFound(CastDeviceFinder.CastDevice castDevice) {
+        if (castDevice.hasVideo()) {
+            addScreen(castDevice);
+            return;
+        }
+        Utils.runOnBackgroundThread(() -> {
+            @Nullable Boolean canPlay = castDevice.canPlay();
+            Utils.runOnMainThread(() -> {
+                // Without an answer this can be the old address of a speaker group that moved.
+                if (canPlay == null ? !devicesById.containsKey(DEVICE_ID_PREFIX + castDevice.id()) : canPlay) {
+                    addScreen(castDevice);
+                }
+            });
+        });
+    }
+
     private static void addScreen(CastDeviceFinder.CastDevice castDevice) {
         try {
-            String address = castDevice.host().getHostAddress();
-            final ScreenManagerInterface manager = screenManager;
-            if (address == null || manager == null) {
+            ScreenManagerInterface manager = screenManager;
+            if (manager == null) {
                 return;
             }
-            String id = address.replace('.', '-').replace(':', '-');
+            String id = castDevice.id();
             String deviceId = DEVICE_ID_PREFIX + id;
             seenIds.add(deviceId);
             if (devicesById.put(deviceId, castDevice) != null) {
                 return;
             }
             Logger.printDebug(() -> "Adding screen: " + castDevice.name());
+            screenAddedMillis.put(deviceId, System.currentTimeMillis());
             screensById.put(deviceId, manager.patch_addScreen(castDevice.name() + SCREEN_NAME_SUFFIX,
                     SCREEN_ID_PREFIX + id, deviceId));
         } catch (Exception ex) {
@@ -540,7 +587,7 @@ public final class CastMenuLounge {
     private static void onConnected() {
         try {
             @Nullable CastDeviceFinder.CastDevice found = devicesById.get(channelDeviceId);
-            if (found == null || (videoId.isEmpty() && !isPickedInCastMenu())) {
+            if (found == null || (videoId.isEmpty() && (channelRestored || !isPickedInCastMenu()))) {
                 // A session the app restores when it starts, of the last device it was connected to.
                 Logger.printDebug(() -> "Nothing to play on " + channelDeviceId + ", disconnecting");
                 sendToApp("SCREEN_DISCONNECTED", new JSONObject());
@@ -600,27 +647,23 @@ public final class CastMenuLounge {
                     }
                     sendToApp("NOW_PLAYING", nowPlaying(time, STATE_BUFFERING));
                 }
-                case "PLAY" -> CastAdFreeService.command(CastConnection::play);
-                case "PAUSE" -> CastAdFreeService.command(CastConnection::pause);
+                case "PLAY" -> CastPlayback.command(CastConnection::play);
+                case "PAUSE" -> CastPlayback.command(CastConnection::pause);
                 case "SEEK_TO" -> {
                     final double time = parseDouble(params == null ? null : params.get("newTime"));
-                    CastAdFreeService.command(connection -> connection.seek(time));
+                    CastPlayback.command(connection -> connection.seek(time));
                 }
                 case "SET_VOLUME" -> {
                     String volume = params == null ? null : params.get("volume");
-                    final double level = parseDouble(volume) / 100;
-                    CastAdFreeService.command(connection -> connection.setVolume(level));
+                    CastPlayback.changeVolume(parseDouble(volume) / 100);
                     sendToApp("ON_VOLUME_CHANGED", new JSONObject()
                             .put("volume", volume == null ? "100" : volume).put("muted", "false"));
                 }
-                case "STOP_VIDEO", "STOP" -> {
-                    Context context = Utils.getContext();
-                    Utils.runOnMainThread(() -> CastAdFreeService.stop(context));
-                }
+                case "STOP_VIDEO", "STOP" -> Utils.runOnMainThread(CastAdFreeService::stop);
                 case "SET_SUBTITLES_TRACK" -> {
                     // Without a track, the app turned captions off.
                     @Nullable String vssId = params == null ? null : params.get("vss_id");
-                    CastAdFreeService.setCaptions(vssId == null ? "" : vssId);
+                    CastPlayback.setCaptions(vssId == null ? "" : vssId);
                     sendToApp("ON_SUBTITLES_TRACK_CHANGED", params == null ? new JSONObject() : new JSONObject(params));
                 }
                 case "GET_NOW_PLAYING" -> sendToApp("NOW_PLAYING", nowPlaying(startSeconds, STATE_BUFFERING));
@@ -665,7 +708,7 @@ public final class CastMenuLounge {
     }
 
     private static String newCpn() {
-        final String chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        String chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
         StringBuilder nonce = new StringBuilder(CPN_LENGTH);
         for (int i = 0; i < CPN_LENGTH; i++) {
             nonce.append(chars.charAt(random.nextInt(chars.length())));

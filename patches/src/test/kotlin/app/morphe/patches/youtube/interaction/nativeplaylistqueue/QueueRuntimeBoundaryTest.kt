@@ -225,9 +225,10 @@ class QueueRuntimeBoundaryTest {
             .first { File(it, "extensions/youtube/src/main/proto").isDirectory }
         val classes = File(root,
             "extensions/youtube/build/intermediates/javac/release/compileReleaseJavaWithJavac/classes")
-        // The queue protos are generated in the shared module.
-        val sharedClasses = File(root,
-            "extensions/shared-youtube/library/build/intermediates/javac/release/compileReleaseJavaWithJavac/classes")
+        // The queue protos are generated in the shared-youtube module.
+        val sharedClasses = listOf("shared", "shared-youtube").map { module ->
+            File(root, "extensions/$module/library/build/intermediates/javac/release/compileReleaseJavaWithJavac/classes")
+        }
         val protobuf = File(GeneratedMessageLite::class.java.protectionDomain.codeSource.location.toURI())
         val output = createTempDirectory("playlist-queue-runtime").toFile()
         // Only external settings/UI/scheduling boundaries are replaced. Queue state,
@@ -422,7 +423,7 @@ class QueueRuntimeBoundaryTest {
                     public static void resetCurrentButtonIndex() {}
                     public static void dismissFlyout() {}
                     public static int addFlyoutButton(Object panel, android.graphics.drawable.Drawable icon,
-                            String text, android.view.View.OnClickListener action, int index) {
+                            String id, String text, android.view.View.OnClickListener action, int index) {
                         return index + 1;
                     }
                 }
@@ -651,6 +652,9 @@ class QueueRuntimeBoundaryTest {
                     public static int additions;
                     public static boolean next;
                     public static boolean isEnabled() { return app.morphe.extension.youtube.settings.Settings.QUEUE_TYPE.get() == AddToQueuePatch.QueueType.LOCAL; }
+                    public static boolean canNavigate(boolean next) { return false; }
+                    public static boolean onPlayerControlPressed(boolean next) { return false; }
+                    public static boolean hasPendingNotificationNext() { return false; }
                     public static void add(String video, boolean playNext) { additions++; next = playNext; }
                     public static int size() { return 0; }
                 }
@@ -2594,9 +2598,9 @@ class QueueRuntimeBoundaryTest {
         try {
             assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null,
                 "--release", "17", "-classpath",
-                "${classes.path}${File.pathSeparator}${sharedClasses.path}${File.pathSeparator}${protobuf.path}",
+                (listOf(classes) + sharedClasses + protobuf).joinToString(File.pathSeparator) { it.path },
                 "-d", output.path, *stubs.map { it.path }.toTypedArray(), queuePatch.path, fixture.path))
-            URLClassLoader(arrayOf(output.toURI().toURL(), classes.toURI().toURL(), sharedClasses.toURI().toURL()),
+            URLClassLoader((listOf(output, classes) + sharedClasses).map { it.toURI().toURL() }.toTypedArray(),
                 GeneratedMessageLite::class.java.classLoader).use { loader ->
                 val runtime = loader.loadClass("app.morphe.extension.youtube.patches.queue.RuntimeFixture")
                 // Existing paging scenarios exercise scroll loading; window scenarios use the default mode.

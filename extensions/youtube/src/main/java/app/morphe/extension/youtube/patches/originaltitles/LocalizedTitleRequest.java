@@ -17,6 +17,7 @@ import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
@@ -31,7 +32,9 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
+import app.morphe.extension.shared.innertube.utils.InnertubeText;
 import app.morphe.extension.shared.requests.Requester;
+import app.morphe.extension.shared.utils.JsonUtils;
 import app.morphe.extension.youtube.patches.utils.requests.ChannelSearchRoutes;
 
 /**
@@ -49,14 +52,9 @@ final class LocalizedTitleRequest {
     /**
      * Keys from the response to the title runs.
      */
-    private static final String[] TITLE_PATH = {
-            "playerOverlays", "playerOverlayRenderer", "videoDetails", "playerOverlayVideoDetailsRenderer", "title"
+    private static final String[] TITLE_RUNS_PATH = {
+            "playerOverlays", "playerOverlayRenderer", "videoDetails", "playerOverlayVideoDetailsRenderer", "title", "runs"
     };
-
-    /**
-     * Keys from the search response to the sections of the results.
-     */
-    private static final String[] SEARCH_SECTIONS_PATH = {"contents", "sectionListRenderer"};
 
     /**
      * Video id, language, and the search of the title shown in the lists, if any -> localized title.
@@ -229,28 +227,10 @@ final class LocalizedTitleRequest {
             final int responseCode = connection.getResponseCode();
             if (responseCode == Requester.HTTP_STATUS_CODE_SUCCESS) {
                 JSONObject json = Requester.parseJSONObject(connection);
-                JSONArray runs;
                 if (listTitle) {
-                    runs = findListTitleRuns(json, videoId);
-                } else {
-                    JSONObject titleJson = json;
-                    for (String pathKey : TITLE_PATH) {
-                        titleJson = titleJson == null ? null : titleJson.optJSONObject(pathKey);
-                    }
-                    runs = titleJson == null ? null : titleJson.optJSONArray("runs");
+                    return findListTitle(json, videoId);
                 }
-                if (runs == null) {
-                    return null;
-                }
-                StringBuilder title = new StringBuilder();
-                for (int i = 0, length = runs.length(); i < length; i++) {
-                    JSONObject run = runs.optJSONObject(i);
-                    if (run != null) {
-                        title.append(run.optString("text"));
-                    }
-                }
-                String trimmed = title.toString().trim();
-                return trimmed.isEmpty() ? null : trimmed;
+                return joinTitleRuns(JsonUtils.findArray(json, TITLE_RUNS_PATH));
             }
 
             if (responseCode == HTTP_STATUS_CODE_BAD_REQUEST && !requestLocale.getCountry().isEmpty()) {
@@ -258,7 +238,7 @@ final class LocalizedTitleRequest {
                 unsupportedRegionLanguages.add(language);
                 return fetchTitle(key, videoId, locale, searchQuery);
             }
-            if (RequestBackoff.isTemporaryError(responseCode)) {
+            if (RequestBackoff.isTemporaryApiError(responseCode)) {
                 // Fetched again later, as the server limits the requests or is unavailable.
                 RequestBackoff.onTemporaryError(connection, responseCode);
                 cache.remove(key);
@@ -266,7 +246,8 @@ final class LocalizedTitleRequest {
             }
             Logger.printDebug(() -> "Localized title request failed for: " + videoId
                     + " code: " + responseCode);
-        } catch (IOException ex) {
+        } catch (IOException | JSONException ex) {
+            // The response is not JSON if it's of another server, such as the login page of a public network.
             Logger.printInfo(() -> "Could not fetch localized title of: " + videoId, ex);
             cache.remove(key);
         } catch (Exception ex) {
@@ -276,36 +257,39 @@ final class LocalizedTitleRequest {
     }
 
     /**
-     * The search results of a video id can include other videos, so the title is the title
-     * of the result with the same video id.
-     *
-     * @return The runs of the title of the video, or null if the results do not include the video.
+     * @return The title, or null if it's empty.
      */
     @Nullable
-    private static JSONArray findListTitleRuns(JSONObject json, String videoId) {
-        for (String pathKey : SEARCH_SECTIONS_PATH) {
-            json = json.optJSONObject(pathKey);
-            if (json == null) {
-                return null;
-            }
-        }
-        JSONArray sections = json.optJSONArray("contents");
-        if (sections == null) {
-            return null;
-        }
-        for (int i = 0, sectionCount = sections.length(); i < sectionCount; i++) {
-            JSONObject section = sections.optJSONObject(i);
-            JSONObject itemSection = section == null ? null : section.optJSONObject("itemSectionRenderer");
-            JSONArray items = itemSection == null ? null : itemSection.optJSONArray("contents");
-            if (items == null) {
-                continue;
-            }
-            for (int j = 0, itemCount = items.length(); j < itemCount; j++) {
-                JSONObject item = items.optJSONObject(j);
-                JSONObject video = item == null ? null : item.optJSONObject("videoWithContextRenderer");
+    private static String joinTitleRuns(@Nullable JSONArray runs) {
+        String title = runs == null ? "" : InnertubeText.joinRuns(runs).trim();
+        return title.isEmpty() ? null : title;
+    }
+
+    /**
+     * The search results of a video id can include other videos, so the title is the title
+     * of the result with the same video id. The Shorts are in the shelves of the results.
+     *
+     * @return The title of the video, or null if the results do not include the video.
+     */
+    @Nullable
+    static String findListTitle(JSONObject json, String videoId) {
+        JSONArray sections = JsonUtils.findArray(json, "contents", "sectionListRenderer", "contents");
+        for (JSONObject section : JsonUtils.objects(sections)) {
+            JSONArray items = JsonUtils.findArray(section, "itemSectionRenderer", "contents");
+            for (JSONObject item : JsonUtils.objects(items)) {
+                JSONObject video = JsonUtils.findObject(item, "videoWithContextRenderer");
                 if (video != null && videoId.equals(video.optString("videoId"))) {
-                    JSONObject headline = video.optJSONObject("headline");
-                    return headline == null ? null : headline.optJSONArray("runs");
+                    return joinTitleRuns(JsonUtils.findArray(video, "headline", "runs"));
+                }
+                JSONArray shelfItems = JsonUtils.findArray(item, "gridShelfViewModel", "contents");
+                for (JSONObject shelfItem : JsonUtils.objects(shelfItems)) {
+                    JSONObject shortVideo = JsonUtils.findObject(shelfItem, "shortsLockupViewModel");
+                    if (!videoId.equals(JsonUtils.findString(shortVideo,
+                            "onTap", "innertubeCommand", "reelWatchEndpoint", "videoId"))) {
+                        continue;
+                    }
+                    String title = JsonUtils.findString(shortVideo, "overlayMetadata", "primaryText", "content");
+                    return title == null ? null : title.trim();
                 }
             }
         }

@@ -11,9 +11,8 @@
 package app.morphe.patches.youtube.video.speed.button
 
 import app.morphe.patcher.patch.patch
-import app.morphe.patches.shared.misc.settings.preference.InputType
-import app.morphe.patches.shared.misc.settings.preference.SwitchPreference
-import app.morphe.patches.shared.misc.settings.preference.TextPreference
+import app.morphe.patches.shared.misc.settings.preference.ListPreference
+import app.morphe.patches.shared.misc.settings.preference.NonInteractivePreference
 import app.morphe.patches.shared.misc.settings.preference.noTitleUnsortedPreferenceCategory
 import app.morphe.patches.youtube.layout.buttons.overlay.addPlayerOverlayPreferences
 import app.morphe.patches.youtube.layout.buttons.overlay.playerOverlayButtonsSettingsPatch
@@ -44,11 +43,15 @@ val playbackSpeedButtonPatch = patch(
     execute {
         addPlayerOverlayPreferences(
             noTitleUnsortedPreferenceCategory(
-                SwitchPreference("morphe_playback_speed_dialog_button", summary = true),
-                SwitchPreference("morphe_playback_speed_button_cycle", summary = true),
-                TextPreference(
+                ListPreference(
+                    key = "morphe_playback_speed_button",
+                    titleKey = "morphe_playback_speed_dialog_button_title"
+                ),
+                NonInteractivePreference(
                     "morphe_playback_speed_button_cycle_speeds",
-                    inputType = InputType.TEXT_MULTI_LINE
+                    summaryKey = null,
+                    tag = "app.morphe.extension.youtube.settings.preference.PlaybackSpeedCyclePreference",
+                    selectable = true,
                 ),
             )
         )

@@ -13,8 +13,6 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Insets;
-import android.os.Build;
 import android.os.Bundle;
 import android.preference.Preference;
 import android.preference.PreferenceGroup;
@@ -23,7 +21,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.Window;
-import android.view.WindowInsets;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import android.widget.ListView;
@@ -84,12 +81,12 @@ public class RedditPreferenceFragment extends AbstractPreferenceFragment
 
         // Custom categories reference app specific Settings class.
         new AdsPreferenceCategory(context, preferenceScreen);
+        new GeneralPreferenceCategory(context, preferenceScreen);
         new FeedPreferenceCategory(context, preferenceScreen);
         new PostsPreferenceCategory(context, preferenceScreen);
         new CommentsPreferenceCategory(context, preferenceScreen);
         new MediaPreferenceCategory(context, preferenceScreen);
         new NavigationBarPreferenceCategory(context, preferenceScreen);
-        new GeneralPreferenceCategory(context, preferenceScreen);
         new MiscellaneousPreferenceCategory(context, preferenceScreen);
 
         if (RedditSettingsStyle.isModernStyle()) {
@@ -143,22 +140,7 @@ public class RedditPreferenceFragment extends AbstractPreferenceFragment
             ViewGroup rootView = (ViewGroup) dialog.findViewById(android.R.id.content).getParent();
             rootView.setBackgroundColor(RedditSettingsStyle.getBackgroundColor());
             LanguageDirection.apply(rootView);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                rootView.setOnApplyWindowInsetsListener((v, insets) -> {
-                    Insets statusInsets = insets.getInsets(WindowInsets.Type.statusBars());
-                    Insets navInsets = insets.getInsets(WindowInsets.Type.navigationBars());
-                    Insets cutoutInsets = insets.getInsets(WindowInsets.Type.displayCutout());
-
-                    v.setPadding(
-                            cutoutInsets.left,
-                            Math.max(statusInsets.top, cutoutInsets.top),
-                            cutoutInsets.right,
-                            navInsets.bottom
-                    );
-                    return insets;
-                });
-                rootView.requestApplyInsets();
-            }
+            addSystemBarsPadding(rootView);
 
             Toolbar toolbar = RedditSettingsStyle.createToolbar(
                     subPage.getContext(), NewIndicatorSpan.removeFrom(subPage.getTitle()), dialog::dismiss);

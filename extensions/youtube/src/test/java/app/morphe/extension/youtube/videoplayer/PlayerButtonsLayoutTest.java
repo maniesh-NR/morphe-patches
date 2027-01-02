@@ -120,4 +120,11 @@ public class PlayerButtonsLayoutTest {
             }
         }
     }
+    @Test
+    public void sideColumnFitsBetweenRowsAndScrollsWhenCrowded() {
+        assertEquals(96, PlayerButtonsLayout.columnHeight(2, 48, 50, 200));
+        assertEquals(150, PlayerButtonsLayout.columnHeight(10, 48, 50, 200));
+        assertEquals(0, PlayerButtonsLayout.columnHeight(10, 48, 200, 50));
+        assertEquals(0, PlayerButtonsLayout.columnHeight(0, 48, 50, 200));
+    }
 }

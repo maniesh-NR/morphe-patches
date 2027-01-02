@@ -37,7 +37,7 @@ private const val EXTENSION_ACTION_INTERFACE =
     $$"Lapp/morphe/extension/reddit/patches/QuickButtonsPatch$ActionBarAction;"
 private const val EXTENSION_LINK_LOADER_INTERFACE =
     $$"Lapp/morphe/extension/reddit/patches/QuickButtonsPatch$ShareSheetLinkLoader;"
-private const val EXTENSION_SHARE_ACTION_HANDLER_INTERFACE =
+internal const val EXTENSION_SHARE_ACTION_HANDLER_INTERFACE =
     $$"Lapp/morphe/extension/reddit/patches/QuickButtonsPatch$ShareActionHandler;"
 private const val EXTENSION_VIEW_MODEL_INTERFACE =
     $$"Lapp/morphe/extension/reddit/patches/QuickButtonsPatch$ShareSheetViewModel;"
@@ -70,11 +70,11 @@ val quickButtonsPatch = patch(
 ) {
     compatibleWith(COMPATIBILITY_REDDIT)
 
-    dependsOn(settingsPatch, versionCheckPatch, composePatch)
+    dependsOn(settingsPatch, versionCheckPatch, composePatch, feedPostMenuPatch)
 
     execute {
         if (!is_2026_40_0_or_greater) {
-            return@execute Logger.getLogger(this::class.java.name).warning(
+            return@execute Logger.getLogger(this::class.java.name).info(
                 "'Post quick buttons' does not work with Reddit 2026.39.0 and earlier"
             )
         }
@@ -85,10 +85,10 @@ val quickButtonsPatch = patch(
         if (!is_2026_44_0_or_greater) hookShareSheetSelection()
         hookShareSheetLinkLoader()
         if (is_2026_42_0_or_greater) hookShareSheetDownload() else hookShareSheetDownloadLegacy()
+        hookShareSheetScope()
         hookShareSheetViewModel()
+        hideShareSheet()
         hookFeedPostClick()
-        hookFeedPostMenu()
-        hookFeedPostMenuItems()
         hookPostDetail()
         if (is_2026_47_0_or_greater) hookPostActionState()
 
@@ -223,7 +223,7 @@ private fun hookActionBarIcons() = ActionBarButtonFingerprint.let {
             invoke-static { p0 }, $EXTENSION_CLASS->getIconName(Ljava/lang/Object;)Ljava/lang/String;
             move-result-object t2
             if-eqz t2, :keep_icon
-            invoke-static/range { p0 .. p0 }, $EXTENSION_CLASS->updateActionDescription(Ljava/lang/Object;)Ljava/lang/Object;
+            invoke-static { p0 }, $EXTENSION_CLASS->updateActionDescription(Ljava/lang/Object;)Ljava/lang/Object;
             move-result-object t0
             check-cast t0, $actionType
             move-object/from16 p0, t0
@@ -252,7 +252,7 @@ private fun hookShareSheetSelection() = ShareSheetSelectionFingerprint.let {
     it.method.addInstructionsAtControlFlowLabel(
         flagCheck.index,
         """
-            invoke-static/range { v$register .. v$register }, $EXTENSION_CLASS->useNewShareSheet(Z)Z
+            invoke-static { v$register }, $EXTENSION_CLASS->useNewShareSheet(Z)Z
             move-result v$register
         """
     )
@@ -320,6 +320,7 @@ private fun hookShareSheetDownload() = ShareActionDownloadMediaFingerprint.let {
  * so the Download action is run. Its path does not use the share trigger or the continuation.
  */
 private fun hookShareSheetDownloadLegacy() = ShareActionDownloadMediaLegacyFingerprint.let {
+    hookDownloadPermissionLegacy()
     val handleAction = it.method
     val downloadAction = ShareDownloadActionFingerprint.instructionMatches.first().fieldReference
 
@@ -349,14 +350,45 @@ private fun hookShareSheetViewModel() {
     val awardIdField = AwardItemIdFingerprint.instructionMatches[2].fieldReference
     val clickEventType = ActionItemClickedToStringFingerprint.classDef.type
 
+    val shareActionHandlerField =
+        ShareSheetEventHandlerConstructorFingerprint.instructionMatches.first().fieldReference
+    val argsField = ShareActionHandlerScopeConstructorFingerprint.instructionMatches.first().fieldReference
+    val dataField = ShareSheetArgsToStringFingerprint.instructionMatches.last().fieldReference
+    val postIdField = ShareablePostDataToStringFingerprint.instructionMatches.last().fieldReference
+
     ShareSheetViewModelConstructorFingerprint.let {
         val eventHandlerField = it.instructionMatches.first().fieldReference
 
         it.classDef.apply {
             addPatchInterface(
                 EXTENSION_VIEW_MODEL_INTERFACE,
+                "patch_start",
+                CompositionViewModelStateFingerprint.originalMethod
+            )
+
+            addPatchInterface(
+                EXTENSION_VIEW_MODEL_INTERFACE,
                 "patch_getEventHandler",
                 eventHandlerField
+            )
+
+            addPatchInterface(
+                EXTENSION_VIEW_MODEL_INTERFACE,
+                "patch_getPostId",
+                """
+                    iget-object v0, p0, $eventHandlerField
+                    iget-object v0, v0, $shareActionHandlerField
+                    iget-object v0, v0, $argsField
+                    iget-object v0, v0, $dataField
+                    instance-of v1, v0, ${postIdField.definingClass}
+                    if-eqz v1, :not_post
+                    check-cast v0, ${postIdField.definingClass}
+                    iget-object v0, v0, $postIdField
+                    return-object v0
+                    :not_post
+                    const/4 v0, 0x0
+                    return-object v0
+                """
             )
 
             fun addIdGetter(name: String, field: FieldReference) = addPatchInterface(
@@ -380,12 +412,6 @@ private fun hookShareSheetViewModel() {
                 buildClickItemSmali(clickEventType)
             )
         }
-
-        it.method.addInstruction(
-            it.instructionMatches.last().index,
-            "invoke-static { p0 }, $EXTENSION_CLASS->" +
-                "onShareSheetViewModel($EXTENSION_VIEW_MODEL_INTERFACE)V"
-        )
     }
 }
 

@@ -16,6 +16,7 @@ import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.validate
 import app.morphe.patches.shared.misc.settings.preference.ListPreference
 import app.morphe.patches.shared.misc.settings.preference.NonInteractivePreference
+import app.morphe.patches.shared.misc.settings.preference.SwitchPreference
 import app.morphe.patches.youtube.misc.extension.sharedExtensionPatch
 import app.morphe.patches.youtube.misc.playservice.is_21_30_or_greater
 import app.morphe.patches.youtube.misc.playservice.versionCheckPatch
@@ -47,6 +48,10 @@ internal val autoCaptionsPatch = patch(
             "morphe_auto_captions_style",
             tag = "app.morphe.extension.youtube.settings.preference.captions.CaptionVisibilityPreference",
         ))
+        settingsMenuCaptionGroup.addAll(listOf(
+            SwitchPreference("morphe_caption_channel_memory", summary = true),
+            captionChannelMemoryResetPreference("morphe_caption_channel_memory_reset"),
+        ))
 
         // Known languages use the audio accepted for playback, which is hooked in 21.30+.
         if (is_21_30_or_greater) {
@@ -55,7 +60,6 @@ internal val autoCaptionsPatch = patch(
                 "morphe_caption_known_audio_languages",
                 tag = "app.morphe.extension.youtube.settings.preference.captions.KnownCaptionLanguagesPreference",
                 selectable = true,
-                summaryKey = "morphe_caption_known_audio_languages_summary",
             ))
         }
 
@@ -76,7 +80,7 @@ internal val autoCaptionsPatch = patch(
                             dest.registerA == reason || op.opcode.setsWideRegister() && dest.registerA + 1 == reason
                         } }) { "Legacy caption reason overwritten before visibility gate" }
                     }
-                    "invoke-static { v$reason, v$register }, $EXTENSION_CLASS->disableAutoCaptions(IZ)Z"
+                    "invoke-static { p0, v$reason, v$register }, $EXTENSION_CLASS->disableAutoCaptions(${EXTENSION_SUBTITLE_MANAGER_INTERFACE}IZ)Z"
                 }
                 addInstructions(
                     index,
@@ -98,7 +102,7 @@ internal val autoCaptionsPatch = patch(
                 addInstructions(
                     index + 1,
                     """
-                        invoke-static { v$register }, $EXTENSION_CLASS->showForcedCaptions(Z)Z
+                        invoke-static { p0, v$register }, $EXTENSION_CLASS->showForcedCaptions(${EXTENSION_SUBTITLE_MANAGER_INTERFACE}Z)Z
                         move-result v$register
                     """
                 )
@@ -123,3 +127,12 @@ internal val autoCaptionsPatch = patch(
         }
     }
 }
+
+/**
+ * Forgets saved caption choices of channels. The key selects the choice.
+ */
+internal fun captionChannelMemoryResetPreference(key: String) = NonInteractivePreference(
+    key = key,
+    tag = "app.morphe.extension.youtube.settings.preference.captions.CaptionChannelMemoryResetPreference",
+    selectable = true,
+)

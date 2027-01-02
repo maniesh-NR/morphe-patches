@@ -27,6 +27,7 @@ import java.util.function.Consumer;
 import app.morphe.extension.shared.misc.MediaTime;
 import app.morphe.extension.shared.ui.ChoiceGroup;
 import app.morphe.extension.shared.ui.CustomDialog;
+import app.morphe.extension.shared.utils.ActivityUtils;
 
 /** One follow action resolves the catalog and its title. No rename or manual loading step. */
 final class FollowFlow {
@@ -63,11 +64,9 @@ final class FollowFlow {
         service = TrackerService.get(activity);
         sheet = new NativeSheet(activity, str("morphe_series_tracker_follow"));
         if (playlist.isEmpty()) {
-            link = new EditText(activity);
+            link = CustomDialog.createEditText(activity);
             link.setSingleLine();
             link.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-            link.setTextColor(HistoryUi.foreground());
-            link.setHintTextColor(HistoryUi.secondary());
             link.setHint(str("morphe_series_tracker_ui_playlist_link_or_id"));
             link.setContentDescription(
                     str("morphe_series_tracker_ui_playlist_link_or_id"));
@@ -104,8 +103,7 @@ final class FollowFlow {
     private boolean active() {
         return !finished
                 && sheet.dialog.isShowing()
-                && !activity.isFinishing()
-                && !activity.isDestroyed();
+                && ActivityUtils.isActive(activity);
     }
 
     private void follow() {

@@ -10,7 +10,6 @@ package app.morphe.extension.shared.spoof;
 
 import static app.morphe.extension.shared.StringRef.str;
 
-import android.net.Uri;
 import android.webkit.CookieManager;
 import android.webkit.WebStorage;
 
@@ -19,8 +18,6 @@ import androidx.annotation.Nullable;
 
 import java.io.IOException;
 import java.net.HttpURLConnection;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +27,8 @@ import java.util.regex.Pattern;
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.requests.Requester;
+import app.morphe.extension.shared.ui.SignInWebView;
+import app.morphe.extension.shared.utils.HashUtils;
 
 /**
  * Sign in of a web client: Mobile Web, or Web.
@@ -266,23 +265,17 @@ public final class WebsiteSignIn {
         final long seconds = System.currentTimeMillis() / 1000;
         StringBuilder authorization = new StringBuilder();
         try {
-            MessageDigest sha1 = MessageDigest.getInstance("SHA-1");
             for (String[] scheme : AUTHORIZATION_SCHEMES) {
                 String sid = getCookieValue(cookies, scheme[1]);
                 if (sid == null) {
                     continue;
                 }
                 String hashInput = userSessionId + " " + seconds + " " + sid + " " + origin;
-                byte[] digest = sha1.digest(hashInput.getBytes(StandardCharsets.UTF_8));
                 if (Utils.isNotEmpty(authorization)) {
                     authorization.append(' ');
                 }
-                authorization.append(scheme[0]).append(' ').append(seconds).append('_');
-                for (byte b : digest) {
-                    authorization.append(Character.forDigit((b >> 4) & 0xF, 16))
-                            .append(Character.forDigit(b & 0xF, 16));
-                }
-                authorization.append("_u");
+                authorization.append(scheme[0]).append(' ').append(seconds)
+                        .append('_').append(HashUtils.hashHex(HashUtils.SHA_1, hashInput)).append("_u");
             }
         } catch (Exception ex) {
             Logger.printException(() -> "getAuthorization failure", ex);
@@ -453,7 +446,7 @@ public final class WebsiteSignIn {
                 }
                 WebStorage webStorage = WebViewProfiles.getWebStorage(client);
                 for (String url : SIGN_IN_URLS) {
-                    removeCookies(cookieManager, url);
+                    SignInWebView.removeCookies(cookieManager, url);
                     webStorage.deleteOrigin(url);
                 }
                 cookieManager.flush();
@@ -461,38 +454,5 @@ public final class WebsiteSignIn {
                 Logger.printInfo(() -> "Could not remove the cookies", ex);
             }
         });
-    }
-
-    /**
-     * Removes the cookies sent to a url, without the cookies of other sites the app may have.
-     * Cookies cannot be removed by domain, so each one is replaced with an expired cookie.
-     */
-    private static void removeCookies(CookieManager cookieManager, String url) {
-        String cookies = cookieManager.getCookie(url);
-        if (cookies == null) {
-            return;
-        }
-        String host = Uri.parse(url).getHost();
-        for (String cookie : cookies.split(";")) {
-            final int separator = cookie.indexOf('=');
-            String name = (separator < 0 ? cookie : cookie.substring(0, separator)).trim();
-            if (name.isEmpty()) {
-                continue;
-            }
-            String expired = name + "=; Max-Age=0; Path=/; Secure";
-            // A cookie of the host and a cookie of its parent domains can have the same name.
-            cookieManager.setCookie(url, expired);
-            if (host != null && !name.startsWith("__Host-")) {
-                for (int dot = host.indexOf('.'); dot >= 0; dot = host.indexOf('.', dot + 1)) {
-                    String domain = host.substring(dot);
-                    if (domain.indexOf('.', 1) < 0) {
-                        // Not a top level domain.
-                        break;
-                    }
-                    cookieManager.setCookie(url, expired + "; Domain=" + domain);
-                }
-                cookieManager.setCookie(url, expired + "; Domain=" + host);
-            }
-        }
     }
 }

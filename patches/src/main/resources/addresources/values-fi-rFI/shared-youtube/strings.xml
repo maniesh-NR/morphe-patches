@@ -37,7 +37,14 @@ Second \"item\" text"</string>
   <string name="morphe_custom_branding_name_title">Sovelluksen nimi</string>
   <string name="morphe_custom_branding_name_ai_hint">Nimi, joka näytetään sovelluskuvakkeen alla käynnistimessä</string>
   <!-- layout.theme.baseThemePatch -->
-  <string name="morphe_theme_color_dark_title">Tumman teeman tausta</string>
+  <string name="morphe_theme_colors_title">Teeman värit</string>
+  <string name="morphe_theme_colors_summary">Sovelluksen tausta-, teksti- ja korostusvärit</string>
+  <string name="morphe_theme_colors_dark">Tumma teema</string>
+  <string name="morphe_theme_colors_light">Vaalea teema</string>
+  <string name="morphe_theme_colors_background">Tausta</string>
+  <string name="morphe_theme_colors_foreground">Tekstit ja kuvakkeet</string>
+  <string name="morphe_theme_colors_accent">Korostus</string>
+  <string name="morphe_theme_colors_system">Järjestelmän väri</string>
   <string name="morphe_theme_color_dark_entry_2">Täysin musta</string>
   <string name="morphe_theme_color_dark_entry_3">Material You (Puhdas musta)</string>
   <string name="morphe_theme_color_dark_entry_9">Klassinen YouTube</string>
@@ -47,8 +54,6 @@ Second \"item\" text"</string>
   <string name="morphe_theme_color_dark_entry_13">Tumma keltainen</string>
   <string name="morphe_theme_color_dark_entry_14">Tumma oranssi</string>
   <string name="morphe_theme_color_dark_entry_15">Tumma punainen</string>
-  <string name="morphe_theme_color_dark_custom_title">Mukautettu tumma tausta</string>
-  <string name="morphe_theme_color_dark_custom_summary">Aseta tumman teeman taustaväri</string>
   <string name="morphe_theme_color_entry_1">Sovelluksen oletus</string>
   <string name="morphe_theme_color_entry_4">Material You (Neutraali)</string>
   <string name="morphe_theme_color_entry_5">Material You (Pääväri)</string>
@@ -119,6 +124,8 @@ Vaihtaaksesi kuvakkeen kaikkialla, paikkaa uudelleen ja muuta 'Sovelluskuvake'-p
   <string name="morphe_spoof_video_streams_summary">"Korjaa toistoon liittyviä ongelmia useimmille käyttäjille pyytämällä yhteensopivaa videovirtaa.
 
 Jos olet YouTube Premium -käyttäjä, tämä asetus ei välttämättä ole tarpeen."</string>
+  <!-- 'Morphe MicroG stream spoofing' must use the same translation as morphe_microg_stream_spoofing_title -->
+  <string name="morphe_spoof_video_streams_unavailable_summary">Voit käyttää tätä ominaisuutta poistamalla käytöstä \'Morphe MicroG -virran spoofaus\'</string>
   <string name="morphe_spoof_video_streams_ai_hint">Korjaa videot, jotka eivät toimi, latautuvat jatkuvasti tai näyttävät toistovirheen tai ilmoituksen \"sisältö ei ole saatavilla\"</string>
   <string name="morphe_spoof_video_streams_no_clients_toast">Asiakasvirtoja ei voitu hakea</string>
   <!-- 'Default client' must use the same translation as morphe_spoof_video_streams_client_type_title -->
@@ -132,14 +139,14 @@ Asetetaanko %2$s oletusasiakkaaksi?"</string>
   <string name="morphe_spoof_video_streams_webview_dialog_title">Android System WebView</string>
   <string name="morphe_spoof_video_streams_webview_dialog_message_missing">"Android System WebView on poistettu käytöstä tai sitä ei ole asennettu.
 
-Videon toistaminen vaatii Android System WebView -sovelluksen. Ota se käyttöön ja päivitä se uusimpaan versioon.
+Videon toistaminen vaatii Android System WebView'n. Ota se käyttöön ja päivitä se uusimpaan versioon.
 
-Napauta OK avataksesi Android System WebView."</string>
+Napauta OK avataksesi Android System WebView'n"</string>
   <string name="morphe_spoof_video_streams_webview_dialog_message_outdated">"Android System WebView on vanhentunut (versio %s).
 
-Videon toisto ei välttämättä onnistu, ennen kuin Android System WebView on päivitetty uusimpaan versioon.
+Videon toisto voi epäonnistua, kunnes Android System WebView päivitetään uusimpaan versioon.
 
-Napauta OK avataksesi Android System WebView."</string>
+Napauta OK avataksesi Android System WebView'n"</string>
   <string name="morphe_spoof_video_streams_webview_toast_not_installed">Android System WebView ei ole asennettu. Asenna se korjataksesi videon toiston</string>
   <!-- 'Spoof video streams' must use the same translation as morphe_spoof_video_streams_title.
          "Sign in to Android VR" must use the same translation as morphe_spoof_video_streams_sign_in_android_vr_about_title -->
@@ -161,43 +168,44 @@ Virhe voi pysäyttää näiden asiakasohjelmien videovirrat"</string>
   <string name="morphe_spoof_video_streams_website_scriptlets_hint">"// Suoritetaan kerran jokaisella sivulla, kun sivu alkaa latautua, ennen sivun soitinta
 // Virhe näytetään ilmoituksessa. Käynnistä sovellus uudelleen muutoksen jälkeen
 
-// Set a value before the player of the page reads it
+// Aseta arvo ennen kuin sivun soitin lukee sen
 Object.defineProperty(window, 'exampleFlag', { value: false });
 
-// Wrap a function of the page, such as its network requests
+// Kääri sivun funktio, kuten sen verkkopyynnöt
 const pageFetch = window.fetch;
 window.fetch = function (input, init) {
   return pageFetch.apply(this, arguments);
 };
 
-// Change the data the page reads
+// Muuta dataa, jonka sivu lukee
 const parse = JSON.parse;
 JSON.parse = function (text, reviver) {
   return parse.apply(this, arguments);
 };
 
-// Run code once the page is loaded. console.error is shown in the debug log
+// Suorita koodi, kun sivu on latautunut. console.error näytetään virheenkorjauslokissa
 document.addEventListener('DOMContentLoaded', () =&gt; {
   console.error(document.title);
 });"</string>
   <string name="morphe_spoof_video_streams_website_scriptlets_failed">Verkkosivun skriptileikkeiden suoritus epäonnistui: %s</string>
+  <string name="morphe_spoof_video_streams_website_unusual_traffic">Google esti verkkosivuklientin sivun epätavallisen liikenteen vuoksi (google.com/sorry). Tämä ei ole YouTuben bottitarkistus. Käytetään toista klienttia</string>
   <!-- Ensure this translation matches the translation of morphe_spoof_video_streams_no_clients_suggest_vr_toast -->
   <string name="morphe_spoof_video_streams_sign_in_android_vr_about_title">\'Android VR\' -kirjautuminen</string>
   <string name="morphe_spoof_video_streams_sign_in_android_vr_about_summary">\'Android VR\' vaatii erillisen kirjautumisen. Napauta tästä jatkaaksesi</string>
   <string name="morphe_spoof_video_streams_sign_in_android_vr_about_summary_signed_in">Kirjautuneena \'Android VR\' -tilaan</string>
   <!-- "Default client" must be the same translated text as morphe_spoof_video_streams_client_type_title -->
   <string name="morphe_spoof_video_streams_sign_in_android_vr_about_summary_disabled_generic">Käyttääksesi tätä ominaisuutta, muuta \"Oletusasiakasohjelma\" muotoon \"Android VR\"</string>
-  <!-- "Sign in to Google apps" must be the same translated text as morphe_gms_core_remote_auth_title -->
-  <string name="morphe_spoof_video_streams_sign_in_android_vr_about_summary_disabled_remote">"MicroG-RE:n hallitsema
+  <!-- "Sign in to Google apps" must be the same translated text as morphe_microg_remote_auth_title -->
+  <string name="morphe_spoof_video_streams_sign_in_android_vr_about_summary_disabled_remote">"MicroG:n hallitsema
 
-Käyttääksesi vanhaa kirjautumisprosessia, poista \"Kirjaudu Google-sovelluksiin\" käytöstä"</string>
+Käyttääksesi vanhaa kirjautumisprosessia, poista käytöstä \"Kirjaudu Google-sovelluksiin\""</string>
   <string name="morphe_spoof_video_streams_sign_in_android_vr_dialog_title">Kirjaudu Android VR -tilaan</string>
   <string name="morphe_spoof_video_streams_sign_in_android_vr_dialog_not_signed_in_message">"Kirjautuminen Android VR -tilaan voi korjata toisto-ongelmia joillakin käyttäjillä
 
 Kirjaudu sisään painamalla alta Jatka-painiketta"</string>
   <string name="morphe_spoof_video_streams_sign_in_android_vr_dialog_reset">Kirjaudu ulos</string>
   <string name="morphe_spoof_video_streams_sign_in_android_vr_activation_code_dialog_title">Ohjeet</string>
-  <!-- "Open website" must use the same translation as gms_core_dialog_open_website_text -->
+  <!-- "Open website" must use the same translation as microg_dialog_open_website_text -->
   <string name="morphe_spoof_video_streams_sign_in_android_vr_activation_code_dialog_message">"Aktivointikoodi: %s
 
 1. Napauta alta ”Avaa verkkosivusto” avataksesi ”Yhdistä laite” -sivun
@@ -250,9 +258,12 @@ Kirjautuaksesi paina alla olevaa Jatka-painiketta"</string>
   <string name="morphe_hide_notification_media_prev_next_summary">Piilottaa Edellinen- ja seuraava-painikkeet mediailmoituksessa, lukitusnäytössä ja kuulokkeiden säätimissä.</string>
   <string name="morphe_disable_notification_media_seekbar_title">Poista kelauspalkki käytöstä</string>
   <string name="morphe_disable_notification_media_seekbar_summary">Estää kelauspalkin vetämisen lukitusnäytössä ja ilmoituspaneelissa.</string>
-  <string name="morphe_seek_notification_media_prev_next_title">Haku edellisen &amp; seuraavan painikkeilla</string>
-  <string name="morphe_seek_notification_media_prev_next_ai_hint">Aseta ilmoitus- ja lukitusnäytön painikkeet kelamaan eteen- ja taaksepäin kappaleiden vaihtamisen sijaan</string>
-  <string name="morphe_seek_notification_media_prev_next_summary">Muuttaa mediatilailmoituksen, lukitusnäytön ja kuulokkeiden ohjaimia hakuun videoiden vaihtamisen sijaan</string>
+  <string name="morphe_notification_media_prev_next_title">Edellinen &amp; Seuraava -painikkeet</string>
+  <string name="morphe_notification_media_prev_next_ai_hint">Ilmoituksen ja lukitusnäytön painikkeet siirtävät eteenpäin ja taaksepäin raidan vaihtamisen sijaan</string>
+  <string name="morphe_notification_media_prev_next_summary">Median ilmoituksen, lukitusnäytön ja kuulokkeiden ohjaimille</string>
+  <string name="morphe_notification_media_prev_next_entry_change_video">Vaihda videoita</string>
+  <string name="morphe_notification_media_prev_next_entry_seek">Kelaus taaksepäin ja eteenpäin</string>
+  <string name="morphe_notification_media_prev_next_entry_hide">Piilota</string>
   <string name="morphe_seek_notification_media_rewind_length_title">Kelauksen pituus</string>
   <string name="morphe_seek_notification_media_rewind_length_summary">Sekuntimäärä, jolla kelataan taaksepäin Edellinen-painikkeella</string>
   <string name="morphe_seek_notification_media_fast_forward_length_title">Kelauksen pituus eteenpäin</string>
@@ -266,9 +277,13 @@ Kirjautuaksesi paina alla olevaa Jatka-painiketta"</string>
   <string name="morphe_prioritize_video_quality_dialog">Jos tämä asetus on pois päältä, vanhemmissa videoissa ei välttämättä näy videon laatuasetuksia</string>
   <!-- misc.audio.drc.disableDRCAudioPatch  -->
   <string name="morphe_disable_drc_audio_stream_title">Poista DRC-ääni käytöstä</string>
-  <string name="morphe_disable_drc_audio_stream_summary">Toistaa alkuperäinen ääni version sijaan, jossa on pakattu dynaaminen alue</string>
+  <string name="morphe_disable_drc_audio_stream_summary">Toistaa alkuperäisen äänen version sijaan, jossa on pakattu dynaaminen alue</string>
   <string name="morphe_disable_loudness_normalization_title">Poista voimakkuuden normalisointi käytöstä</string>
   <string name="morphe_disable_loudness_normalization_summary">Toistaa kovan äänen alkuperäisellä voimakkuudella sen sijaan, että se lasketaan standarditasolle</string>
+  <!-- misc.audio.focus.ignoreAudioFocusPatch -->
+  <string name="morphe_ignore_audio_focus_title">Kuuntele muun äänen kanssa</string>
+  <string name="morphe_ignore_audio_focus_ai_hint">Sekoita ääni musiikin, pelien, podcastien tai toisen sovelluksen striimin kanssa niin, ettei kumpikaan taukoile toisen vuoksi</string>
+  <string name="morphe_ignore_audio_focus_summary">Toistaa samanaikaisesti muiden äänen toistavien tai tallentavien sovellusten kanssa. Toisto ei myöskään keskeydy puheluiden tai hälytysten vuoksi</string>
   <!-- misc.audio.tracks.forceOriginalAudioPatch -->
   <string name="morphe_force_original_audio_title">Pakota alkuperäinen äänen kieli</string>
   <string name="morphe_force_original_audio_summary">Toistaa aina videon alkuperäisen ääniraidan dubatun version sijaan</string>
@@ -294,10 +309,10 @@ Kirjautuaksesi paina alla olevaa Jatka-painiketta"</string>
   <string name="morphe_video_effects_custom_error_message">"Videot näytetään ilman efektiä, kunnes koodi on korjattu. Anna tämä virhe tekoälylle, joka kirjoitti koodin:
 
 %s"</string>
-  <string name="morphe_video_effects_custom_cut_off_message">"Kood päättyy funktion tai kommentin sisällä, joten se on todennäköisesti katkennut kopioinnin tai liittämisen aikana. Liitetty teksti voi katketa %s merkin kohdalla.
+  <string name="morphe_video_effects_custom_cut_off_message">"Koodi päättyy funktion tai kommentin sisälle, joten se on todennäköisesti katkennut kopioinnin tai liittämisen aikana. Liitetty teksti voi katketa %s merkin kohdalla.
 
-Pyydä tekoälyä lyhyemmästä koodista tai liitä koodi osissa."</string>
-  <string name="morphe_video_effects_custom_copy_error">Kopiointivirhe</string>
+Pyydä tekoälyltä lyhyempää koodia tai liitä koodi osissa"</string>
+  <string name="morphe_video_effects_custom_copy_error">Kopioi virhe</string>
   <string name="morphe_video_effects_custom_save_anyway">Tallenna silti</string>
   <string name="morphe_video_effects_custom_delete_title">Poistetaanko efekti?</string>
   <string name="morphe_video_effects_custom_delete_message">%s poistetaan</string>
@@ -362,38 +377,29 @@ Tämä kirjaa kuitenkin myös joitakin käyttäjätietoja, kuten IP-osoitteesi"<
   <!-- interaction.dialog.removeViewerDiscretionDialogPatch -->
   <string name="morphe_remove_viewer_discretion_dialog_title">Poista katsojan harkintaa koskeva valintaikkuna</string>
   <string name="morphe_remove_viewer_discretion_dialog_summary">Tämä ei ohita ikärajoitusta. Se vain hyväksyy sen automaattisesti</string>
-  <!-- misc.potoken.poTokenProviderPatch -->
-  <string name="morphe_potoken_provider_screen_title">PoToken-palveluntarjoaja</string>
-  <string name="morphe_potoken_provider_screen_summary">Määritä PoToken-palveluntarjoaja estääksesi toisto-ongelmat</string>
-  <string name="morphe_external_potoken_provider_title">Ulkoinen PoToken-palveluntarjoaja</string>
-  <string name="morphe_external_potoken_provider_summary">"Korjaa toistoon liittyviä ongelmia käyttämällä ulkoista PoToken-louhijaa (Kokeellinen)
-
-Jos olet YouTube Premium -käyttäjä, tämä asetus ei välttämättä ole tarpeen"</string>
-  <!-- "Fixes playback issues using an external PoToken minter (Experimental)" should use the same wording as morphe_external_potoken_provider_summary
-         'Spoof video streams' must use the same translation as morphe_spoof_video_streams_title -->
-  <string name="morphe_external_potoken_provider_unavailable_summary">"Korjaa toistoon liittyviä ongelmia käyttämällä ulkoista PoToken-louhijaa (kokeellinen)
-
-Jos haluat käyttää tätä ominaisuutta, ota pois käytöstä 'Spoof video streams' -asetus"</string>
-  <string name="morphe_external_potoken_provider_user_dialog_message">Jos se ei toimi, yritä pakottaa MicroG sulkeutumaan</string>
-  <string name="morphe_external_potoken_provider_settings_summary">Avaa PotHelper-asetukset</string>
-  <string name="morphe_external_potoken_provider_about_summary">"Tämä ominaisuus on tällä hetkellä kehitteillä eikä se välttämättä toimi
-
-Napauta tästä ladataksesi PotHelperin"</string>
-  <string name="morphe_external_potoken_provider_expired_dialog_title">PotHelper ei enää toimi</string>
+  <!-- misc.spoof.microGStreamSpoofingPatch -->
+  <string name="morphe_microg_stream_spoofing_title">Morphe MicroG -virran spoofaus</string>
+  <string name="morphe_microg_stream_spoofing_entry_1">Pois käytöstä</string>
+  <string name="morphe_microg_stream_spoofing_entry_2">Morphe MicroG paikallinen spoofaus (suositeltu)</string>
+  <string name="morphe_microg_stream_spoofing_entry_3">Morphe MicroG API-spoofaus</string>
+  <string name="morphe_microg_stream_spoofing_unsupported_toast">Päivitä MicroG. Asennettu versio ei tue virran spoofausta</string>
+  <string name="morphe_microg_stream_spoofing_dialog_title">Morphe MicroG -virran spoofaus ei toimi</string>
   <!-- 'Spoof video streams' must use the same translation as morphe_spoof_video_streams_title -->
-  <string name="morphe_external_potoken_provider_expired_dialog_message">"Tähän PotHelper-versioon sisäänrakennettu tunnus ei enää toimi
+  <string name="morphe_microg_stream_spoofing_dialog_message">"Morphe MicroG ei saanut tarvittavia tietoja videoiden toistamiseen
 
-Ota 'Naamioi videovirrat' käyttöön korjataksesi toiston"</string>
-  <string name="morphe_external_potoken_provider_expired_dialog_turn_on">Ota käyttöön</string>
+Kytke 'Spoofaa videovirrat' päälle korjataksesi toiston"</string>
+  <string name="morphe_microg_stream_spoofing_dialog_turn_on">Kytke päälle</string>
   <!-- misc.spoof.appversion.spoofAppVersionPatch -->
   <string name="morphe_spoof_app_version_title">Sovellusversio naamioidaan</string>
   <string name="morphe_spoof_app_version_ai_hint">Palauta sovelluksen vanhempi ulkoasu ja asettelu</string>
   <string name="morphe_spoof_app_version_summary">Huijaa palvelinta luulemaan, että käytät vanhempaa sovellusversiota palauttaaksesi vanhat käyttöliittymäelementit.</string>
-  <string name="morphe_spoof_app_version_user_dialog_message">"Sovelluksen versio huijataan vanhemmaksi versioksi.
+  <string name="morphe_spoof_app_version_user_dialog_message">"Sovelluksen versio väärennetään vanhempaan versioon.
 
-Tämä muuttaa sovelluksen ulkoasua ja ominaisuuksia, mutta tuntemattomia sivuvaikutuksia voi ilmetä.
+Tämä muuttaa sovelluksen ulkoasua ja ominaisuuksia, mutta sovelluksessa voi esiintyä bugeja ja muita toimintahäiriöitä.
 
-Jos myöhemmin poistetaan käytöstä, on suositeltavaa tyhjentää sovelluksen tiedot käyttöliittymävian välttämiseksi"</string>
+Tämän ominaisuuden käyttämisen sijaan suositellaan vahvasti käyttämään Morphe Managerin asiantuntijatilaa ja paikkaamaan sovelluksen vanhempi tuettu versio.
+
+Jos ominaisuus myöhemmin kytketään pois päältä, suositellaan tyhjentämään sovelluksen tiedot käyttöliittymävirheiden estämiseksi"</string>
   <string name="morphe_spoof_app_version_target_title">Naamioitava kohdeversio</string>
   <!-- misc.framerate.baseAppRefreshRatePatch -->
   <string name="morphe_app_refresh_rate_title">Sovelluksen virkistystaajuus</string>
@@ -412,11 +418,15 @@ Jos myöhemmin poistetaan käytöstä, on suositeltavaa tyhjentää sovelluksen 
   <string name="morphe_custom_font_file_summary">Valitse TTF- tai OTF-fonttitiedosto</string>
   <string name="morphe_custom_font_file_invalid">Valittu tiedosto ei ole TTF- eikä OTF-fontti</string>
   <string name="morphe_custom_font_failed_to_load">Mukautettua fonttia ei voitu ladata, ja se on poistettu käytöstä</string>
+  <!-- layout.liquidglass.baseLiquidGlassPatch -->
+  <string name="morphe_glass_style_title">Lasityyli</string>
+  <string name="morphe_glass_style_summary">Huurtunut lasi sumentaa sen takana olevan, nestelasi taittaa sitä myös. Pois kytkee lasiefektin kaikkialta, riippumatta siitä, mikä on valittu alla</string>
+  <string name="morphe_glass_style_entry_frosted">Huurtunut</string>
+  <string name="morphe_glass_style_entry_liquid">Nestemäinen</string>
   <!-- layout.glassmenus.glassMenusPatch -->
-  <string name="morphe_glass_menus_screen_title">Lasivalikot</string>
-  <string name="morphe_glass_menus_screen_summary">Valikot himmeänä lasina niiden takana olevan sumennetun sisällön päällä</string>
+  <string name="morphe_glass_menus_screen_title">Valikot</string>
   <string name="morphe_glass_menus_title">Ota käyttöön lasivalikot</string>
-  <string name="morphe_glass_menus_summary">Näyttää valikot ja alareunan paneelit huurinaalisina, jolloin niiden takana oleva sisältö on sumennettu</string>
+  <string name="morphe_glass_menus_summary">Näyttää valikot ja alavalikot lasimaisina, jolloin niiden takana oleva sisältö on sumennettu</string>
   <string name="morphe_glass_menus_opacity_summary">Kuinka paljon valikko peittää sumennetun sisällön (0 on kirkas, 100 on peittävä)</string>
   <string name="morphe_glass_menus_blur_title">Sumennus</string>
   <string name="morphe_glass_menus_blur_summary">Kuinka paljon valikon takana oleva sisältö on sumennettu</string>
@@ -448,7 +458,7 @@ Katsomasi videon tunnus lähetetään Return YouTube Dislike -rajapintaan, ja ty
   <string name="morphe_ryd_statistics_getFetchCallResponseTimeMax_title">API-vastausajan maksimi</string>
   <string name="morphe_ryd_statistics_getFetchCallResponseTimeLast_title">API-vastausaika, viimeisin media</string>
   <string name="morphe_ryd_statistics_getFetchCallResponseTimeLast_rate_limit_summary">Ei-tykkäykset eivät ole tilapäisesti käytettävissä – asiakkaan API-nopeusrajoitus on voimassa</string>
-  <string name="morphe_ryd_statistics_getFetchCallCount_title">API noutaa äänet, puhelujen määrä</string>
+  <string name="morphe_ryd_statistics_getFetchCallCount_title">API noutaa äänet, kutsujen määrä</string>
   <string name="morphe_ryd_statistics_getFetchCallCount_zero_summary">Verkkokutsuja ei ole tehty</string>
   <string name="morphe_ryd_statistics_getFetchCallCount_non_zero_summary">%s verkkokutsua tehty</string>
   <string name="morphe_ryd_statistics_getFetchCallNumberOfFailures_title">API noutaa äänet, aikakatkaisujen määrä</string>
@@ -456,7 +466,7 @@ Katsomasi videon tunnus lähetetään Return YouTube Dislike -rajapintaan, ja ty
   <string name="morphe_ryd_statistics_getFetchCallNumberOfFailures_non_zero_summary">%s verkkokutsua ajautui aikakatkaisuun</string>
   <string name="morphe_ryd_statistics_getNumberOfRateLimitRequestsEncountered_title">Asiakkaan API-nopeusrajoitukset</string>
   <string name="morphe_ryd_statistics_getNumberOfRateLimitRequestsEncountered_zero_summary">Asiakkaan nopeusrajoituksia ei havaittu</string>
-  <string name="morphe_ryd_statistics_getNumberOfRateLimitRequestsEncountered_non_zero_summary">Asiakkaan nopeusrajoitus kohtattu %s kertaa</string>
+  <string name="morphe_ryd_statistics_getNumberOfRateLimitRequestsEncountered_non_zero_summary">Asiakkaan nopeusrajoitus kohdattu %s kertaa</string>
   <string name="morphe_ryd_statistics_millisecond_text">%s millisekuntia</string>
   <string name="morphe_navigation_bar_screen_summary">Valitse, mitkä painikkeet näkyvät alanavigointipalkissa</string>
   <string name="morphe_toolbar_screen_title">Työkalupalkki</string>
@@ -501,8 +511,16 @@ Katsomasi videon tunnus lähetetään Return YouTube Dislike -rajapintaan, ja ty
   <string name="morphe_flyout_menu_screen_title">Ponnahdusvalikko</string>
   <string name="morphe_miniplayer_screen_title">Minisoitin</string>
   <string name="morphe_appearance_title">Ulkoasu</string>
+  <string name="morphe_buttons_category_title">Painikkeet</string>
+  <string name="morphe_glass_category_title">Lasi</string>
+  <string name="morphe_glass_places_category_title">Missä sitä käytetään</string>
+  <string name="morphe_glass_screen_summary">Navigointipalkin, minisoittimen, valikoiden ja sovelluksen muiden osien lasiefekti</string>
   <string name="morphe_cancel">Peruuta</string>
   <string name="morphe_comments_screen_summary">Valitse, mitkä komponentit näkyvät kommenttiosiossa</string>
+  <string name="morphe_comment_translate_title">Käännä kommentit</string>
+  <string name="morphe_comment_translate_summary">Kääntää kommentit, kun ne ovat näytöllä</string>
+  <string name="morphe_comment_translate_style_title">Käännöstyyli</string>
+  <string name="morphe_comment_translate_style_original_and_translated">Alkuperäinen (käännetty)</string>
   <string name="morphe_copy_code">Kopioi koodi</string>
   <string name="morphe_corner_radius_title">Kulman pyöristys</string>
   <string name="morphe_do_not_show_again">Älä näytä uudelleen</string>
@@ -543,7 +561,9 @@ Katsomasi videon tunnus lähetetään Return YouTube Dislike -rajapintaan, ja ty
   <string name="morphe_private_user_id_title">Yksityinen UserID:si</string>
   <string name="morphe_rename">Nimeä uudelleen</string>
   <string name="morphe_show_settings_button_title">Näytä Asetukset-painike</string>
-  <string name="morphe_show_settings_button_type_title">Asetusten painikkeen toiminto</string>
+  <string name="morphe_settings_button_entry_off">Pois</string>
+  <string name="morphe_settings_button_entry_morphe">Napautus avaa Morphe-asetukset, pitkä painallus avaa sovelluksen asetukset</string>
+  <string name="morphe_settings_button_entry_app">Napautus avaa sovelluksen asetukset, pitkä painallus avaa Morphe-asetukset</string>
   <string name="morphe_show_video_effect_menu_title">Näytä videotehostevalikko</string>
   <string name="morphe_submit">Lähetä</string>
   <string name="morphe_time_adjustment_step_title">Ajan säätöaskel</string>
@@ -571,7 +591,9 @@ Katsomasi videon tunnus lähetetään Return YouTube Dislike -rajapintaan, ja ty
   <string name="morphe_discord_rpc_account_log_out">Kirjaudu ulos</string>
   <string name="morphe_discord_rpc_account_logged_out_toast">Kirjauduttu ulos</string>
   <string name="morphe_discord_rpc_activity_name_title">Aktiviteetin nimi</string>
+  <string name="morphe_discord_rpc_activity_name_entry_custom">Mukautettu</string>
   <string name="morphe_discord_rpc_button_label_title">Painikkeen teksti</string>
+  <string name="morphe_discord_rpc_custom_activity_name_title">Mukautettu toiminnan nimi</string>
   <string name="morphe_discord_rpc_details_template_title">Ensimmäinen rivi</string>
   <string name="morphe_discord_rpc_display_category_title">Näyttö</string>
   <string name="morphe_discord_rpc_hide_when_paused_title">Piilota tauon aikana</string>

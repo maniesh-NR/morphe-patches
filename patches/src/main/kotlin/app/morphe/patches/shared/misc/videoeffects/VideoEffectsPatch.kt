@@ -40,12 +40,14 @@ private const val EXTENSION_VIDEO_RENDERER_INTERFACE =
 
 /**
  * @param targetCompatible If the app version has the video renderer with the passthrough shader.
+ * @param hasGlSurfaceViewType If the app version can draw videos on a GL surface view.
  * @param hookVideoId Adds a call to a method with the id of the video that is playing.
  */
 internal fun videoEffectsPatch(
     description: String,
     block: PatchDefinition.() -> Unit,
     targetCompatible: PatchDefinition.() -> Boolean = { true },
+    hasGlSurfaceViewType: () -> Boolean = { true },
     preferenceScreen: BasePreferenceScreen.PreferenceContainer,
     hookVideoId: (methodDescriptor: String) -> Unit,
     executeBlock: PatchDefinition.() -> Unit = {},
@@ -57,7 +59,7 @@ internal fun videoEffectsPatch(
 
     execute {
         if (!targetCompatible()) {
-            return@execute Logger.getLogger(this::class.java.name).warning(
+            return@execute Logger.getLogger(this::class.java.name).info(
                 "'Video effects' does not support older legacy app targets."
             )
         }
@@ -178,6 +180,33 @@ internal fun videoEffectsPatch(
             )
         }
 
+        // The video is zoomed for a moment if the size of the surface changes with the video quality.
+        VideoSizeFingerprint.let {
+            it.method.apply {
+                // Last call first, so the index of the first one stays the same.
+                listOf(
+                    it.instructionMatches[5].index to "",
+                    it.instructionMatches[1].index to
+                            "invoke-static { %s, %s }, $EXTENSION_CLASS->setVideoSize(II)V"
+                ).forEach { (index, setVideoSize) ->
+                    val instruction = getInstruction<FiveRegisterInstruction>(index)
+                    val widthRegister = "v${instruction.registerD}"
+                    val heightRegister = "v${instruction.registerE}"
+
+                    addInstructions(
+                        index,
+                        """
+                            ${setVideoSize.format(widthRegister, heightRegister)}
+                            invoke-static { }, $EXTENSION_CLASS->getSurfaceWidth()I
+                            move-result $widthRegister
+                            invoke-static { }, $EXTENSION_CLASS->getSurfaceHeight()I
+                            move-result $heightRegister
+                        """
+                    )
+                }
+            }
+        }
+
         EglChooseConfigFingerprint.let {
             it.method.apply {
                 val index = it.instructionMatches.first().index
@@ -215,9 +244,11 @@ internal fun videoEffectsPatch(
 
             // A/B tests can draw the videos of hardware decoders on a GL or dual surface view.
             // Software decoders pick their view in another method.
-            val enumMatches = VideoViewTypeEnumFingerprint.instructionMatches
-            listOf(enumMatches[1], enumMatches[3]).forEach { enumMatch ->
-                val viewType = enumMatch.fieldReference
+            buildList {
+                if (hasGlSurfaceViewType()) add(VideoViewTypeGlSurfaceFingerprint)
+                add(VideoViewTypeDualSurfaceFingerprint)
+            }.forEach { viewTypeFingerprint ->
+                val viewType = viewTypeFingerprint.instructionMatches.last().fieldReference
 
                 it.method.apply {
                     findInstructionIndicesReversedOrThrow(

@@ -61,6 +61,7 @@ import app.morphe.extension.youtube.patches.utils.requests.ChannelSearchRequest.
 import app.morphe.extension.youtube.patches.utils.requests.ChannelSearchRequest.ChannelSearchResult;
 import app.morphe.extension.youtube.patches.utils.requests.VideoDetailsRequest;
 import app.morphe.extension.youtube.settings.Settings;
+import app.morphe.extension.youtube.shared.ChannelIds;
 
 @SuppressWarnings("unused")
 public final class ChannelSearchPatch {
@@ -135,7 +136,7 @@ public final class ChannelSearchPatch {
                 }
                 case MOST_VIEWED, LEAST_VIEWED -> {
                     VideoDetailsRequest.VideoDetails details = VideoDetailsRequest.get(result.videoId);
-                    if (details != null) return details.viewCount;
+                    if (details != null && details.viewCount >= 0) return details.viewCount;
                     if (result.viewCount >= 0) return result.viewCount;
                     // The exact view count can be missing, such as when too many were fetched.
                     return uploads.roundedViewCounts.get(result.videoId);
@@ -203,8 +204,6 @@ public final class ChannelSearchPatch {
      */
     private static ResultMode lastResultMode = ResultMode.VIDEOS;
 
-    private static final int CHANNEL_ID_LENGTH = 24;
-
     private static final int POST_THUMBNAIL_SIZE = Dim.dp(68);
 
     /**
@@ -258,7 +257,7 @@ public final class ChannelSearchPatch {
             View button = channelSearchButtonRef.get();
             View originalParent = searchButtonParentRef.get();
             ImageView originalIcon = searchButtonViewRef.get();
-            final boolean visible = Settings.CHANNEL_SEARCH.get() && isChannelId(currentBrowseId);
+            final boolean visible = Settings.CHANNEL_SEARCH.get() && ChannelIds.isChannelId(currentBrowseId);
 
             View toolbarItem = originalParent;
             ViewGroup toolbar = null;
@@ -314,7 +313,7 @@ public final class ChannelSearchPatch {
             channelButton.setOnClickListener(view -> {
                 String channelId = currentBrowseId;
                 Activity activity = Utils.getActivity();
-                if (activity != null && isChannelId(channelId)) {
+                if (activity != null && ChannelIds.isChannelId(channelId)) {
                     SearchDialog.show(activity, str("morphe_channel_search_hint"),
                             query -> searchInChannel(activity, channelId, query));
                 }
@@ -460,13 +459,20 @@ public final class ChannelSearchPatch {
 
             // Each video needs a request of its own, so these are only made for the search
             // results whose description is searched, and whose exact view count or length is not known.
-            final boolean searchesDescriptions = uploadsComplete && titleMatches().isEmpty();
-            List<String> videoIds = new ArrayList<>();
-            for (ChannelSearchResult result : searchesDescriptions ? lastResponse.results : allResults()) {
+            Set<String> videoIds = new HashSet<>();
+            if (uploadsComplete) {
+                for (ChannelSearchResult result : lastResponse.results) {
+                    if (!ChannelUploadsRequest.matches(result.title, query)) {
+                        videoIds.add(result.videoId);
+                    }
+                }
+            }
+            List<ChannelSearchResult> allResults = matchingResults();
+            allResults.addAll(lastResponse.results);
+            for (ChannelSearchResult result : allResults) {
                 // The view count sorts need the exact view count of every result,
                 // and the length sorts the length of every result.
-                if (searchesDescriptions
-                        || ((activeSort == SortOption.MOST_VIEWED || activeSort == SortOption.LEAST_VIEWED)
+                if (((activeSort == SortOption.MOST_VIEWED || activeSort == SortOption.LEAST_VIEWED)
                                 && result.viewCount < 0)
                         || ((activeSort == SortOption.SHORTEST || activeSort == SortOption.LONGEST)
                                 && result.lengthSeconds <= 0)) {
@@ -488,25 +494,28 @@ public final class ChannelSearchPatch {
 
         /**
          * The search finds a different part of the matching videos every time, and pads them
-         * with other videos of the channel. So sorts other than relevance show the uploads whose
-         * title has the search, and only fall back to the search results whose description
-         * or tags have it if no title does.
+         * with other videos of the channel. So sorts other than relevance show first the uploads whose
+         * title has the search, and the search results whose description or tags have it.
+         * The rest of the search results are shown after them.
          *
-         * @return The results to sort.
+         * @return The results to sort that are shown first.
          */
-        private List<ChannelSearchResult> allResults() {
+        private List<ChannelSearchResult> matchingResults() {
+            assert lastResponse != null;
             if (activeSort == SortOption.RELEVANCE) {
-                assert lastResponse != null;
                 return new ArrayList<>(lastResponse.results);
             }
 
             List<ChannelSearchResult> results = titleMatches();
-            if (results.isEmpty() && uploadsComplete) {
-                assert lastResponse != null;
-                for (ChannelSearchResult result : lastResponse.results) {
-                    if (descriptionMatches(result)) {
-                        results.add(result);
-                    }
+            Set<String> videoIds = new HashSet<>(2 * results.size());
+            for (ChannelSearchResult result : results) {
+                videoIds.add(result.videoId);
+            }
+            for (ChannelSearchResult result : lastResponse.results) {
+                VideoDetailsRequest.VideoDetails details = VideoDetailsRequest.get(result.videoId);
+                if (details != null && ChannelUploadsRequest.matches(details.text, query)
+                        && videoIds.add(result.videoId)) {
+                    results.add(result);
                 }
             }
             return results;
@@ -526,15 +535,6 @@ public final class ChannelSearchPatch {
                 }
             }
             return results;
-        }
-
-        private boolean descriptionMatches(ChannelSearchResult result) {
-            VideoDetailsRequest.VideoDetails details = VideoDetailsRequest.get(result.videoId);
-            if (details == null) {
-                // Kept until the details tell, unless they could not be fetched.
-                return pendingDetailFetches > 0;
-            }
-            return ChannelUploadsRequest.matches(details.text, query);
         }
 
         /**
@@ -564,13 +564,21 @@ public final class ChannelSearchPatch {
             sortLoadingView.setVisibility(loading && activeSort != SortOption.RELEVANCE
                     ? View.VISIBLE : View.INVISIBLE);
 
-            List<ChannelSearchResult> sorted = activeSort.sort(allResults(), uploads);
-            if (sorted.isEmpty()) {
-                sheet.showState(loading ? null : str("morphe_channel_search_no_results"));
-                return;
+            List<ChannelSearchResult> results = activeSort.sort(matchingResults(), uploads);
+            Set<String> videoIds = new HashSet<>(2 * results.size());
+            for (ChannelSearchResult result : results) {
+                videoIds.add(result.videoId);
+            }
+            List<ChannelSearchResult> otherResults = new ArrayList<>();
+            for (ChannelSearchResult result : lastResponse.results) {
+                if (!videoIds.contains(result.videoId)) {
+                    otherResults.add(result);
+                }
             }
 
-            sheet.showVideos(sorted, null, false);
+            final int matchCount = results.size();
+            results.addAll(activeSort.sort(otherResults, uploads));
+            sheet.showVideos(results, matchCount, null, false);
         }
 
         private void setResultMode(ResultMode mode) {
@@ -833,7 +841,7 @@ public final class ChannelSearchPatch {
 
         int start = getStart(text, words, foldedText);
 
-        final String prefix = start > 0 ? "…" : "";
+        String prefix = start > 0 ? "…" : "";
         SpannableString snippet = new SpannableString(prefix + text.substring(start));
         String foldedSnippet = foldedText.substring(start);
         for (String word : words) {
@@ -882,9 +890,5 @@ public final class ChannelSearchPatch {
             builder.append(Character.toLowerCase(folded.charAt(i)));
         }
         return builder.toString();
-    }
-
-    private static boolean isChannelId(String browseId) {
-        return browseId.length() == CHANNEL_ID_LENGTH && browseId.startsWith("UC");
     }
 }

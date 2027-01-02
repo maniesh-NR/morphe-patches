@@ -22,9 +22,11 @@ import app.morphe.extension.music.patches.lyrics.model.Lyrics;
 import app.morphe.extension.music.patches.lyrics.model.LyricsLine;
 import app.morphe.extension.music.patches.lyrics.model.MiniLyricsTimeline;
 import app.morphe.extension.music.patches.lyrics.model.TrackInfo;
-import app.morphe.extension.music.shared.VideoInformation;
+import app.morphe.extension.music.patches.lyrics.utils.HtmlEntities;
 import app.morphe.extension.shared.Logger;
+import app.morphe.extension.shared.innertube.utils.InnertubeText;
 import app.morphe.extension.shared.requests.Requester;
+import app.morphe.extension.shared.utils.JsonUtils;
 
 public final class YouTubeMusicProvider implements LyricsProvider {
 
@@ -41,6 +43,8 @@ public final class YouTubeMusicProvider implements LyricsProvider {
     private static final String WEB_REMIX_VERSION = "1.20260914.01.00";
     private static final String ANDROID_MUSIC_VERSION = "7.21.50";
     private static final String INNERTUBE_USER_AGENT = LyricsRequests.CHROME_DESKTOP_USER_AGENT;
+    /** Shown name; differs from the {@code YTMusic} provider id returned by {@link #name()}. */
+    private static final String DISPLAY_NAME = "YouTube Music";
 
     @Nullable
     private static String fetchLyricsBrowseId(String videoId) throws Exception {
@@ -50,7 +54,7 @@ public final class YouTubeMusicProvider implements LyricsProvider {
         body.put("playlistId", "RDAMVM" + videoId);
 
         // WEB_REMIX rejects the Android account headers captured by Downloads.
-        final HttpURLConnection conn = postInnertube(NEXT_URL, body.toString(),
+        HttpURLConnection conn = postInnertube(NEXT_URL, body.toString(),
                 WEB_REMIX_VERSION);
         try {
             final int code = conn.getResponseCode();
@@ -66,47 +70,36 @@ public final class YouTubeMusicProvider implements LyricsProvider {
 
     @Nullable
     static String extractLyricsBrowseId(JSONObject response) {
-        try {
-            final JSONArray tabs = response
-                    .getJSONObject("contents")
-                    .getJSONObject("singleColumnMusicWatchNextResultsRenderer")
-                    .getJSONObject("tabbedRenderer")
-                    .getJSONObject("watchNextTabbedResultsRenderer")
-                    .getJSONArray("tabs");
-            for (int i = 0; i < tabs.length(); i++) {
-                JSONObject browseEndpoint = LyricsRequests.optPath(tabs.optJSONObject(i),
-                        "tabRenderer", "endpoint", "browseEndpoint");
-                if (browseEndpoint == null) {
-                    continue;
-                }
-                JSONObject musicConfig = LyricsRequests.optPath(browseEndpoint,
-                        "browseEndpointContextSupportedConfigs",
-                        "browseEndpointContextMusicConfig");
-                if (musicConfig == null) {
-                    continue;
-                }
-                if ("MUSIC_PAGE_TYPE_TRACK_LYRICS".equals(musicConfig.optString("pageType", ""))) {
-                    return LyricsRequests.optString(browseEndpoint, "browseId");
-                }
+        JSONArray tabs = JsonUtils.findArray(response, "contents", "singleColumnMusicWatchNextResultsRenderer",
+                "tabbedRenderer", "watchNextTabbedResultsRenderer", "tabs");
+        if (tabs == null) {
+            Logger.printDebug(() -> "YTMusic /next response has no tabs");
+            return null;
+        }
+        for (JSONObject tab : JsonUtils.objects(tabs)) {
+            JSONObject browseEndpoint = JsonUtils.findObject(tab, "tabRenderer", "endpoint", "browseEndpoint");
+            String pageType = JsonUtils.findString(browseEndpoint, "browseEndpointContextSupportedConfigs",
+                    "browseEndpointContextMusicConfig", "pageType");
+            if ("MUSIC_PAGE_TYPE_TRACK_LYRICS".equals(pageType)) {
+                return JsonUtils.findString(browseEndpoint, "browseId");
             }
-        } catch (Exception ex) {
-            Logger.printDebug(() -> "Could not extract YTMusic lyrics browse ID", ex);
         }
         return null;
     }
 
+    /** The response has either the timed or the plain layout, and the parts of the other layout are missing. */
     @Nullable
-    private static Lyrics parseLyricsResponse(JSONObject response) {
+    static Lyrics parseLyricsResponse(JSONObject response) {
         JSONObject lyricsData = navigateTimedLyricsModel(response);
-        final String viaProvider = extractSourceProvider(lyricsData, response);
-        final String sourceTag = viaProvider != null
-                ? "YouTube Music (via " + viaProvider + ")"
-                : "YouTube Music";
+        String viaProvider = extractSourceProvider(lyricsData, response);
+        String sourceTag = viaProvider != null
+                ? DISPLAY_NAME + " (via " + viaProvider + ")"
+                : DISPLAY_NAME;
 
         if (lyricsData != null) {
-            final JSONArray timedArray = lyricsData.optJSONArray("timedLyricsData");
+            JSONArray timedArray = lyricsData.optJSONArray("timedLyricsData");
             if (timedArray != null && timedArray.length() > 0) {
-                final List<LyricsLine> lines = parseTimedLyrics(timedArray);
+                List<LyricsLine> lines = parseTimedLyrics(timedArray);
                 if (!lines.isEmpty()) {
                     boolean hasTimestamp = false;
                     for (LyricsLine line : lines) {
@@ -119,67 +112,68 @@ public final class YouTubeMusicProvider implements LyricsProvider {
                         return new Lyrics(lines, sourceTag, true, null, null, null,
                                 null, timedArray.toString(), "ytm.json", null);
                     }
-                    final StringBuilder sb = new StringBuilder();
+                    StringBuilder sb = new StringBuilder();
                     for (int i = 0; i < lines.size(); i++) {
                         if (i > 0) sb.append('\n');
                         sb.append(lines.get(i).text());
                     }
-                    final String plainText = sb.toString();
+                    String plainText = sb.toString();
                     return new Lyrics(LyricsRequests.parsePlainTextLines(plainText),
                             sourceTag, false, null, null, null,
                             null, plainText, "txt", null);
                 }
             }
 
-            final String instrumental = lyricsData.optString("lyrics", "");
-            if (instrumental.contains("[Instrumental]") || instrumental.contains("♪")) {
-                return Lyrics.NOT_FOUND;
+            if (isInstrumentalText(lyricsData.optString("lyrics", ""))) {
+                return Lyrics.INSTRUMENTAL;
             }
         }
 
-        final String plainText = extractPlainTextLyrics(response);
+        String plainText = extractPlainTextLyrics(response);
         if (plainText != null && !plainText.isEmpty()) {
-            final List<LyricsLine> lines = LyricsRequests.parsePlainTextLines(plainText);
+            List<LyricsLine> lines = LyricsRequests.parsePlainTextLines(plainText);
             if (!lines.isEmpty()) {
                 return new Lyrics(lines, sourceTag, false, null, null, null,
                         null, plainText, "txt", null);
             }
         }
 
+        Logger.printDebug(() -> "YTMusic response has no lyrics");
         return null;
+    }
+
+    /** Whether the text has only music notes or the word "Instrumental", and is not empty. */
+    static boolean isInstrumentalText(String text) {
+        for (String line : text.split("\n")) {
+            if (!MiniLyricsTimeline.isInstrumentalMarker(line)
+                    && !MiniLyricsTimeline.isInstrumentalPlaceholder(line)) {
+                return false;
+            }
+        }
+        return !text.trim().isEmpty();
     }
 
     @Nullable
     private static String extractSourceProvider(@Nullable JSONObject lyricsData,
                                                 JSONObject response) {
         if (lyricsData != null) {
-            final String source = lyricsData.optString("sourceMessage", "");
-            final String parsed = parseSourceProvider(source);
+            String source = lyricsData.optString("sourceMessage", "");
+            String parsed = parseSourceProvider(source);
             if (parsed != null) {
                 return parsed;
             }
         }
-        try {
-            JSONObject footer = response
-                    .getJSONObject("contents")
-                    .getJSONObject("sectionListRenderer")
-                    .getJSONArray("contents")
-                    .getJSONObject(0)
-                    .getJSONObject("musicDescriptionShelfRenderer")
-                    .getJSONObject("footer");
-            final String source = footer.getJSONArray("runs")
-                    .getJSONObject(0).optString("text", "");
-            return parseSourceProvider(source);
-        } catch (Exception ex) {
-            Logger.printDebug(() -> "Could not extract YTMusic source provider from description", ex);
-        }
-        return null;
+        JSONObject section = JsonUtils.findObject(JsonUtils.findArray(response,
+                "contents", "sectionListRenderer", "contents"), 0);
+        JSONObject run = JsonUtils.findObject(JsonUtils.findArray(section,
+                "musicDescriptionShelfRenderer", "footer", "runs"), 0);
+        return run == null ? null : parseSourceProvider(run.optString("text", ""));
     }
 
     @Nullable
     static String parseSourceProvider(String sourceMessage) {
         if (sourceMessage.startsWith("Source: ")) {
-            final String provider = sourceMessage.substring(8).trim();
+            String provider = sourceMessage.substring(8).trim();
             return provider.isEmpty() ? null : provider;
         }
         return null;
@@ -187,68 +181,26 @@ public final class YouTubeMusicProvider implements LyricsProvider {
 
     @Nullable
     static JSONObject navigateTimedLyricsModel(JSONObject response) {
-        try {
-            return response
-                    .getJSONObject("contents")
-                    .getJSONObject("elementRenderer")
-                    .getJSONObject("newElement")
-                    .getJSONObject("type")
-                    .getJSONObject("componentType")
-                    .getJSONObject("model")
-                    .getJSONObject("timedLyricsModel")
-                    .getJSONObject("lyricsData");
-        } catch (Exception ex) {
-            Logger.printDebug(() -> "Could not navigate YTMusic timed lyrics model", ex);
-        }
-        return null;
+        return JsonUtils.findObject(response, "contents", "elementRenderer", "newElement", "type",
+                "componentType", "model", "timedLyricsModel", "lyricsData");
     }
 
     @Nullable
     static String extractPlainTextLyrics(JSONObject response) {
-        try {
-            final JSONArray sectionContents = response
-                    .getJSONObject("contents")
-                    .getJSONObject("sectionListRenderer")
-                    .getJSONArray("contents");
-            for (int i = 0; i < sectionContents.length(); i++) {
-                JSONObject shelf = sectionContents.optJSONObject(i);
-                if (shelf == null) {
-                    continue;
-                }
-                JSONObject renderer = shelf.optJSONObject("musicDescriptionShelfRenderer");
-                if (renderer == null) {
-                    continue;
-                }
-                JSONObject description = renderer.optJSONObject("description");
-                if (description == null) {
-                    continue;
-                }
-                final JSONArray runs = description.optJSONArray("runs");
-                if (runs != null && runs.length() > 0) {
-                    final StringBuilder sb = new StringBuilder();
-                    for (int r = 0; r < runs.length(); r++) {
-                        JSONObject run = runs.optJSONObject(r);
-                        if (run != null) {
-                            sb.append(run.optString("text", ""));
-                        }
-                    }
-                    return sb.toString();
-                }
+        JSONArray sections = JsonUtils.findArray(response, "contents", "sectionListRenderer", "contents");
+        for (JSONObject section : JsonUtils.objects(sections)) {
+            JSONArray runs = JsonUtils.findArray(section, "musicDescriptionShelfRenderer", "description", "runs");
+            if (runs != null && runs.length() > 0) {
+                return InnertubeText.joinRuns(runs);
             }
-        } catch (Exception ex) {
-            Logger.printDebug(() -> "Could not extract YTMusic plain text lyrics", ex);
         }
         return null;
     }
 
     static List<LyricsLine> parseTimedLyrics(JSONArray timedArray) {
-        final List<LyricsLine> lines = new ArrayList<>();
-        for (int i = 0; i < timedArray.length(); i++) {
-            JSONObject entry = timedArray.optJSONObject(i);
-            if (entry == null) {
-                continue;
-            }
-            final String text = entry.optString("lyricLine", "").trim();
+        List<LyricsLine> lines = new ArrayList<>();
+        for (JSONObject entry : JsonUtils.objects(timedArray)) {
+            String text = HtmlEntities.decode(entry.optString("lyricLine", "").trim());
             if (text.isEmpty()) {
                 continue;
             }
@@ -258,7 +210,7 @@ public final class YouTubeMusicProvider implements LyricsProvider {
             if (MiniLyricsTimeline.isInstrumentalMarker(text)) {
                 if (!lines.isEmpty() && startMs != LyricsLine.NO_TIME) {
                     final int lastIdx = lines.size() - 1;
-                    final LyricsLine last = lines.get(lastIdx);
+                    LyricsLine last = lines.get(lastIdx);
                     if (last.endTimeMs() == LyricsLine.NO_TIME && startMs > last.startTimeMs()) {
                         lines.set(lastIdx, new LyricsLine(
                                 last.startTimeMs(), startMs, last.text(), last.words()));
@@ -271,11 +223,11 @@ public final class YouTubeMusicProvider implements LyricsProvider {
         return lines;
     }
 
-    static long parseTimestamp(JSONObject cueRange, String key) {
+    static long parseTimestamp(@Nullable JSONObject cueRange, String key) {
         if (cueRange == null) {
             return LyricsLine.NO_TIME;
         }
-        final String raw = cueRange.optString(key, "");
+        String raw = cueRange.optString(key, "");
         if (raw.isEmpty()) {
             return LyricsLine.NO_TIME;
         }
@@ -303,7 +255,7 @@ public final class YouTubeMusicProvider implements LyricsProvider {
 
     private static HttpURLConnection postInnertube(String url, String jsonBody,
                                                    String clientVersion) throws Exception {
-        final HttpURLConnection conn = Requester.openConnection(url);
+        HttpURLConnection conn = Requester.openConnection(url);
         conn.setRequestMethod("POST");
         conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
         conn.setReadTimeout(READ_TIMEOUT_MS);
@@ -315,7 +267,7 @@ public final class YouTubeMusicProvider implements LyricsProvider {
         conn.setRequestProperty("Origin", "https://music.youtube.com");
         conn.setDoOutput(true);
 
-        final byte[] bytes = jsonBody.getBytes(StandardCharsets.UTF_8);
+        byte[] bytes = jsonBody.getBytes(StandardCharsets.UTF_8);
         Requester.writeBody(conn, bytes);
         return conn;
     }
@@ -328,64 +280,79 @@ public final class YouTubeMusicProvider implements LyricsProvider {
     @Nullable
     @Override
     public FetchResult fetch(TrackInfo track) throws Exception {
-        final String videoId = VideoInformation.getVideoId();
-        if (videoId.isEmpty()) {
-            // Metadata can start a lookup before the video ID hook runs.
-            // Throw so LyricsManager does not cache this attempt as "no lyrics".
+        return fetch(track, RequestContext.none());
+    }
+
+    @Nullable
+    @Override
+    public FetchResult fetch(TrackInfo track, RequestContext context) throws Exception {
+        String videoId = context.videoId();
+        if (videoId == null || videoId.isEmpty()) {
+            // The lookup started before an authoritative video id was bound. Throw so
+            // LyricsManager does not cache this attempt as "no lyrics" for the track.
             throw new IOException("YTMusic lyrics lookup requires a video ID");
         }
 
-        final String browseId = fetchLyricsBrowseId(videoId);
+        String browseId = fetchLyricsBrowseId(videoId);
         if (browseId == null) {
             return null;
         }
 
-        final Lyrics plainResult = fetchLyrics(browseId, false);
-        if (plainResult != null && !plainResult.isEmpty()) {
-            if (plainResult.synced()) {
-                return FetchResult.of(plainResult);
-            }
-            final Lyrics timedResult = fetchLyrics(browseId, true);
-            if (timedResult != null && timedResult.synced()) {
-                return FetchResult.of(timedResult);
-            }
+        Exception failure = null;
+        Lyrics plainResult = null;
+        try {
+            plainResult = fetchLyrics(browseId, false);
+        } catch (Exception ex) {
+            Logger.printDebug(() -> "Could not fetch YTMusic lyrics", ex);
+            failure = ex;
+        }
+        final boolean plainFound = plainResult != null && !plainResult.isEmpty();
+        if (plainFound && plainResult.synced()) {
             return FetchResult.of(plainResult);
         }
 
-        final Lyrics androidResult = fetchLyrics(browseId, true);
+        Lyrics androidResult = null;
+        try {
+            androidResult = fetchLyrics(browseId, true);
+        } catch (Exception ex) {
+            Logger.printDebug(() -> "Could not fetch timed YTMusic lyrics", ex);
+            failure = ex;
+        }
+        if (plainFound) {
+            return FetchResult.of(androidResult != null && androidResult.synced() ? androidResult : plainResult);
+        }
         if (androidResult != null && !androidResult.isEmpty()) {
             return FetchResult.of(androidResult);
         }
 
+        if (plainResult == Lyrics.INSTRUMENTAL || androidResult == Lyrics.INSTRUMENTAL) {
+            return FetchResult.of(Lyrics.INSTRUMENTAL);
+        }
+        if (failure != null) {
+            throw failure;
+        }
         return null;
     }
 
     @Nullable
-    private Lyrics fetchLyrics(String browseId, boolean useAndroidClient) {
-        try {
-            final String clientVersion = useAndroidClient
-                    ? ANDROID_MUSIC_VERSION : WEB_REMIX_VERSION;
-            JSONObject body = new JSONObject();
-            body.put("context", buildContext(
-                    useAndroidClient ? "ANDROID_MUSIC" : "WEB_REMIX", clientVersion));
-            body.put("browseId", browseId);
+    private Lyrics fetchLyrics(String browseId, boolean useAndroidClient) throws Exception {
+        String clientVersion = useAndroidClient
+                ? ANDROID_MUSIC_VERSION : WEB_REMIX_VERSION;
+        JSONObject body = new JSONObject();
+        body.put("context", buildContext(
+                useAndroidClient ? "ANDROID_MUSIC" : "WEB_REMIX", clientVersion));
+        body.put("browseId", browseId);
 
-            final HttpURLConnection conn = postInnertube(BROWSE_URL, body.toString(),
-                    clientVersion);
-            try {
-                final int code = conn.getResponseCode();
-                if (code != 200) {
-                    conn.disconnect();
-                    return null;
-                }
-                JSONObject response = Requester.parseJSONObject(conn);
-                return parseLyricsResponse(response);
-            } finally {
-                conn.disconnect();
+        HttpURLConnection conn = postInnertube(BROWSE_URL, body.toString(),
+                clientVersion);
+        try {
+            if (LyricsRequests.hasFailed(name(), conn)) {
+                return null;
             }
-        } catch (Exception ex) {
-            Logger.printDebug(() -> "Could not fetch YTMusic lyrics", ex);
-            return null;
+            JSONObject response = Requester.parseJSONObject(conn);
+            return parseLyricsResponse(response);
+        } finally {
+            conn.disconnect();
         }
     }
 }

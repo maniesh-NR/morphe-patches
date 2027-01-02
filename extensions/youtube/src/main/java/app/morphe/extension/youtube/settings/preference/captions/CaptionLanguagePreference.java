@@ -18,7 +18,6 @@ import android.os.Bundle;
 import android.util.AttributeSet;
 
 
-import java.text.Collator;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -26,6 +25,7 @@ import java.util.Locale;
 import app.morphe.extension.shared.settings.preference.CustomDialogListPreference;
 import app.morphe.extension.shared.settings.preference.MultiChoiceDialog;
 import app.morphe.extension.shared.settings.preference.MultiChoiceDialog.Choice;
+import app.morphe.extension.youtube.patches.captions.CaptionChannelMemory;
 import app.morphe.extension.youtube.patches.captions.CaptionOriginalLanguage;
 import app.morphe.extension.youtube.settings.Settings;
 
@@ -65,8 +65,7 @@ public final class CaptionLanguagePreference extends CustomDialogListPreference 
         for (String code : CaptionLanguage.pickerValues(selected)) {
             languages.add(new Choice(code, languageLabel(code, locale)));
         }
-        Collator collator = Collator.getInstance(locale);
-        languages.sort((first, second) -> collator.compare(first.label().toString(), second.label().toString()));
+        Choice.sortByLabel(languages, locale);
         choices.addAll(languages);
         return choices;
     }
@@ -99,7 +98,7 @@ public final class CaptionLanguagePreference extends CustomDialogListPreference 
         clearHighlightedEntriesForDialog();
         String selected = findIndexOfValue(getValue()) >= 0 ? getValue() : "off";
         String message = str("morphe_caption_provider_disclosure");
-        if (Settings.DUAL_CAPTIONS_ENABLED.get()) {
+        if (CaptionChannelMemory.isBilingualEnabledForCurrentChannel()) {
             message = str("morphe_caption_secondary_menu_on") + "\n" + message;
         }
         CaptionDialogs.show(new MultiChoiceDialog.Builder(getContext(), getTitle(), choices, List.of(selected))
@@ -120,7 +119,7 @@ public final class CaptionLanguagePreference extends CustomDialogListPreference 
         if (!configured) {
             return str("morphe_preferred_caption_language_entry_off") + "\n" + str("morphe_caption_secondary_choose");
         }
-        if (!Settings.DUAL_CAPTIONS_ENABLED.get()) {
+        if (!CaptionChannelMemory.isBilingualEnabledForCurrentChannel()) {
             return selected + "\n" + str("morphe_caption_secondary_menu_hint");
         }
         return selected + "\n" + str("morphe_caption_secondary_menu_on")

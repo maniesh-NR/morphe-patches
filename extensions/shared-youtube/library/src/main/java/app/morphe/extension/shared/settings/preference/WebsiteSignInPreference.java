@@ -16,10 +16,7 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.preference.Preference;
-import android.preference.PreferenceManager;
 import android.util.AttributeSet;
-import android.view.ViewGroup;
-import android.view.Window;
 import android.webkit.CookieManager;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
@@ -44,7 +41,7 @@ import app.morphe.extension.shared.ui.SignInWebView;
  * and the preference shows the sign in of the web client of the settings.
  */
 @SuppressWarnings({"unused", "deprecation"})
-public abstract class WebsiteSignInPreference extends Preference implements Preference.OnPreferenceClickListener {
+public abstract class WebsiteSignInPreference extends SelfUpdatingPreference implements Preference.OnPreferenceClickListener {
 
     /**
      * Hosts the sign in can navigate to. Any other link is opened in the browser.
@@ -68,28 +65,11 @@ public abstract class WebsiteSignInPreference extends Preference implements Pref
         setOnPreferenceClickListener(this);
     }
 
-    private final SettingsChangeListener listener = new SettingsChangeListener(this::updateUI);
-
     @Nullable
     private Dialog signInDialog;
 
-    public WebsiteSignInPreference(Context context, AttributeSet attrs, int defStyleAttr, int defStyleRes) {
-        super(context, attrs, defStyleAttr, defStyleRes);
-        updateUI();
-    }
-
-    public WebsiteSignInPreference(Context context, AttributeSet attrs, int defStyleAttr) {
-        super(context, attrs, defStyleAttr);
-        updateUI();
-    }
-
     public WebsiteSignInPreference(Context context, AttributeSet attrs) {
         super(context, attrs);
-        updateUI();
-    }
-
-    public WebsiteSignInPreference(Context context) {
-        super(context);
         updateUI();
     }
 
@@ -104,19 +84,12 @@ public abstract class WebsiteSignInPreference extends Preference implements Pref
     protected abstract ClientType getWebClient();
 
     @Override
-    protected void onAttachedToHierarchy(PreferenceManager preferenceManager) {
-        super.onAttachedToHierarchy(preferenceManager);
-        updateUI();
-        listener.register();
-    }
-
-    @Override
     protected void onPrepareForRemoval() {
         super.onPrepareForRemoval();
-        listener.unregister();
         dismissSignInDialog();
     }
 
+    @Override
     protected void updateUI() {
         final boolean isSettingEnabled = isSettingEnabled();
         setEnabled(isSettingEnabled);
@@ -194,16 +167,10 @@ public abstract class WebsiteSignInPreference extends Preference implements Pref
         cookieManager.setAcceptCookie(true);
         cookieManager.setAcceptThirdPartyCookies(webView, true);
 
-        Dialog dialog = new Dialog(context, android.R.style.Theme_DeviceDefault_NoActionBar);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dialog.setContentView(webView, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        dialog.setOnDismissListener(d -> {
+        Dialog dialog = SignInWebView.createDialog(context, webView, d -> {
             if (signInDialog == d) {
                 signInDialog = null;
             }
-            webView.stopLoading();
-            webView.destroy();
         });
 
         webView.setWebViewClient(new WebViewClient() {
@@ -241,12 +208,7 @@ public abstract class WebsiteSignInPreference extends Preference implements Pref
                         Logger.printInfo(() -> "Could not read intent link", ex);
                     }
                 }
-                // Help, privacy and other links of the sign-in page.
-                try {
-                    context.startActivity(new Intent(Intent.ACTION_VIEW, uri));
-                } catch (Exception ex) {
-                    Logger.printInfo(() -> "Could not open link", ex);
-                }
+                SignInWebView.openInBrowser(context, uri);
                 return true;
             }
 

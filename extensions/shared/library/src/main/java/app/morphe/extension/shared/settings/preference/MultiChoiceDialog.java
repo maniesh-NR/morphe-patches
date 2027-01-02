@@ -31,6 +31,7 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import java.text.Collator;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -39,6 +40,7 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 import app.morphe.extension.shared.theme.ThemeUtils;
+import app.morphe.extension.shared.ui.AccessibilityActions;
 import app.morphe.extension.shared.ui.CustomDialog;
 import app.morphe.extension.shared.ui.Dim;
 import app.morphe.extension.shared.ui.DragGrip;
@@ -51,6 +53,13 @@ import app.morphe.extension.shared.ui.DragGrip;
 public final class MultiChoiceDialog {
 
     public record Choice(String value, CharSequence label) {
+        /**
+         * Sorts the choices by their labels, in the alphabet of the language.
+         */
+        public static void sortByLabel(List<Choice> choices, Locale locale) {
+            Collator collator = Collator.getInstance(locale);
+            choices.sort((first, second) -> collator.compare(first.label().toString(), second.label().toString()));
+        }
     }
 
     /**
@@ -62,8 +71,8 @@ public final class MultiChoiceDialog {
     private record Row(Choice choice, boolean picked) {
     }
 
-    private static final int ACTION_MOVE_UP = View.generateViewId();
-    private static final int ACTION_MOVE_DOWN = View.generateViewId();
+    private static final int ACTION_MOVE_UP = AccessibilityActions.FIRST_ID;
+    private static final int ACTION_MOVE_DOWN = AccessibilityActions.FIRST_ID + 1;
 
     public static final class Builder {
         private final Context context;
@@ -153,6 +162,13 @@ public final class MultiChoiceDialog {
         }
 
         /**
+         * Keeps the picked entries in a section of their own, with no limit of how many are picked.
+         */
+        public Builder setOrdered(CharSequence pickedTitle, CharSequence availableTitle, CharSequence emptyMessage) {
+            return setOrdered(Integer.MAX_VALUE, "", pickedTitle, availableTitle, emptyMessage);
+        }
+
+        /**
          * @param text The text of the button that saves, if it does more than save, such as delete.
          */
         public Builder setSaveText(CharSequence text) {
@@ -190,8 +206,6 @@ public final class MultiChoiceDialog {
     private final Adapter adapter = new Adapter();
     private final CustomDialog customDialog;
     private final ListView list;
-    @Nullable
-    private final EditText search;
     private String query = "";
 
     private MultiChoiceDialog(Builder builder) {
@@ -226,10 +240,8 @@ public final class MultiChoiceDialog {
             dialog.addContent(view);
         }
 
-        if (builder.searchHint == null) {
-            search = null;
-        } else {
-            search = CustomDialog.createSearchBar(context, builder.searchHint.toString(), text -> {
+        if (builder.searchHint != null) {
+            EditText search = CustomDialog.createSearchBar(context, builder.searchHint.toString(), text -> {
                 query = text.trim().toLowerCase(Locale.ROOT);
                 refresh();
             });
@@ -260,10 +272,13 @@ public final class MultiChoiceDialog {
         view.setOverScrollMode(View.OVER_SCROLL_NEVER);
         view.setBackground(CustomDialog.createCardBackground());
         view.setAdapter(adapter);
+        var duplicateFilter = new AbstractPreferenceFragment.DuplicateClickFilter();
         view.setOnItemClickListener((parent, item, position, id) -> {
+            if (duplicateFilter.isDuplicate(position)) return;
             if (rows.get(position) instanceof Row row) toggle(row);
         });
         view.setOnTouchListener((list, event) -> {
+            duplicateFilter.onTouch(event);
             if (event.getAction() == MotionEvent.ACTION_DOWN) hideKeyboard();
             return false;
         });
@@ -272,10 +287,11 @@ public final class MultiChoiceDialog {
     }
 
     private void hideKeyboard() {
-        if (search == null) return;
+        // The search box, or a text field of the content above it.
+        if (!(customDialog.getDialog().getCurrentFocus() instanceof EditText field)) return;
         InputMethodManager manager = context.getSystemService(InputMethodManager.class);
-        if (manager != null) manager.hideSoftInputFromWindow(search.getWindowToken(), 0);
-        search.clearFocus();
+        if (manager != null) manager.hideSoftInputFromWindow(field.getWindowToken(), 0);
+        field.clearFocus();
     }
 
     private void toggle(Row row) {
@@ -470,12 +486,10 @@ public final class MultiChoiceDialog {
 
             final int index = picked.indexOf(row.choice().value());
             if (index > 0) {
-                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
-                        ACTION_MOVE_UP, str("morphe_settings_move_up")));
+                AccessibilityActions.add(info, ACTION_MOVE_UP, str("morphe_settings_move_up"));
             }
             if (index + 1 < picked.size()) {
-                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
-                        ACTION_MOVE_DOWN, str("morphe_settings_move_down")));
+                AccessibilityActions.add(info, ACTION_MOVE_DOWN, str("morphe_settings_move_down"));
             }
         }
 

@@ -31,6 +31,9 @@ private const val EXTENSION_CLASS = "Lapp/morphe/extension/youtube/patches/FixMe
 private const val EXTENSION_BACKGROUND_PLAYBACK_INTERFACE =
     $$"Lapp/morphe/extension/youtube/patches/FixMediaSessionStopPatch$BackgroundPlayback;"
 
+private const val EXTENSION_MEDIA_SESSION_INTERFACE =
+    $$"Lapp/morphe/extension/youtube/patches/FixMediaSessionStopPatch$MediaSession;"
+
 /**
  * Fixes https://github.com/MorpheApp/morphe-patches/issues/4762.
  *
@@ -47,6 +50,10 @@ private const val EXTENSION_BACKGROUND_PLAYBACK_INTERFACE =
  * again while the main activity pauses, before the app goes to the background.
  * It is not prepared for a video that plays inline in a feed, that has no active media session
  * (https://github.com/MorpheApp/morphe-patches/issues/6396).
+ *
+ * The app does not start the media session when the watch player takes over the playback of a feed video
+ * that played inline (seen with a Mix): the playback keeps the inline parameters, that disable the session.
+ * The session is started while the main activity pauses, if the watch player is playing a video.
  */
 internal val fixMediaSessionStopPatch = patch {
     dependsOn(
@@ -104,6 +111,56 @@ internal val fixMediaSessionStopPatch = patch {
 
         hookPlayerCalls(sessionClass, startMethodName, listOf(), "setMediaSessionOwner")
 
+        MediaSessionStartFingerprint.let {
+            // 21.42+ also keeps the owner in the session. The owner can be a player that played an earlier video,
+            // and then the app ignores the session stop of the current player.
+            val clearOwner = if (is_21_42_or_greater) {
+                val ownerField = MediaSessionOwnerChangedFingerprint.instructionMatches.last().getFieldAccessed()
+                """
+                    const/4 v0, 0x0
+                    iput-object v0, p0, $ownerField
+                """
+            } else {
+                ""
+            }
+            val sessionField = it.instructionMatches[0].getFieldAccessed()
+            val isActiveMethod = it.instructionMatches[1].getMethodCalled()
+
+            it.classDef.apply {
+                addPatchInterface(
+                    EXTENSION_MEDIA_SESSION_INTERFACE,
+                    "patch_start",
+                    """
+                        $clearOwner
+                        invoke-virtual { p0 }, ${it.method}
+                        return-void
+                    """
+                )
+                addPatchInterface(
+                    EXTENSION_MEDIA_SESSION_INTERFACE,
+                    "patch_isActive",
+                    """
+                        iget-object v0, p0, $sessionField
+                        if-eqz v0, :inactive
+                        invoke-virtual { v0 }, $isActiveMethod
+                        move-result v0
+                        return v0
+                        :inactive
+                        const/4 v0, 0x0
+                        return v0
+                    """
+                )
+            }
+        }
+
+        MediaSessionConstructorFingerprint.let {
+            it.method.addInstruction(
+                it.instructionMatches.first().index + 1,
+                "invoke-static { p0 }, $EXTENSION_CLASS->" +
+                        "setMediaSession($EXTENSION_MEDIA_SESSION_INTERFACE)V"
+            )
+        }
+
         // Android 17 mutes the audio of an app in the background, unless a foreground service of the app
         // was moved to the foreground while the app was visible. The app moves the background player service
         // to the foreground after the main activity stops, so the audio of a video that keeps playing
@@ -149,6 +206,14 @@ internal val fixMediaSessionStopPatch = patch {
             )
             addPatchInterface(
                 EXTENSION_BACKGROUND_PLAYBACK_INTERFACE,
+                "patch_setPlaying",
+                """
+                    iput-boolean p1, p0, ${BackgroundPlaybackToForegroundFingerprint.instructionMatches[1].getFieldAccessed()}
+                    return-void
+                """
+            )
+            addPatchInterface(
+                EXTENSION_BACKGROUND_PLAYBACK_INTERFACE,
                 "patch_isIdle",
                 """
                     iget v0, p0, $transitionStateField
@@ -181,6 +246,23 @@ internal val fixMediaSessionStopPatch = patch {
         MainActivityOnPauseFingerprint.method.addInstruction(
             0,
             "invoke-static { p0 }, $EXTENSION_CLASS->onMainActivityPaused(Landroid/app/Activity;)V"
+        )
+
+        MainActivityOnResumeFingerprint.method.addInstruction(
+            0,
+            "invoke-static { }, $EXTENSION_CLASS->onMainActivityResumed()V"
+        )
+
+        BackgroundPlaybackPrepareFingerprint.method.addInstructions(
+            0,
+            """
+                invoke-static { }, $EXTENSION_CLASS->isBackgroundPlaybackPrepareAllowed()Z
+                move-result v0
+                if-nez v0, :prepare
+                return-void
+                :prepare
+                nop
+            """
         )
 
         MainActivityOnStopFingerprint.method.apply {

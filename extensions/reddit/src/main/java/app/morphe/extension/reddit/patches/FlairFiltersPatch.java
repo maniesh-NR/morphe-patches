@@ -23,6 +23,7 @@ import java.util.Set;
 
 import app.morphe.extension.reddit.settings.Settings;
 import app.morphe.extension.reddit.utils.ListFilters;
+import app.morphe.extension.reddit.utils.PostIds;
 import app.morphe.extension.reddit.utils.RegexFilters;
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
@@ -33,9 +34,13 @@ import app.morphe.extension.shared.Utils;
  * <p>
  * Old feeds are lists of {@link Link}. Modern feeds are lists of feed elements, and the flairs
  * of a post are in a child element that is created before the feed list is processed.
- * The home feed has no flairs. After a feed page is shown, Reddit loads the full posts of the page,
- * and these have the flair. The flairs are saved by link id, and the feed elements are filtered by
- * link id. A post of the home feed is hidden the next time the feed is shown.
+ * The home feed has no flairs. {@link PostDetailsPatch} loads the full posts of a feed page before
+ * the page is shown, and these have the flair. The flairs are saved by link id, and the feed
+ * elements are filtered by link id. A post whose flair is loaded later is hidden the next time
+ * the feed is processed.
+ * <p>
+ * Reddit opens a modern feed post from a list of {@link Link} that it creates after the feed
+ * is processed. A post that the feed shows must stay in that list, or the post fails to open.
  */
 @SuppressWarnings("unused")
 public final class FlairFiltersPatch {
@@ -62,7 +67,6 @@ public final class FlairFiltersPatch {
 
     private static final String SEPARATOR = "::";
     private static final String COMMUNITY_PREFIX = "r/";
-    private static final String POST_ID_PREFIX = "t3_";
 
     /**
      * Number of posts to keep the flairs of. More than the posts of a feed that are kept loaded.
@@ -92,6 +96,10 @@ public final class FlairFiltersPatch {
         @Nullable
         String linkFlair;
         List<String> elementFlairs = List.of();
+        /**
+         * If a modern feed shows the post.
+         */
+        boolean shown;
     }
 
     private FlairFiltersPatch() {
@@ -191,10 +199,6 @@ public final class FlairFiltersPatch {
         }
     }
 
-    private static String getFullId(String linkId) {
-        return linkId.startsWith(POST_ID_PREFIX) ? linkId : POST_ID_PREFIX + linkId;
-    }
-
     private static PostFlairs getPostFlairs(String linkId) {
         PostFlairs flairs = POST_FLAIRS.get(linkId);
         if (flairs == null) {
@@ -228,7 +232,7 @@ public final class FlairFiltersPatch {
             }
 
             synchronized (POST_FLAIRS) {
-                getPostFlairs(getFullId(linkId)).elementFlairs = rules;
+                getPostFlairs(PostIds.withPrefix(linkId)).elementFlairs = rules;
             }
         } catch (Exception ex) {
             Logger.printException(() -> "setFlairs failure", ex);
@@ -252,7 +256,7 @@ public final class FlairFiltersPatch {
             if (linkId == null) return;
 
             synchronized (POST_FLAIRS) {
-                getPostFlairs(getFullId(linkId)).linkFlair = rule;
+                getPostFlairs(PostIds.withPrefix(linkId)).linkFlair = rule;
             }
         } catch (Exception ex) {
             Logger.printException(() -> "setLinkFlair failure", ex);
@@ -276,16 +280,20 @@ public final class FlairFiltersPatch {
     }
 
     /**
-     * Injection point. Filters the posts of old feeds.
+     * Injection point. Filters the posts of old feeds, and the posts that are opened
+     * from a modern feed.
      */
     public static List<?> filterLinks(List<?> links) {
         try {
+            // A single post is the post that is opened, such as from a link or a notification.
+            if (links.size() <= 1) return links;
+
             Set<String> filteredFlairs = getFilteredFlairs();
             if (filteredFlairs.isEmpty()) return links;
 
             return ListFilters.removeIf(links, item -> {
-                if (item instanceof Link link && isFiltered(filteredFlairs,
-                        getRule(link.getSubreddit(), link.getLinkFlairText()))) {
+                if (item instanceof Link link && !isShown(link.getKindWithId())
+                        && isFiltered(filteredFlairs, getRule(link.getSubreddit(), link.getLinkFlairText()))) {
                     Logger.printDebug(() -> "Hiding post: " + link.getKindWithId());
                     return true;
                 }
@@ -299,25 +307,63 @@ public final class FlairFiltersPatch {
 
     /**
      * Injection point. Filters the posts of modern feeds.
+     *
+     * @param feedType Reddit's FeedType enum.
+     * @param elements Feed elements of the page.
      */
-    public static List<?> filterFeedElements(List<?> elements) {
+    public static List<?> filterFeedElements(@Nullable Object feedType, List<?> elements) {
         try {
             Set<String> filteredFlairs = getFilteredFlairs();
             if (filteredFlairs.isEmpty()) return elements;
 
+            // A subreddit feed has the flairs of its posts.
+            if (!HidePinnedPostsPatch.isSubredditFeed(feedType)) {
+                PostDetailsPatch.load(elements, element -> {
+                    if (!(element instanceof FeedElement feedElement)) return null;
+
+                    String linkId = feedElement.getLinkId();
+                    return linkId == null || hasFlair(linkId) ? null : linkId;
+                });
+            }
+
             return ListFilters.removeIf(elements, element -> {
                 if (element instanceof FeedElement feedElement) {
                     String linkId = feedElement.getLinkId();
-                    if (linkId != null && isPostFiltered(filteredFlairs, getFullId(linkId))) {
+                    if (linkId != null && isPostFiltered(filteredFlairs, PostIds.withPrefix(linkId))) {
                         Logger.printDebug(() -> "Hiding post: " + linkId);
                         return true;
                     }
+                    setShown(linkId);
                 }
                 return false;
             });
         } catch (Exception ex) {
             Logger.printException(() -> "filterFeedElements failure", ex);
             return elements;
+        }
+    }
+
+    private static boolean hasFlair(String linkId) {
+        synchronized (POST_FLAIRS) {
+            PostFlairs flairs = POST_FLAIRS.get(PostIds.withPrefix(linkId));
+            return flairs != null && (flairs.linkFlair != null || !flairs.elementFlairs.isEmpty());
+        }
+    }
+
+    private static boolean isShown(@Nullable String linkId) {
+        if (linkId == null) return false;
+
+        synchronized (POST_FLAIRS) {
+            PostFlairs flairs = POST_FLAIRS.get(PostIds.withPrefix(linkId));
+            return flairs != null && flairs.shown;
+        }
+    }
+
+    private static void setShown(@Nullable String linkId) {
+        if (linkId == null) return;
+
+        synchronized (POST_FLAIRS) {
+            getPostFlairs(PostIds.withPrefix(linkId)).shown = true;
         }
     }
 

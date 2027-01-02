@@ -19,12 +19,9 @@ import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.preference.Preference;
-import android.preference.PreferenceManager;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
-import android.widget.LinearLayout;
 
 import androidx.annotation.ColorInt;
 import androidx.annotation.NonNull;
@@ -38,7 +35,7 @@ import app.morphe.extension.shared.settings.EnumSetting;
 import app.morphe.extension.shared.settings.StringSetting;
 import app.morphe.extension.shared.settings.preference.CustomDialogListPreference;
 import app.morphe.extension.shared.settings.preference.SeekBarPreference;
-import app.morphe.extension.shared.settings.preference.SettingsChangeListener;
+import app.morphe.extension.shared.settings.preference.SettingsPreviewPreference;
 import app.morphe.extension.shared.theme.ThemeUtils;
 import app.morphe.extension.shared.ui.Dim;
 import app.morphe.extension.youtube.settings.Settings;
@@ -51,7 +48,7 @@ import app.morphe.extension.youtube.swipecontrols.SwipeControlsConfigurationProv
  * Adapts colors to the active light / dark theme.
  */
 @SuppressWarnings({"unused", "deprecation"})
-public final class SwipeZonePreference extends Preference {
+public final class SwipeZonePreference extends SettingsPreviewPreference {
 
     /**
      * A tappable zone of the preview, and the setting it edits.
@@ -68,88 +65,11 @@ public final class SwipeZonePreference extends Preference {
         }
     }
 
+    @Nullable
     private ZoneView zoneView;
-
-    private SwipeZoneAction lastLeftAction;
-    private SwipeZoneAction lastRightAction;
-    private SwipeZoneAction lastTopAction;
-    private String lastBrightnessColor;
-    private String lastVolumeColor;
-    private String lastSpeedColor;
-    private int lastZoneWidth = -1;
-    private int lastSpeedZoneHeight = -1;
-
-    private final SettingsChangeListener listener = new SettingsChangeListener(this::updateUI);
-
-    private void updateUI() {
-        if (zoneView == null || !zoneView.isAttachedToWindow()) return;
-        Logger.printDebug(() -> "updateUI");
-
-        String brightnessColor = Settings.SWIPE_OVERLAY_BRIGHTNESS_COLOR.get();
-        String volumeColor = Settings.SWIPE_OVERLAY_VOLUME_COLOR.get();
-        String speedColor = Settings.SWIPE_OVERLAY_SPEED_COLOR.get();
-        final SwipeZoneAction leftAction = Settings.SWIPE_LEFT_ZONE.get();
-        final SwipeZoneAction rightAction = Settings.SWIPE_RIGHT_ZONE.get();
-        final SwipeZoneAction topAction = Settings.SWIPE_TOP_ZONE.get();
-        final int zoneWidth = Settings.SWIPE_ZONE_WIDTH.get();
-        final int speedZoneHeight = Settings.SWIPE_SPEED_ZONE_HEIGHT.get();
-
-        if (leftAction != lastLeftAction
-                || rightAction != lastRightAction
-                || topAction != lastTopAction
-                || zoneWidth != lastZoneWidth
-                || speedZoneHeight != lastSpeedZoneHeight
-                || !brightnessColor.equals(lastBrightnessColor)
-                || !volumeColor.equals(lastVolumeColor)
-                || !speedColor.equals(lastSpeedColor)) {
-            lastZoneWidth = zoneWidth;
-            lastBrightnessColor = brightnessColor;
-            lastVolumeColor = volumeColor;
-            lastSpeedColor = speedColor;
-            lastLeftAction = leftAction;
-            lastRightAction = rightAction;
-            lastTopAction = topAction;
-            lastSpeedZoneHeight = speedZoneHeight;
-            zoneView.invalidate();
-        }
-    }
-
-    public SwipeZonePreference(Context context, AttributeSet attrs, int defStyleAttr, int defStyleRes) {
-        super(context, attrs, defStyleAttr, defStyleRes);
-        init();
-    }
-
-    public SwipeZonePreference(Context context, AttributeSet attrs, int defStyleAttr) {
-        super(context, attrs, defStyleAttr);
-        init();
-    }
 
     public SwipeZonePreference(Context context, AttributeSet attrs) {
         super(context, attrs);
-        init();
-    }
-
-    public SwipeZonePreference(Context context) {
-        super(context);
-        init();
-    }
-
-    @Override
-    protected void onAttachedToHierarchy(PreferenceManager preferenceManager) {
-        super.onAttachedToHierarchy(preferenceManager);
-        updateUI();
-        listener.register();
-    }
-
-    @Override
-    protected void onPrepareForRemoval() {
-        super.onPrepareForRemoval();
-        listener.unregister();
-    }
-
-    private void init() {
-        setSelectable(false);
-        setPersistent(false);
     }
 
     /**
@@ -165,23 +85,14 @@ public final class SwipeZonePreference extends Preference {
         }
     }
 
-    @SuppressLint("MissingSuperCall")
     @Override
-    protected View onCreateView(ViewGroup parent) {
-        LinearLayout layout = new LinearLayout(getContext());
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(Dim.dp16, Dim.dp8, Dim.dp16, Dim.dp8);
-
-        zoneView = new ZoneView(getContext(), this::onZoneClick);
-        layout.addView(zoneView, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, Dim.dp(130)));
-
-        return layout;
+    protected View createView(Context context) {
+        zoneView = new ZoneView(context, this::onZoneClick);
+        return createRow(zoneView, Dim.dp(130));
     }
 
     @Override
-    protected void onBindView(View view) {
-        super.onBindView(view);
+    protected void refresh() {
         if (zoneView != null) {
             zoneView.invalidate();
         }
@@ -421,9 +332,9 @@ public final class SwipeZonePreference extends Preference {
 
             computeZoneRects();
 
-            final SwipeZoneAction leftAction  = Settings.SWIPE_LEFT_ZONE.get();
-            final SwipeZoneAction rightAction = Settings.SWIPE_RIGHT_ZONE.get();
-            final SwipeZoneAction topAction   = Settings.SWIPE_TOP_ZONE.get();
+            SwipeZoneAction leftAction  = Settings.SWIPE_LEFT_ZONE.get();
+            SwipeZoneAction rightAction = Settings.SWIPE_RIGHT_ZONE.get();
+            SwipeZoneAction topAction   = Settings.SWIPE_TOP_ZONE.get();
 
             final boolean leftOn  = leftAction != SwipeZoneAction.OFF;
             final boolean rightOn = rightAction != SwipeZoneAction.OFF;

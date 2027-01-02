@@ -14,7 +14,6 @@ import static app.morphe.extension.shared.StringRef.str;
 
 import android.content.Context;
 import android.net.Uri;
-import android.util.Base64;
 import android.view.View;
 
 import androidx.annotation.Nullable;
@@ -39,7 +38,7 @@ import app.morphe.extension.shared.patches.LithoRelayoutPatch;
 import app.morphe.extension.shared.requests.NetworkReconnect;
 import app.morphe.extension.shared.requests.Requester;
 import app.morphe.extension.shared.settings.Setting;
-import app.morphe.extension.youtube.patches.utils.ProtoNode;
+import app.morphe.extension.youtube.patches.UncensorThumbnailsPatch;
 import app.morphe.extension.youtube.settings.Settings;
 import app.morphe.extension.youtube.shared.NavigationBar;
 import app.morphe.extension.youtube.shared.PlayerType;
@@ -215,21 +214,6 @@ public final class DeArrowPatch {
         }
     }
 
-    /**
-     * Available if the thumbnails of any navigation are replaced, with DeArrow thumbnails or still captures.
-     */
-    public static final class ReplacedThumbnailsAvailability implements Setting.Availability {
-        @Override
-        public boolean isAvailable() {
-            return replacesThumbnailsAnywhere();
-        }
-
-        @Override
-        public List<Setting<?>> getParentSettings() {
-            return DeArrowThumbnailsAvailability.thumbnailSettings();
-        }
-    }
-
     public static final class StillImagesAvailability implements Setting.Availability {
         public static boolean usingStillImagesAnywhere() {
             return Settings.DEARROW_THUMBNAIL_HOME.get().useStillImages
@@ -306,6 +290,27 @@ public final class DeArrowPatch {
         ThumbnailOption(boolean useDeArrow, boolean useStillImages) {
             this.useDeArrow = useDeArrow;
             this.useStillImages = useStillImages;
+        }
+    }
+
+    public enum DeArrowIconOption {
+        NONE(false, false),
+        TITLES(true, false),
+        THUMBNAILS(false, true),
+        TITLES_AND_THUMBNAILS(true, true);
+
+        /**
+         * If the icon is shown before DeArrow titles.
+         */
+        public final boolean showForTitles;
+        /**
+         * If the icon is shown before the titles of videos with replaced thumbnails.
+         */
+        public final boolean showForThumbnails;
+
+        DeArrowIconOption(boolean showForTitles, boolean showForThumbnails) {
+            this.showForTitles = showForTitles;
+            this.showForThumbnails = showForThumbnails;
         }
     }
 
@@ -867,7 +872,7 @@ public final class DeArrowPatch {
                 return originalURL;
             }
 
-            final var decodedURL = DecodedThumbnailURL.decodeImageURL(originalURL);
+            var decodedURL = DecodedThumbnailURL.decodeImageURL(originalURL);
             if (decodedURL == null) {
                 return originalURL; // Not a thumbnail.
             }
@@ -882,7 +887,7 @@ public final class DeArrowPatch {
                 // Thumbnail is a Short or a Storyboard image used for seekbar thumbnails (must not replace these).
                 return originalURL;
             }
-            if (!Settings.DEARROW_UNBLUR_THUMBNAILS.get() && decodedURL.isBlurred()) {
+            if (UncensorThumbnailsPatch.isBlurred(originalURL)) {
                 // YouTube blurs the thumbnail as sensitive content. The replacement would not be blurred.
                 return originalURL;
             }
@@ -1162,12 +1167,11 @@ public final class DeArrowPatch {
     private static class DecodedThumbnailURL {
         private static final String YOUTUBE_THUMBNAIL_DOMAIN = "https://i.ytimg.com/";
         /**
-         * Query parameter of the image options, a base64 encoded proto message.
+         * URL path of the thumbnails that the creator localized. The name of the image ends with the language,
+         * such as 'vi_lc/dQw4w9WgXcQ/hq720_it.jpg' or 'hq720_zh-Hant.jpg'.
          */
-        private static final String IMAGE_OPTIONS_PARAMETER = "sqp";
-        private static final int IMAGE_OPTIONS_FIELD = 40734831;
-        private static final int IMAGE_EFFECTS_FIELD = 111432382;
-        private static final int IMAGE_BLUR_RADIUS_FIELD = 29;
+        private static final String LOCALIZED_URL_PATH = "vi_lc";
+        private static final String DEFAULT_URL_PATH = "vi";
 
         @Nullable
         static DecodedThumbnailURL decodeImageURL(String url) {
@@ -1208,36 +1212,25 @@ public final class DeArrowPatch {
 
         DecodedThumbnailURL(String fullURL, int urlPathStartIndex, int urlPathEndIndex, int videoIdStartIndex, int videoIdEndIndex,
                             int imageSizeStartIndex, int imageSizeEndIndex, int imageExtensionEndIndex) {
-            sanitizedURL = fullURL.substring(0, imageExtensionEndIndex);
-            urlPath = fullURL.substring(urlPathStartIndex, urlPathEndIndex);
+            String path = fullURL.substring(urlPathStartIndex, urlPathEndIndex);
+            String quality = fullURL.substring(imageSizeStartIndex, imageSizeEndIndex);
             videoId = fullURL.substring(videoIdStartIndex, videoIdEndIndex);
-            imageQuality = fullURL.substring(imageSizeStartIndex, imageSizeEndIndex);
             imageExtension = fullURL.substring(imageSizeEndIndex + 1, imageExtensionEndIndex);
+
+            final int languageIndex = quality.lastIndexOf('_');
+            if (path.equals(LOCALIZED_URL_PATH) && languageIndex > 0) {
+                // A localized thumbnail only loads with its signed query parameters, and has no still captures.
+                // So the thumbnail of the video that is not localized is used instead.
+                urlPath = DEFAULT_URL_PATH;
+                imageQuality = quality.substring(0, languageIndex);
+                sanitizedURL = YOUTUBE_THUMBNAIL_DOMAIN + urlPath + '/' + videoId + '/' + imageQuality + '.' + imageExtension;
+            } else {
+                urlPath = path;
+                imageQuality = quality;
+                sanitizedURL = fullURL.substring(0, imageExtensionEndIndex);
+            }
             viewTrackingParameters = (imageExtensionEndIndex == fullURL.length())
                     ? "" : fullURL.substring(imageExtensionEndIndex);
-        }
-
-        /**
-         * YouTube blurs a thumbnail with the image options of the 'sqp' query parameter,
-         * which also has the size of the image and is signed with the 'rs' parameter.
-         * A blurred thumbnail has a blur radius in the options.
-         *
-         * @return If YouTube blurs the thumbnail, such as a sensitive search result.
-         */
-        boolean isBlurred() {
-            if (viewTrackingParameters.isEmpty()) {
-                return false;
-            }
-            String options = Uri.parse(sanitizedURL + viewTrackingParameters).getQueryParameter(IMAGE_OPTIONS_PARAMETER);
-            if (options == null) {
-                return false;
-            }
-            List<ProtoNode> message = ProtoNode.parse(Base64.decode(options, Base64.URL_SAFE));
-            if (message == null) {
-                return false;
-            }
-            return ProtoNode.field(ProtoNode.message(message, IMAGE_OPTIONS_FIELD, IMAGE_EFFECTS_FIELD),
-                    IMAGE_BLUR_RADIUS_FIELD) != null;
         }
 
         /**

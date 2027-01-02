@@ -10,14 +10,32 @@ package app.morphe.extension.music.patches.lyrics.romanizers;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.lang.reflect.Method;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import app.morphe.extension.music.patches.lyrics.LyricsTestEnv;
+import app.morphe.extension.music.settings.Settings;
+import app.morphe.extension.shared.requests.FakeHttpConnection;
+import app.morphe.extension.shared.requests.Requester;
 
 public class RimeDictionaryStoreTest {
 
@@ -26,165 +44,170 @@ public class RimeDictionaryStoreTest {
         LyricsTestEnv.bootstrap();
     }
 
-    @Test
-    public void parseBuiltinNullReturnsEmpty() throws Exception {
-        assertTrue(callParseBuiltin(null).isEmpty());
+    @After
+    public void tearDown() {
+        Requester.setConnectionProvider(null);
     }
 
     @Test
-    public void parseBuiltinEmptyReturnsEmpty() throws Exception {
-        assertTrue(callParseBuiltin("").isEmpty());
+    public void parseBuiltinNullReturnsEmpty() {
+        assertTrue(RimeDictionaryStore.parseBuiltin(null).isEmpty());
     }
 
     @Test
-    public void parseBuiltinWhitespaceReturnsEmpty() throws Exception {
-        assertTrue(callParseBuiltin("   ").isEmpty());
+    public void parseBuiltinEmptyReturnsEmpty() {
+        assertTrue(RimeDictionaryStore.parseBuiltin("").isEmpty());
     }
 
     @Test
-    public void parseBuiltinSingleCode() throws Exception {
-        assertEquals(1, callParseBuiltin("yue").size());
-        assertTrue(callParseBuiltin("yue").contains("yue"));
+    public void parseBuiltinWhitespaceReturnsEmpty() {
+        assertTrue(RimeDictionaryStore.parseBuiltin("   ").isEmpty());
     }
 
     @Test
-    public void parseBuiltinMultipleCodes() throws Exception {
-        assertEquals(2, callParseBuiltin("yue, zh").size());
-        assertTrue(callParseBuiltin("yue, zh").contains("yue"));
-        assertTrue(callParseBuiltin("yue, zh").contains("zh"));
+    public void parseBuiltinSingleCode() {
+        assertEquals(1, RimeDictionaryStore.parseBuiltin("yue").size());
+        assertTrue(RimeDictionaryStore.parseBuiltin("yue").contains("yue"));
     }
 
     @Test
-    public void parseBuiltinLowercasesCodes() throws Exception {
-        assertTrue(callParseBuiltin("YUE").contains("yue"));
+    public void parseBuiltinMultipleCodes() {
+        assertEquals(2, RimeDictionaryStore.parseBuiltin("yue, zh").size());
+        assertTrue(RimeDictionaryStore.parseBuiltin("yue, zh").contains("yue"));
+        assertTrue(RimeDictionaryStore.parseBuiltin("yue, zh").contains("zh"));
     }
 
     @Test
-    public void parseBuiltinSkipsEmptyTokens() throws Exception {
+    public void parseBuiltinLowercasesCodes() {
+        assertTrue(RimeDictionaryStore.parseBuiltin("YUE").contains("yue"));
+    }
+
+    @Test
+    public void parseBuiltinSkipsEmptyTokens() {
         // "yue,,zh" splits to ["yue", "", "zh"]; empty is skipped, so 2 entries.
-        assertEquals(2, callParseBuiltin("yue,,zh").size());
+        assertEquals(2, RimeDictionaryStore.parseBuiltin("yue,,zh").size());
     }
 
     @Test
-    public void isValidCodeTwoLetters() throws Exception {
-        assertTrue(callIsValidCode("en"));
+    public void isValidCodeTwoLetters() {
+        assertTrue(RimeDictionaryStore.isValidCode("en"));
     }
 
     @Test
-    public void isValidCodeThreeLetters() throws Exception {
-        assertTrue(callIsValidCode("eng"));
+    public void isValidCodeThreeLetters() {
+        assertTrue(RimeDictionaryStore.isValidCode("eng"));
     }
 
     @Test
-    public void isValidCodeOneLetterRejected() throws Exception {
-        assertFalse(callIsValidCode("e"));
+    public void isValidCodeOneLetterRejected() {
+        assertFalse(RimeDictionaryStore.isValidCode("e"));
     }
 
     @Test
-    public void isValidCodeFourLettersRejected() throws Exception {
-        assertFalse(callIsValidCode("engl"));
+    public void isValidCodeFourLettersRejected() {
+        assertFalse(RimeDictionaryStore.isValidCode("engl"));
     }
 
     @Test
-    public void isValidCodeUppercaseRejected() throws Exception {
-        assertFalse(callIsValidCode("EN"));
+    public void isValidCodeUppercaseRejected() {
+        assertFalse(RimeDictionaryStore.isValidCode("EN"));
     }
 
     @Test
-    public void isValidCodeWithDigitRejected() throws Exception {
-        assertFalse(callIsValidCode("en1"));
+    public void isValidCodeWithDigitRejected() {
+        assertFalse(RimeDictionaryStore.isValidCode("en1"));
     }
 
     @Test
-    public void isValidCodeWithDashRejected() throws Exception {
-        assertFalse(callIsValidCode("en-US"));
+    public void isValidCodeWithDashRejected() {
+        assertFalse(RimeDictionaryStore.isValidCode("en-US"));
     }
 
     @Test
-    public void isSecureHttpsUrl() throws Exception {
-        assertTrue(callIsSecure("https://example.com"));
+    public void isSecureHttpsUrl() {
+        assertTrue(RimeDictionaryStore.isSecure("https://example.com"));
     }
 
     @Test
-    public void isSecureHttpUrlRejected() throws Exception {
-        assertFalse(callIsSecure("http://example.com"));
+    public void isSecureHttpUrlRejected() {
+        assertFalse(RimeDictionaryStore.isSecure("http://example.com"));
     }
 
     @Test
-    public void isSecureBareHttpsRejected() throws Exception {
-        assertFalse(callIsSecure("https://"));
+    public void isSecureBareHttpsRejected() {
+        assertFalse(RimeDictionaryStore.isSecure("https://"));
     }
 
     @Test
-    public void isSecureNonUrlRejected() throws Exception {
-        assertFalse(callIsSecure("not a url"));
+    public void isSecureNonUrlRejected() {
+        assertFalse(RimeDictionaryStore.isSecure("not a url"));
     }
 
     @Test
-    public void isZipTrueForZipUrl() throws Exception {
-        assertTrue(callIsZip("https://example.com/file.zip"));
+    public void isZipTrueForZipUrl() {
+        assertTrue(RimeDictionaryStore.isZip("https://example.com/file.zip"));
     }
 
     @Test
-    public void isZipTrueForZipUrlWithQuery() throws Exception {
-        assertTrue(callIsZip("https://example.com/file.zip?token=abc"));
+    public void isZipTrueForZipUrlWithQuery() {
+        assertTrue(RimeDictionaryStore.isZip("https://example.com/file.zip?token=abc"));
     }
 
     @Test
-    public void isZipFalseForYamlUrl() throws Exception {
-        assertFalse(callIsZip("https://example.com/file.yaml"));
+    public void isZipFalseForYamlUrl() {
+        assertFalse(RimeDictionaryStore.isZip("https://example.com/file.yaml"));
     }
 
     @Test
-    public void isZipFalseForNoExtension() throws Exception {
-        assertFalse(callIsZip("https://example.com/file"));
+    public void isZipFalseForNoExtension() {
+        assertFalse(RimeDictionaryStore.isZip("https://example.com/file"));
     }
 
     @Test
-    public void isZipTrueForUppercaseZip() throws Exception {
-        assertTrue(callIsZip("https://example.com/FILE.ZIP"));
+    public void isZipTrueForUppercaseZip() {
+        assertTrue(RimeDictionaryStore.isZip("https://example.com/FILE.ZIP"));
     }
 
     @Test
-    public void archiveNameEndsWithYaml() throws Exception {
-        String name = callArchiveName("en", "https://example.com/file.yaml");
+    public void archiveNameEndsWithYaml() {
+        String name = RimeDictionaryStore.archiveName("en", "https://example.com/file.yaml");
         assertTrue(name.endsWith(".yaml"));
         assertTrue(name.contains("en"));
     }
 
     @Test
-    public void archiveNameEndsWithZip() throws Exception {
-        String name = callArchiveName("yue", "https://example.com/file.zip");
+    public void archiveNameEndsWithZip() {
+        String name = RimeDictionaryStore.archiveName("yue", "https://example.com/file.zip");
         assertTrue(name.endsWith(".zip"));
         assertTrue(name.contains("yue"));
     }
 
     @Test
-    public void tableNameEndsWithBin() throws Exception {
-        String name = callTableName("yue", "https://example.com/file.yaml");
+    public void tableNameEndsWithBin() {
+        String name = RimeDictionaryStore.tableName("yue", "https://example.com/file.yaml");
         assertTrue(name.endsWith(".bin"));
         assertTrue(name.contains("yue"));
     }
 
     @Test
-    public void tableNameSameHashAsArchive() throws Exception {
+    public void tableNameSameHashAsArchive() {
         String url = "https://example.com/file.yaml";
-        String archive = callArchiveName("en", url);
-        String table = callTableName("en", url);
+        String archive = RimeDictionaryStore.archiveName("en", url);
+        String table = RimeDictionaryStore.tableName("en", url);
         String archiveHash = archive.substring(archive.indexOf('_') + 1, archive.lastIndexOf('.'));
         String tableHash = table.substring(table.indexOf('_') + 1, table.lastIndexOf('.'));
         assertEquals(archiveHash, tableHash);
     }
 
     @Test
-    public void magicForReturnsEightBytes() throws Exception {
-        byte[] magic = callMagicFor("en");
+    public void magicForReturnsEightBytes() {
+        byte[] magic = RimeDictionaryStore.magicFor("en");
         assertEquals(8, magic.length);
     }
 
     @Test
-    public void magicForStartsWithMRIME() throws Exception {
-        byte[] magic = callMagicFor("en");
+    public void magicForStartsWithMRIME() {
+        byte[] magic = RimeDictionaryStore.magicFor("en");
         assertEquals('M', (char) magic[0]);
         assertEquals('R', (char) magic[1]);
         assertEquals('I', (char) magic[2]);
@@ -193,101 +216,183 @@ public class RimeDictionaryStoreTest {
     }
 
     @Test
-    public void magicForDiffersPerCode() throws Exception {
-        byte[] magic1 = callMagicFor("en");
-        byte[] magic2 = callMagicFor("zh");
+    public void magicForDiffersPerCode() {
+        byte[] magic1 = RimeDictionaryStore.magicFor("en");
+        byte[] magic2 = RimeDictionaryStore.magicFor("zh");
         assertFalse(java.util.Arrays.equals(magic1, magic2));
     }
 
     @Test
-    public void magicForSameCodeSame() throws Exception {
-        byte[] magic1 = callMagicFor("en");
-        byte[] magic2 = callMagicFor("en");
+    public void magicForSameCodeSame() {
+        byte[] magic1 = RimeDictionaryStore.magicFor("en");
+        byte[] magic2 = RimeDictionaryStore.magicFor("en");
         assertArrayEquals(magic1, magic2);
     }
 
     @Test
-    public void parseCharSourceCantonese() throws Exception {
-        assertEquals(1, callParseCharSource("CANTONESE"));
+    public void parseCharSourceIgnoresCaseAndSpaces() {
+        assertEquals(RimeDictionaryStore.CHAR_SOURCE_CANTONESE,
+                RimeDictionaryStore.parseCharSource("  cantonese ", "wuu"));
+        assertEquals(RimeDictionaryStore.CHAR_SOURCE_PINYIN,
+                RimeDictionaryStore.parseCharSource("PINYIN", "hak"));
+        assertEquals(RimeDictionaryStore.CHAR_SOURCE_NONE,
+                RimeDictionaryStore.parseCharSource("NONE", "hak"));
     }
 
     @Test
-    public void parseCharSourcePinyin() throws Exception {
-        assertEquals(2, callParseCharSource("PINYIN"));
+    public void automaticCharSourceDependsOnTheLanguage() {
+        assertEquals(RimeDictionaryStore.CHAR_SOURCE_CANTONESE,
+                RimeDictionaryStore.parseCharSource("AUTO", "hak"));
+        assertEquals(RimeDictionaryStore.CHAR_SOURCE_NONE,
+                RimeDictionaryStore.parseCharSource("AUTO", "nan"));
+        assertEquals(RimeDictionaryStore.CHAR_SOURCE_PINYIN,
+                RimeDictionaryStore.parseCharSource("AUTO", "wuu"));
+        assertEquals(RimeDictionaryStore.CHAR_SOURCE_PINYIN,
+                RimeDictionaryStore.parseCharSource("unknown", "wuu"));
+    }
+
+    // -- reading a downloaded list and the lists it imports --
+
+    private static final byte[] MAGIC = RimeDictionaryStore.magicFor("hak");
+    private static final String LIST_URL = "https://example.com/rime/main/example.dict.yaml";
+    private static final String LIST = "---\nname: example\nimport_tables:\n  - names\n...\n字\tzi6\n";
+    private static final String IMPORTED_LIST = "---\nname: names\n...\n香港\thoeng1 gong2\n";
+
+    @Test
+    public void importsAreReadFromTheFolderOfTheList() throws Exception {
+        List<String> requested = new ArrayList<>();
+        Requester.setConnectionProvider(url -> {
+            requested.add(url.toString());
+            return url.getPath().equals("/rime/main/names.yaml")
+                    ? new FakeHttpConnection(url, 200, IMPORTED_LIST)
+                    : new FakeHttpConnection(url, 404, "");
+        });
+        WordReadingTable table = read(LIST_URL, textFile(LIST));
+
+        assertEquals(List.of("https://example.com/rime/main/names.dict.yaml",
+                "https://example.com/rime/main/names.dict.yml",
+                "https://example.com/rime/main/names.yaml"), requested);
+        assertEquals("zi6", table.reading("字"));
+        assertEquals("hoeng1 gong2", table.reading("香港"));
     }
 
     @Test
-    public void parseCharSourceNone() throws Exception {
-        assertEquals(3, callParseCharSource("NONE"));
+    public void importThatDoesNotExistIsLeftOut() throws Exception {
+        Requester.setConnectionProvider(url -> new FakeHttpConnection(url, 404, ""));
+        assertEquals("zi6", read(LIST_URL, textFile(LIST)).reading("字"));
     }
 
     @Test
-    public void parseCharSourceAuto() throws Exception {
-        assertEquals(0, callParseCharSource("AUTO"));
+    public void importThatFailsToDownloadFailsTheList() {
+        // The table would be kept without the words of the import otherwise.
+        Requester.setConnectionProvider(url -> new FakeHttpConnection(url, 503, ""));
+        assertThrows(IOException.class, () -> read(LIST_URL, textFile(LIST)));
     }
 
     @Test
-    public void parseCharSourceUnknownReturnsAuto() throws Exception {
-        assertEquals(0, callParseCharSource("unknown"));
+    public void importsAreReadFromTheArchive() throws Exception {
+        Requester.setConnectionProvider(url -> {
+            throw new IOException("Not part of the archive: " + url);
+        });
+        File archive = tempFile();
+        try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(archive))) {
+            addEntry(zip, "rime-main/settings.yaml", "a: b\n");
+            addEntry(zip, "rime-main/example.dict.yaml", LIST);
+            addEntry(zip, "rime-main/names.dict.yaml", IMPORTED_LIST);
+        }
+        WordReadingTable table = read("https://example.com/main.zip", archive);
+
+        assertEquals("zi6", table.reading("字"));
+        assertEquals("hoeng1 gong2", table.reading("香港"));
     }
 
     @Test
-    public void parseCharSourceLowercase() throws Exception {
-        assertEquals(1, callParseCharSource("cantonese"));
+    public void somethingElseThanAListFails() {
+        assertThrows(IOException.class, () -> read(LIST_URL, textFile("")));
+        assertThrows(IOException.class, () -> read(LIST_URL,
+                textFile("<!DOCTYPE html>\n<html>\n\t<body>Sign in</body>\n</html>\n")));
+        assertThrows(IOException.class, () -> read(LIST_URL, textFile("PK is not always a zip")));
     }
 
     @Test
-    public void parseCharSourceWithWhitespace() throws Exception {
-        assertEquals(1, callParseCharSource("  CANTONESE  "));
+    public void importUrlStaysInTheFolderOfTheList() throws Exception {
+        assertEquals("https://example.com/rime/main/cn_dicts/base.dict.yaml",
+                RimeDictionaryStore.importUrl(LIST_URL + "?raw=true", "cn_dicts/base.dict.yaml"));
+        assertNull(RimeDictionaryStore.importUrl(LIST_URL, "../other/base.dict.yaml"));
+        assertEquals("https://example.com/rime/main/https://other.com/base.dict.yaml",
+                RimeDictionaryStore.importUrl(LIST_URL, "https://other.com/base.dict.yaml"));
     }
 
-    @SuppressWarnings("unchecked")
-    private static java.util.Set<String> callParseBuiltin(String stored) throws Exception {
-        Method method = RimeDictionaryStore.class.getDeclaredMethod("parseBuiltin", String.class);
-        method.setAccessible(true);
-        return (java.util.Set<String>) method.invoke(null, stored);
+    @Test
+    public void importUrlRejectsEncodedAndQueryCandidates() throws Exception {
+        assertNull(RimeDictionaryStore.importUrl(LIST_URL, "%2e%2e/secret.yaml"));
+        assertNull(RimeDictionaryStore.importUrl(LIST_URL, "part.yaml?x=1"));
+        assertNull(RimeDictionaryStore.importUrl(LIST_URL, "sub/../../secret.yaml"));
     }
 
-    private static boolean callIsValidCode(String code) throws Exception {
-        Method method = RimeDictionaryStore.class.getDeclaredMethod("isValidCode", String.class);
-        method.setAccessible(true);
-        return Boolean.TRUE.equals(method.invoke(null, code));
+    @Test
+    public void batchReportsPartialSuccess() throws Exception {
+        String dict = "---\nname: a\n...\n字\tzi6\n";
+        Requester.setConnectionProvider(url -> url.getPath().endsWith("/a.dict.yaml")
+                ? new FakeHttpConnection(url, 200, dict)
+                : new FakeHttpConnection(url, 404, ""));
+        Settings.LYRICS_RIME_CUSTOM_DICTS.save(
+                "hak|Hakka|https://example.com/a.dict.yaml|NONE"
+                        + "\nwuu|Wu|https://example.com/b.dict.yaml|NONE");
+        RimeDictionaryStore.reset();
+        try {
+            CountDownLatch done = new CountDownLatch(1);
+            AtomicInteger entries = new AtomicInteger(-1);
+            AtomicInteger failed = new AtomicInteger(-1);
+            RimeDictionaryStore.ensureSelected(new RomanizationDictionary.Listener() {
+                @Override public void onDownload(String fileName, int percent) { }
+                @Override public void onBuilding(int percent) { }
+                @Override public void onReady(int count) {
+                    entries.set(count);
+                    done.countDown();
+                }
+                @Override public void onPartial(int count, int failedCount) {
+                    entries.set(count);
+                    failed.set(failedCount);
+                    done.countDown();
+                }
+                @Override public void onFailed() {
+                    failed.set(99);
+                    done.countDown();
+                }
+            });
+            assertTrue("batch did not finish", done.await(60, TimeUnit.SECONDS));
+            assertEquals(1, failed.get());
+            assertTrue("entries: " + entries.get(), entries.get() >= 1);
+        } finally {
+            Settings.LYRICS_RIME_CUSTOM_DICTS.save("");
+            RimeDictionaryStore.reset();
+        }
     }
 
-    private static boolean callIsSecure(String url) throws Exception {
-        Method method = RimeDictionaryStore.class.getDeclaredMethod("isSecure", String.class);
-        method.setAccessible(true);
-        return Boolean.TRUE.equals(method.invoke(null, url));
+    private static WordReadingTable read(String url, File list) throws Exception {
+        Path path = tempFile().toPath();
+        WordReadingTable.Builder builder = new WordReadingTable.Builder(path, MAGIC, 1 << 10, true);
+        RimeDictionaryStore.addWords(url, list, builder, RimeDictionaryStore.SILENT, () -> true);
+        builder.finish(0);
+        return WordReadingTable.open(path, MAGIC);
     }
 
-    private static boolean callIsZip(String url) throws Exception {
-        Method method = RimeDictionaryStore.class.getDeclaredMethod("isZip", String.class);
-        method.setAccessible(true);
-        return Boolean.TRUE.equals(method.invoke(null, url));
+    private static File textFile(String text) throws IOException {
+        File file = tempFile();
+        Files.write(file.toPath(), text.getBytes(StandardCharsets.UTF_8));
+        return file;
     }
 
-    private static String callArchiveName(String code, String url) throws Exception {
-        Method method = RimeDictionaryStore.class.getDeclaredMethod("archiveName", String.class, String.class);
-        method.setAccessible(true);
-        return (String) method.invoke(null, code, url);
+    private static File tempFile() throws IOException {
+        File file = File.createTempFile("rime-test", null);
+        file.deleteOnExit();
+        return file;
     }
 
-    private static String callTableName(String code, String url) throws Exception {
-        Method method = RimeDictionaryStore.class.getDeclaredMethod("tableName", String.class, String.class);
-        method.setAccessible(true);
-        return (String) method.invoke(null, code, url);
-    }
-
-    private static byte[] callMagicFor(String code) throws Exception {
-        Method method = RimeDictionaryStore.class.getDeclaredMethod("magicFor", String.class);
-        method.setAccessible(true);
-        return (byte[]) method.invoke(null, code);
-    }
-
-    private static int callParseCharSource(String value) throws Exception {
-        Method method = RimeDictionaryStore.class.getDeclaredMethod("parseCharSource", String.class);
-        method.setAccessible(true);
-        Object result = method.invoke(null, value);
-        return result instanceof Number ? ((Number) result).intValue() : 0;
+    private static void addEntry(ZipOutputStream zip, String name, String text) throws IOException {
+        zip.putNextEntry(new ZipEntry(name));
+        zip.write(text.getBytes(StandardCharsets.UTF_8));
+        zip.closeEntry();
     }
 }

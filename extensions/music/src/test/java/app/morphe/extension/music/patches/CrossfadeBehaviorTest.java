@@ -17,7 +17,6 @@ import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
-import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Set;
 
@@ -42,8 +41,6 @@ public class CrossfadeBehaviorTest {
         resetState();
         setSettings(true, true);
         Settings.CASTING.save(false);
-        Settings.AB_LOOP.save(false);
-        setLoopRange(-1, -1);
     }
 
     // region Repeat-one
@@ -308,19 +305,6 @@ public class CrossfadeBehaviorTest {
 
     // endregion
 
-    private static void setLoopRange(long start, long end) {
-        try {
-            Field startField = LoopVideoPatch.class.getDeclaredField("rangeStartMs");
-            Field endField = LoopVideoPatch.class.getDeclaredField("rangeEndMs");
-            startField.setAccessible(true);
-            endField.setAccessible(true);
-            startField.set(null, start);
-            endField.set(null, end);
-        } catch (ReflectiveOperationException e) {
-            throw new AssertionError(e);
-        }
-    }
-
     // region Next track load
 
     private static boolean idleLoadFailed(long nowMs) {
@@ -347,6 +331,19 @@ public class CrossfadeBehaviorTest {
         assertFalse(idleLoadFailed(4_300));
         assertFalse(idleLoadFailed(6_200));
         assertTrue(idleLoadFailed(6_300));
+    }
+
+    @Test
+    public void requestedSongIsNotTakenForADismissedQueue() {
+        // On a slow network the load came 5.3 s after the request.
+        CrossfadePatch.onPlayerRequest("video");
+        assertFalse(idleLoadFailed(1_000));
+        assertFalse(idleLoadFailed(6_300));
+
+        // The next skip waits for a request of its own.
+        call("awaitNextLoad", new Class<?>[]{});
+        assertFalse(idleLoadFailed(7_000));
+        assertTrue(idleLoadFailed(9_000));
     }
 
     @Test

@@ -97,10 +97,10 @@ final class LyricsWordTimingCalc {
         if (timings.isEmpty()) {
             return timings;
         }
-        final int[] dictionaryGroups = CjkWordGroups.forLine(lineText);
+        int[] dictionaryGroups = CjkWordGroups.forLine(lineText);
         final boolean dictionary = dictionaryGroups != null;
         // ICU breaks supply word ids for scripts without a dictionary; stepped styles need them.
-        final int[] groups = dictionary ? dictionaryGroups : groupsFromBoundaries(lineText);
+        int[] groups = dictionary ? dictionaryGroups : groupsFromBoundaries(lineText);
         if (groups == null) {
             return timings;
         }
@@ -151,8 +151,8 @@ final class LyricsWordTimingCalc {
     @Nullable
     private static int[] groupsFromBoundaries(String lineText) {
         if (lineText.isEmpty()) return null;
-        final int[] bounds = LyricsWordBoundaries.wordBoundaries(lineText);
-        final int[] groups = new int[lineText.length()];
+        int[] bounds = LyricsWordBoundaries.wordBoundaries(lineText);
+        int[] groups = new int[lineText.length()];
         Arrays.fill(groups, -1);
         int group = 0;
         for (int i = 0; i + 1 < bounds.length; i++) {
@@ -192,7 +192,7 @@ final class LyricsWordTimingCalc {
         return false;
     }
 
-    /** The line's own word timings, with any text they leave out lit along with its neighbours. */
+    /** The line's own word timings, with any text they leave out lit along with its neighbors. */
     static List<WordTiming> computeWordTimingsFromWords(LyricsLine line) {
         final boolean singleTimedWord = line.words().size() == 1
                 && line.words().get(0).startMs() >= 0
@@ -209,14 +209,14 @@ final class LyricsWordTimingCalc {
             return Collections.emptyList();
         }
 
-        // The drawn text of a background vocal has lost its brackets, so its words lose them too.
-        final boolean secondary = LyricsTextUtils.isSecondaryLine(line);
+        // A background vocal drawn without its brackets has words without them too.
+        final boolean stripBrackets = LyricsTextUtils.losesBrackets(line);
         // Ruby on a plain-text line has no real timing; all its timings are averaged.
         final boolean averaged = !hasRealTimings;
         int offset = 0;
         for (int wi = 0; wi < line.words().size(); wi++) {
             Word word = line.words().get(wi);
-            String rawWordText = secondary
+            String rawWordText = stripBrackets
                     ? LyricsBracketSplitter.stripAllBrackets(word.text()) : word.text();
             String trimmed = rawWordText.trim();
             if (trimmed.isEmpty()) {
@@ -224,7 +224,7 @@ final class LyricsWordTimingCalc {
             }
             final boolean wordTrailingSpace = word.endsWithSpace() || rawWordText.endsWith(" ");
             String rawRom = word.romaji();
-            if (rawRom != null && secondary) {
+            if (rawRom != null && stripBrackets) {
                 rawRom = LyricsBracketSplitter.stripAllBrackets(rawRom);
             }
 
@@ -331,7 +331,7 @@ final class LyricsWordTimingCalc {
             nextCharOffset++;
         }
         if (firstStart <= nextCharOffset) {
-            final int[] hit = wordHit(text, textLength, firstStart, token);
+            int[] hit = wordHit(text, textLength, firstStart, token);
             final int wordEnd = hit[2];
             final boolean nextCont = wordEnd < textLength && LyricsWordBoundaries.isWordContinuation(text.charAt(wordEnd));
             if (!wordTrailingSpace || !nextCont) {
@@ -345,7 +345,7 @@ final class LyricsWordTimingCalc {
             if (start < 0) {
                 break;
             }
-            final int[] hit = wordHit(text, textLength, start, token);
+            int[] hit = wordHit(text, textLength, start, token);
             final int wordStart = hit[0];
             final int wordEnd = hit[2];
             if (wordEnd <= wordStart) {
@@ -379,23 +379,6 @@ final class LyricsWordTimingCalc {
             @Nullable String rom,
             boolean wordTrailingSpace,
             @Nullable String ruby,
-            boolean averaged) {
-        return appendMatchedWordTiming(timings, text, textLength, offset, token, bareToken,
-                startMs, endMs, rom, wordTrailingSpace, ruby, averaged, -1);
-    }
-
-    static int appendMatchedWordTiming(
-            List<WordTiming> timings,
-            String text,
-            int textLength,
-            int offset,
-            String token,
-            String bareToken,
-            long startMs,
-            long endMs,
-            @Nullable String rom,
-            boolean wordTrailingSpace,
-            @Nullable String ruby,
             boolean averaged, int wordGroup) {
         // The drawn line may hold the word's marks elsewhere, hence the bare word to fall back on.
         int start = usableHit(text, textLength, offset, token, wordTrailingSpace);
@@ -408,7 +391,7 @@ final class LyricsWordTimingCalc {
             // Left where it was, so words after an unmatched one can still be found.
             return offset;
         }
-        final int[] hit = wordHit(text, textLength, start, matched);
+        int[] hit = wordHit(text, textLength, start, matched);
         final int wordStart = hit[0];
         final int spanEnd = hit[1];
         final int wordEnd = hit[2];

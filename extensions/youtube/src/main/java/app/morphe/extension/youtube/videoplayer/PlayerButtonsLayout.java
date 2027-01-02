@@ -30,6 +30,10 @@ public final class PlayerButtonsLayout {
         }
     }
 
+    static int columnHeight(int count, int buttonSize, int top, int bottom) {
+        return Math.min(count * buttonSize, Math.max(0, bottom - top));
+    }
+
     private static final String BUTTON_SEPARATOR = ",";
 
     // The player uses one snapshot until restart. The editor works on a separate copy.

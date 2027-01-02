@@ -19,7 +19,7 @@ import java.util.List;
 
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
-import app.morphe.extension.shared.patches.ElementHostsPatch;
+import app.morphe.extension.shared.patches.RenderNextElementsPatch;
 import app.morphe.extension.shared.patches.components.BufferAsciiStrings;
 import app.morphe.extension.shared.patches.components.ByteArrayFilterGroup;
 import app.morphe.extension.shared.patches.components.ByteArrayFilterGroupList;
@@ -28,16 +28,21 @@ import app.morphe.extension.shared.patches.components.Filter;
 import app.morphe.extension.shared.patches.components.StringFilterGroup;
 import app.morphe.extension.shared.patches.components.StringFilterGroupList;
 import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.ButtonViewModel;
-import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.ComponentType;
 import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.Element;
 import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.ElementModel;
 import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.LockupModel;
+import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.VideoActionBarData;
 import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.VideoActionBarItem;
 import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.VideoActionBarItemContent;
 import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.VideoActionBarModel;
 import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.VideoActionBarOverflow;
 import app.morphe.extension.youtube.innertube.FeedCardLayoutOuterClass.VideoActionBarViewModel;
+import app.morphe.extension.youtube.patches.RestoreOldVideoActionBarPatch;
+import app.morphe.extension.youtube.patches.ReturnYouTubeDislikePatch;
+import app.morphe.extension.youtube.patches.utils.Elements;
 import app.morphe.extension.youtube.patches.utils.FeedVideoCardsPatch;
+import app.morphe.extension.youtube.patches.utils.ProtoNode;
+import app.morphe.extension.youtube.patches.utils.VideoActionBarItems;
 import app.morphe.extension.youtube.settings.Settings;
 
 @SuppressWarnings("unused")
@@ -141,13 +146,22 @@ public final class VideoActionButtonsFilter extends Filter {
     private static final String ASK_PANEL_ID = "PAyouchat";
     private static final String COMPACT_CHANNEL_BAR_PREFIX = "compact_channel_bar.e";
     private static final String COMPACTIFY_VIDEO_ACTION_BAR_PREFIX = "compactify_video_action_bar.e";
+    /**
+     * The buttons of the layout with two rows, which RestoreOldVideoActionBarPatch puts in a container.
+     */
+    private static final String TWO_ROWS_VIDEO_ACTION_BAR_PREFIX = "ContainerType|" + COMPACTIFY_VIDEO_ACTION_BAR_PREFIX;
     private static final String ELEMENT_BUTTON_ID = "id.elements.button";
+    /**
+     * Type of the item of the Stop ads button.
+     */
+    private static final int ITEM_TYPE_STOP_ADS = 2;
     /**
      * State of a button that does nothing when tapped, such as the Comments button of a video
      * that cannot have comments, which shows the number of comments.
      */
     private static final int BUTTON_STATE_DISABLED = 3;
     private static final boolean HIDE_DISABLED_COMMENTS_BUTTON = Settings.HIDE_DISABLED_COMMENTS_BUTTON.get();
+    private static final boolean HIDE_LIKE_COUNT = Settings.HIDE_LIKE_COUNT.get();
     /**
      * Whether to perform {@link #hideActionButtons(byte[])}.
      */
@@ -156,7 +170,7 @@ public final class VideoActionButtonsFilter extends Filter {
     private static final String VIDEO_ACTION_BAR_PREFIX = "video_action_bar.e";
 
     static {
-        boolean hideActionButton = HIDE_DISABLED_COMMENTS_BUTTON;
+        boolean hideActionButton = HIDE_DISABLED_COMMENTS_BUTTON || HIDE_LIKE_COUNT;
         for (ActionButton button : ActionButton.values()) {
             if (button.shouldHide) {
                 hideActionButton = true;
@@ -263,14 +277,15 @@ public final class VideoActionButtonsFilter extends Filter {
             }
             return false;
         } else if (matchedGroup == minimalActionBarGroup) {
-            return HIDE_ACTION_BUTTON && ElementHostsPatch.isRenderNextContext(contextInterface)
+            return HIDE_ACTION_BUTTON && RenderNextElementsPatch.isRenderNextContext(contextInterface)
                     && hasOnlyHiddenActions(buffer);
         } else if (matchedGroup == channelProfile || matchedGroup == subscribeButton) {
             // Only the Subscribe and Join buttons next to the channel avatar in the action bar,
             // or in the channel bar above it.
             return Utils.startsWithAny(path, COMPACT_CHANNEL_BAR_PREFIX, COMPACTIFY_VIDEO_ACTION_BAR_PREFIX, VIDEO_ACTION_BAR_PREFIX);
         } else if (matchedGroup == likeSubscribeGlow) {
-            return Utils.startsWithAny(path, COMPACT_CHANNEL_BAR_PREFIX, COMPACTIFY_VIDEO_ACTION_BAR_PREFIX, VIDEO_ACTION_BAR_PREFIX);
+            return Utils.startsWithAny(path, COMPACT_CHANNEL_BAR_PREFIX, COMPACTIFY_VIDEO_ACTION_BAR_PREFIX,
+                    VIDEO_ACTION_BAR_PREFIX, TWO_ROWS_VIDEO_ACTION_BAR_PREFIX);
         } else if (matchedGroup == moreButton) {
             return true;
         }
@@ -290,20 +305,38 @@ public final class VideoActionButtonsFilter extends Filter {
 
         try {
             Element element = Element.parseFrom(bytes);
-            ComponentType componentType = element.getType().getComponentType();
-            ElementModel model = componentType.getModel();
+            if (element.getType().hasContainer() && element.getChildrenCount() == 1) {
+                // The buttons of the layout with two rows, in the container of RestoreOldVideoActionBarPatch.
+                return element.toBuilder()
+                        .setChildren(0, Element.parseFrom(hideActionButtons(element.getChildren(0).toByteArray())))
+                        .build()
+                        .toByteArray();
+            }
+
+            ElementModel model = element.getType().getComponentType().getModel();
             ElementModel.Builder newModel = model.toBuilder();
 
             if (model.hasVideoActionBarModel()) {
                 VideoActionBarModel actionBarModel = model.getVideoActionBarModel();
-                newModel.setVideoActionBarModel(actionBarModel.toBuilder()
-                        .setVideoActionBarData(actionBarModel.getVideoActionBarData().toBuilder()
-                                .clearActions()
-                                .addAllActions(getShownActions(actionBarModel.getVideoActionBarData().getActionsList()))));
+                VideoActionBarModel.Builder newActionBarModel = actionBarModel.toBuilder();
+                if (actionBarModel.hasVideoActionBarData()) {
+                    newActionBarModel.setVideoActionBarData(withShownActions(actionBarModel.getVideoActionBarData()));
+                }
+                if (actionBarModel.getVideoActionBarDataHolder().hasVideoActionBarData()) {
+                    newActionBarModel.setVideoActionBarDataHolder(actionBarModel.getVideoActionBarDataHolder().toBuilder()
+                            .setVideoActionBarData(withShownActions(actionBarModel.getVideoActionBarDataHolder().getVideoActionBarData())));
+                }
+                newModel.setVideoActionBarModel(newActionBarModel);
             } else if (model.getLockupModel().getViewModel().hasVideoActionBarViewModel()) {
                 LockupModel lockupModel = model.getLockupModel();
                 VideoActionBarViewModel actionBar = lockupModel.getViewModel().getVideoActionBarViewModel();
                 List<VideoActionBarItem> shownActions = getShownActions(actionBar.getActionsList());
+                if (actionBar.getLayoutStyle() == RestoreOldVideoActionBarPatch.LAYOUT_STYLE_CLASSIC) {
+                    // The classic layout has no More menu, the only one that draws the Stop ads item,
+                    // and gives the item no width, which leaves a gap between the buttons,
+                    // or a row with no button in the layout with two rows.
+                    shownActions.removeIf(action -> action.getItemType() == ITEM_TYPE_STOP_ADS);
+                }
                 VideoActionBarViewModel.Builder newActionBar = actionBar.toBuilder()
                         .clearActions()
                         .addAllActions(shownActions);
@@ -319,13 +352,46 @@ public final class VideoActionButtonsFilter extends Filter {
                 return bytes;
             }
 
-            return element.toBuilder()
-                    .setType(element.getType().toBuilder()
-                            .setComponentType(componentType.toBuilder().setModel(newModel)))
-                    .build()
-                    .toByteArray();
+            return Elements.withModel(element, newModel.build()).toByteArray();
         } catch (Exception ex) {
             Logger.printException(() -> "hideActionButtons failure", ex);
+        }
+
+        return bytes;
+    }
+
+    /**
+     * Injection point.
+     * <p>
+     * Removes the like count from the line below the title of the watch page,
+     * such as "@channel  1.2M views  30K likes  3d ago  ...more".
+     */
+    public static byte[] hideSubtitleLikeCount(byte[] bytes) {
+        if (!HIDE_LIKE_COUNT) {
+            return bytes;
+        }
+
+        try {
+            if (!FeedVideoCardsPatch.getElementText(bytes).contains(LayoutComponentsFilter.VIDEO_METADATA_TEMPLATE)) {
+                return bytes;
+            }
+
+            List<ProtoNode> element = ProtoNode.parse(bytes);
+            if (element == null) {
+                return bytes;
+            }
+
+            boolean modified = false;
+            for (ProtoNode subtitle : ProtoNode.findMessages(element, LayoutComponentsFilter.VIDEO_METADATA_SUBTITLE_FIELD)) {
+                modified |= ProtoNode.removeFields(subtitle.children, LayoutComponentsFilter.SUBTITLE_LIKE_COUNT_FIELDS);
+            }
+
+            if (modified) {
+                Logger.printDebug(() -> "Removed the like count below the title");
+                return ProtoNode.write(element);
+            }
+        } catch (Exception ex) {
+            Logger.printException(() -> "hideSubtitleLikeCount failure", ex);
         }
 
         return bytes;
@@ -343,6 +409,13 @@ public final class VideoActionButtonsFilter extends Filter {
             Logger.printException(() -> "hasOnlyHiddenActions failure", ex);
         }
         return false;
+    }
+
+    private static VideoActionBarData withShownActions(VideoActionBarData data) {
+        return data.toBuilder()
+                .clearActions()
+                .addAllActions(getShownActions(data.getActionsList()))
+                .build();
     }
 
     private static List<VideoActionBarItem> getShownActions(List<VideoActionBarItem> actions) {
@@ -376,6 +449,15 @@ public final class VideoActionButtonsFilter extends Filter {
             }
             if (!ActionButton.MORE.shouldHide && hasMenuItem) {
                 shownActions.add(action.toBuilder().setContent(content.toBuilder().setOverflow(overflow)).build());
+            }
+        }
+        if (HIDE_LIKE_COUNT) {
+            List<VideoActionBarItem> newActions = VideoActionBarItems.mapActions(shownActions,
+                    ReturnYouTubeDislikePatch.isLikeCountEmptied()
+                            ? VideoActionBarItems::withEmptiedLikeCount
+                            : VideoActionBarItems::withoutLikeCount);
+            if (newActions != null) {
+                return newActions;
             }
         }
         return shownActions;
@@ -424,7 +506,7 @@ public final class VideoActionButtonsFilter extends Filter {
                     && HIDE_DISABLED_COMMENTS_BUTTON && buttonViewModel.getState() == BUTTON_STATE_DISABLED);
         }
 
-        final ActionButton actionButton;
+        ActionButton actionButton;
         if (content.hasLikeDislikeButtons()) {
             actionButton = ActionButton.LIKE_DISLIKE;
         } else if (content.hasLikeButton()) {

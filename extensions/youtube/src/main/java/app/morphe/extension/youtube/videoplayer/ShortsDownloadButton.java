@@ -21,10 +21,9 @@ import app.morphe.extension.shared.ResourceUtils;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.patches.components.BufferAsciiStrings;
 import app.morphe.extension.shared.settings.BooleanSetting;
-import app.morphe.extension.shared.spoof.SpoofAppVersionPatch;
 import app.morphe.extension.youtube.patches.DownloadsPatch;
-import app.morphe.extension.youtube.patches.VersionCheckPatch;
 import app.morphe.extension.youtube.patches.components.LayoutComponentsFilter;
+import app.morphe.extension.youtube.patches.spoof.SpoofAppVersionPatch;
 import app.morphe.extension.youtube.patches.utils.FlyoutUtils;
 import app.morphe.extension.youtube.settings.Settings;
 
@@ -36,12 +35,14 @@ import app.morphe.extension.youtube.settings.Settings;
 @SuppressWarnings("unused")
 public final class ShortsDownloadButton {
 
-    private static final boolean USE_EXPERIMENTAL_ICONS = VersionCheckPatch.IS_20_31_OR_GREATER
-            && !SpoofAppVersionPatch.isSpoofingToLessThan("20.31.00");
-
-    public static final String DOWNLOAD_ICON = USE_EXPERIMENTAL_ICONS
+    public static final String DOWNLOAD_ICON = SpoofAppVersionPatch.HAS_EXPERIMENTAL_ICONS
             ? "yt_outline_experimental_download_vd_theme_24"
             : "yt_outline_download_black_24";
+
+    /**
+     * Id of the download item, which has the same place in the order of the menu items as the download item of the app.
+     */
+    public static final String ITEM_ID = "morphe_download";
 
     /**
      * Duration of a video, such as 6:01 or 1:02:03, at the start of a text of the card.
@@ -98,7 +99,7 @@ public final class ShortsDownloadButton {
 
             // The menus leave out the download item of the app when its text is hidden
             // by "Hide feed flyout menu", so this item is left out as well.
-            String text = str("morphe_download");
+            String text = str(ITEM_ID);
             if (!isShort && Settings.HIDE_FEED_FLYOUT_MENU.get()) {
                 if (LayoutComponentsFilter.isFlyoutMenuFiltered(text)) {
                     return nextButtonIndex;
@@ -124,8 +125,8 @@ public final class ShortsDownloadButton {
             };
             // The app can bind its download item after this item is added.
             return isShort
-                    ? FlyoutUtils.addFlyoutButton(flyoutPanel, downloadIcon, text, onClick, nextButtonIndex)
-                    : FlyoutUtils.addFlyoutSaveButton(flyoutPanel, downloadIcon, text, onClick, nextButtonIndex, true);
+                    ? FlyoutUtils.addFlyoutButton(flyoutPanel, downloadIcon, ITEM_ID, text, onClick, nextButtonIndex)
+                    : FlyoutUtils.addFlyoutSaveButton(flyoutPanel, downloadIcon, ITEM_ID, text, onClick, nextButtonIndex, true);
         } catch (Exception ex) {
             Logger.printException(() -> "addFlyoutButton failure", ex);
             return nextButtonIndex;

@@ -22,6 +22,7 @@ import app.morphe.extension.music.patches.lyrics.model.LyricsBracketSplitter;
 import app.morphe.extension.music.patches.lyrics.model.LyricsFilter;
 import app.morphe.extension.music.patches.lyrics.model.LyricsLine;
 import app.morphe.extension.music.patches.lyrics.model.TrackInfo;
+import app.morphe.extension.music.settings.Settings;
 import app.morphe.extension.shared.Utils;
 
 /**
@@ -31,6 +32,24 @@ import app.morphe.extension.shared.Utils;
 public final class LyricsTextUtils {
 
     private LyricsTextUtils() {
+    }
+
+    /**
+     * @return If the code point is any space, including the no-break spaces.
+     */
+    public static boolean isWhitespace(int cp) {
+        return Character.isWhitespace(cp) || Character.isSpaceChar(cp);
+    }
+
+    /**
+     * @return If the text has only brackets and quotes that open.
+     */
+    public static boolean isOpening(String piece) {
+        return piece.codePoints().allMatch(cp -> {
+            final int type = Character.getType(cp);
+            return type == Character.START_PUNCTUATION || type == Character.INITIAL_QUOTE_PUNCTUATION
+                    || cp == '"' || cp == '\'' || cp == '„' || cp == '‚' || cp == '¿' || cp == '¡';
+        });
     }
 
     static boolean isSmallAt(CharSequence text, int offset) {
@@ -64,10 +83,18 @@ public final class LyricsTextUtils {
         return line.isBG() || LyricsBracketSplitter.isBracketedVocal(line.text());
     }
 
-    /** The text a line is drawn with: a background vocal sits on a line of its own, so it loses its brackets. */
+    /** Whether the line is a background vocal drawn without its brackets. */
+    static boolean losesBrackets(LyricsLine line) {
+        return !Settings.preserveBackgroundBrackets() && isSecondaryLine(line);
+    }
+
+    /**
+     * The text a line is drawn with: a background vocal sits on a line of its own, so it loses its
+     * brackets unless the user keeps them.
+     */
     public static String displayLineText(LyricsLine line) {
         String raw = line.text();
-        return isSecondaryLine(line) ? LyricsBracketSplitter.stripAllBrackets(raw).trim() : raw;
+        return losesBrackets(line) ? LyricsBracketSplitter.stripAllBrackets(raw).trim() : raw;
     }
 
     /**

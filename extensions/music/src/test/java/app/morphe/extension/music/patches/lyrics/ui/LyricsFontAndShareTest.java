@@ -33,6 +33,7 @@ import app.morphe.extension.music.patches.lyrics.derive.WeightedWord;
 import app.morphe.extension.music.patches.lyrics.model.Lyrics;
 import app.morphe.extension.music.patches.lyrics.model.LyricsLine;
 import app.morphe.extension.music.patches.lyrics.model.TrackInfo;
+import app.morphe.extension.music.settings.Settings;
 
 public class LyricsFontAndShareTest {
 
@@ -136,6 +137,25 @@ public class LyricsFontAndShareTest {
     }
 
     @Test
+    public void fullscreenFontFollowsPanelUntilSeparatedAndSet() {
+        final boolean separate = Settings.LYRICS_TEXT_COLOR_SEPARATE.get();
+        String fullscreenFont = Settings.LYRICS_FULLSCREEN_CUSTOM_FONT.get();
+        try {
+            Settings.LYRICS_TEXT_COLOR_SEPARATE.save(true);
+            Settings.LYRICS_FULLSCREEN_CUSTOM_FONT.save("");
+            assertFalse(LyricsFontManager.hasFullscreenFont());
+            Settings.LYRICS_FULLSCREEN_CUSTOM_FONT.save("fullscreen.ttf|Fullscreen Font");
+            assertTrue(LyricsFontManager.hasFullscreenFont());
+            assertEquals("Fullscreen Font", LyricsFontManager.fontName(true));
+            Settings.LYRICS_TEXT_COLOR_SEPARATE.save(false);
+            assertFalse(LyricsFontManager.hasFullscreenFont());
+        } finally {
+            Settings.LYRICS_TEXT_COLOR_SEPARATE.save(separate);
+            Settings.LYRICS_FULLSCREEN_CUSTOM_FONT.save(fullscreenFont);
+        }
+    }
+
+    @Test
     public void parsesStaticTrueTypeBoldFontMetadata() {
         byte[] sfProBold = buildSyntheticSfnt(0x00010000, 700, "SF Pro Bold", false);
         LyricsFontManager.FontMetadata meta = LyricsFontManager.parseFontMetadata(sfProBold);
@@ -198,9 +218,7 @@ public class LyricsFontAndShareTest {
         assertEquals(5, sel.count());
 
         // Exported lines are always in ascending song order
-        assertEquals(
-                List.of("Line one", "Line two", "Line three", "Line four", "Line six"),
-                sel.selectedLinesInOrder(lines, idx -> lines.get(idx).text()));
+        assertEquals(List.of(1, 2, 3, 4, 6), sel.selectedIndicesInOrder());
 
         // Deselecting one allows selecting another
         assertTrue(sel.toggle(6));
@@ -322,8 +340,7 @@ public class LyricsFontAndShareTest {
         List<LyricsShareCardRenderer.CardSwatch> swatches =
                 LyricsShareCardRenderer.buildPaletteSwatches(LyricsShareCardRenderer.CardPalette.DEFAULT);
         assertTrue(swatches.size() >= 5);
-        assertTrue(swatches.get(0).useBlurredMesh());
-        assertFalse(swatches.get(1).useBlurredMesh());
+        assertEquals(LyricsShareCardRenderer.BackgroundMode.BLUR_MESH, swatches.get(0).backgroundMode());
         assertEquals(LyricsShareCardRenderer.BackgroundMode.SOLID_COLOR, swatches.get(1).backgroundMode());
 
         // Custom flat color picks contrasting text ink automatically
@@ -592,5 +609,13 @@ public class LyricsFontAndShareTest {
         assertFalse(app.morphe.extension.music.settings.Settings.isWordAnimSmooth());
         assertFalse(app.morphe.extension.music.settings.Settings.isWordAnimCharacter());
         assertFalse(app.morphe.extension.music.settings.Settings.isWordAnimKaraoke());
+    }
+
+    @Test
+    public void reloadIncrementsFontRevision() {
+        int before = LyricsFontManager.revision();
+        LyricsFontManager.reload(null, false);
+        int after = LyricsFontManager.revision();
+        assertEquals(before + 1, after);
     }
 }

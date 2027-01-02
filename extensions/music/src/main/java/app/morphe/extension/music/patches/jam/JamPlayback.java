@@ -13,14 +13,15 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.content.res.Resources;
 import android.view.View;
+import androidx.annotation.Nullable;
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Objects;
 import java.util.Set;
 import java.util.WeakHashMap;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 /** Native command choices and native now-playing adapter refresh. No local audio mirror. */
@@ -125,10 +126,15 @@ public final class JamPlayback {
             Object endpoint,
             Object map,
             byte[] bytes
-    ) {
+    ) throws JSONException {
         capture(owner);
-        String video = QueueCommand.watchVideo(bytes);
+        JSONObject roomCommand = roomCommand(bytes);
+        if (roomCommand != null) {
+            JamUI.edit(Utils.getContext(), roomCommand);
+            return true;
+        }
         if (!participant()) return false;
+        String video = QueueCommand.watchVideo(bytes);
         if (video == null) {
             if (QueueCommand.isPlayback(bytes)) {
                 JamUI.unsupported();
@@ -145,6 +151,34 @@ public final class JamPlayback {
                 )
         );
         return true;
+    }
+
+    /**
+     * @return The command that plays the selection for everyone in an internet Jam,
+     *         or null if the selection plays locally.
+     */
+    @Nullable
+    private static JSONObject roomCommand(byte[] bytes) throws JSONException {
+        JSONObject session = JamUI.latest.optJSONObject("session");
+        // The last known room is kept when the companion goes away. Without the companion nothing
+        // can reach the room, and the selection must still play.
+        if (session == null || !JamUI.connected()) return null;
+        String role = session.optString("role");
+        boolean guest = JamPanel.internetGuest(role) && session.optBoolean("sessionPlayback");
+        boolean host = "Host".equals(role) && session.optBoolean("sessionHostPlayback");
+        if (!guest && !host) return null;
+        // The companion cannot start playback until the player of this device has a track, which it
+        // may not have after the app restarts. The first selection has to play locally.
+        if (!JamClock.hasLocalTrack()) return null;
+
+        String video = QueueCommand.watchVideo(bytes);
+        if (video != null) return JamUI.command("PLAY_SONG").put("videoId", video);
+        // A collection the host plays already replaces the shared queue.
+        if (host) return null;
+        String playlist = QueueCommand.watchPlaylist(bytes);
+        return playlist == null
+                ? null
+                : JamUI.command("PLAY_COLLECTION").put("playlistId", playlist);
     }
 
     @SuppressWarnings("unused")
@@ -266,11 +300,15 @@ public final class JamPlayback {
     }
 
     private static void local(String video) {
+        dispatchLocal(QueueCommand.watch(video));
+    }
+
+    static void dispatchLocal(byte[] command) {
         Router r = hostRouter();
         if (r == null) throw new IllegalStateException(
                 str("morphe_music_jam_open_song_first")
         );
-        r.patch_jamWatch(QueueCommand.watch(video));
+        r.patch_jamWatch(command);
     }
 
     private static void choices(
@@ -301,24 +339,7 @@ public final class JamPlayback {
                 labels,
                 index -> {
                     if (index == labels.length - 1) {
-                        JamUI.call(activity, JamUI.command("END"), response -> {
-                            if (!response.optBoolean("ok")) {
-                                Utils.showToastLong(response.optString("error"));
-                                return;
-                            }
-                            try {
-                                // JamUI.call has already published the acknowledged state and cleared the mirror.
-                                Utils.runOnMainThread(() -> {
-                                    try {
-                                        playLocal.run();
-                                    } catch (Exception e) {
-                                        Utils.showToastLong(Objects.requireNonNull(e.getMessage()));
-                                    }
-                                });
-                            } catch (Exception e) {
-                                Utils.showToastLong(Objects.requireNonNull(e.getMessage()));
-                            }
-                        });
+                        endJam(activity, playLocal);
                         return;
                     }
                     try {
@@ -332,7 +353,7 @@ public final class JamPlayback {
                             );
                         });
                     } catch (Exception e) {
-                        Utils.showToastLong(Objects.requireNonNull(e.getMessage()));
+                        JamUI.showFailure("choices", e);
                     }
                 }
         );
@@ -341,32 +362,26 @@ public final class JamPlayback {
     }
 
     static void leaveAndPlay(Activity activity, String video, long position) {
+        endJam(activity, () -> {
+            local(video);
+            Utils.runOnMainThreadDelayed(() -> JamClock.seekLocalWhenReady(video, position, 50), 300);
+        });
+    }
+
+    private static void endJam(Activity activity, Runnable afterEnd) {
         JamUI.call(activity, JamUI.command("END"), response -> {
             if (!response.optBoolean("ok")) {
                 Utils.showToastLong(response.optString("error"));
                 return;
             }
-            try {
-                // JamUI.call has already published the acknowledged state and cleared the mirror.
-                Utils.runOnMainThread(() -> {
-                    try {
-                        local(video);
-                        Utils.runOnMainThreadDelayed(
-                                () ->
-                                        JamClock.seekLocalWhenReady(
-                                                video,
-                                                position,
-                                                50
-                                        ),
-                                300
-                        );
-                    } catch (Exception e) {
-                        Utils.showToastLong(Objects.requireNonNull(e.getMessage()));
-                    }
-                });
-            } catch (Exception e) {
-                Utils.showToastLong(Objects.requireNonNull(e.getMessage()));
-            }
+            // JamUI.call has already published the acknowledged state and cleared the mirror.
+            Utils.runOnMainThread(() -> {
+                try {
+                    afterEnd.run();
+                } catch (Exception ex) {
+                    JamUI.showFailure("endJam", ex);
+                }
+            });
         });
     }
 }

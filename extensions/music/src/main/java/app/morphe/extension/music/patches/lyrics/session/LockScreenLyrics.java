@@ -17,13 +17,19 @@ import android.os.SystemClock;
 import androidx.annotation.Nullable;
 
 import java.lang.ref.WeakReference;
+import java.util.List;
 import java.util.Objects;
+import java.util.function.LongUnaryOperator;
 
+import app.morphe.extension.music.patches.lyrics.LyricsDisplayState;
 import app.morphe.extension.music.patches.lyrics.LyricsManager;
 import app.morphe.extension.music.patches.lyrics.LyricsPresentation;
+import app.morphe.extension.music.patches.lyrics.SkipSegments;
+import app.morphe.extension.music.patches.lyrics.model.Lyrics;
 import app.morphe.extension.music.patches.lyrics.model.MetadataCleaner;
 import app.morphe.extension.music.patches.lyrics.model.TrackInfo;
 import app.morphe.extension.music.settings.Settings;
+import app.morphe.extension.music.shared.LocalMedia;
 import app.morphe.extension.music.shared.VideoInformation;
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
@@ -68,8 +74,16 @@ public final class LockScreenLyrics {
     /** {@code lyricInfo} payload pushed on the last tick, or null when it was not pushed. */
     @Nullable
     private static volatile String lastPushedLyricInfo;
+    /** LRC written next to the last pushed {@code lyricInfo}. */
+    @Nullable
+    private static String lastPushedLyricsWhole;
+    /** Signature of the pushed {@code lyricInfo} content, so it is pushed again only when it changes. */
+    @Nullable
+    private static String lastLyricInfoSignature;
+    /** Bumped on every push so the app's lyric loader never sees a repeated song id. */
+    private static int lyricPushSeq;
     /** Set when the app pushes fresh metadata, so the next tick pushes it again. */
-    private static volatile boolean needsRepush;
+    private static volatile boolean pushAgain;
     @Nullable
     private static volatile PlaybackState playbackState;
 
@@ -80,13 +94,25 @@ public final class LockScreenLyrics {
 
     /**
      * Re-arms the ticker whenever lyrics arrive or disappear, so a late lookup does not
-     * leave the mirror stuck on the track title.
+     * leave the mirror stuck on the track title, and when the offset changes outside the panel.
      */
-    private static final LyricsManager.Listener lyricsListener = (state, lyrics) -> {
-        if (state == LyricsManager.State.LOADED || state == LyricsManager.State.NOT_FOUND) {
+    private static final LyricsManager.Listener lyricsListener = new LyricsManager.Listener() {
+        @Override
+        public void onLyricsChanged(LyricsManager.State state, @Nullable Lyrics lyrics) {
+            if (state == LyricsManager.State.LOADED || state == LyricsManager.State.NOT_FOUND
+                    || state == LyricsManager.State.INSTRUMENTAL) {
+                ticker.schedule();
+            }
+        }
+
+        @Override
+        public void onOffsetChanged() {
             ticker.schedule();
         }
     };
+
+    /** Re-pushes at once when the panel changes what it shows, such as romaji or translation. */
+    private static final LyricsDisplayState.Listener displayStateListener = ticker::schedule;
 
     private LockScreenLyrics() {
     }
@@ -101,7 +127,8 @@ public final class LockScreenLyrics {
 
     /** Pushes the current line again, as a lyrics setting changed how it is shown. */
     public static void onSettingsChanged() {
-        needsRepush = true;
+        lastLyricInfoSignature = null;
+        pushAgain = true;
         tick();
     }
 
@@ -132,18 +159,18 @@ public final class LockScreenLyrics {
 
             if (!anyLyricsEnabled()) {
                 LyricsManager.getInstance().removeListener(lyricsListener);
+                LyricsManager.displayState().removeListener(displayStateListener);
                 ticker.stop();
-                lastPushedTitle = null;
-                lastPushedLyricInfo = null;
+                forgetPushed();
                 return;
             }
 
-            Uri mediaUri = LyricsManager.parseMediaUri(original);
+            Uri mediaUri = LocalMedia.getMediaUri(original);
             LyricsManager.getInstance().onDisplayedTrackChanged(rt, ra, mediaUri);
             LyricsManager.getInstance().addListener(lyricsListener);
-            lastPushedTitle = null;
-            lastPushedLyricInfo = null;
-            needsRepush = true;
+            LyricsManager.displayState().addListener(displayStateListener);
+            forgetPushed();
+            pushAgain = true;
             ticker.schedule();
         } catch (Exception ex) {
             Logger.printException(() -> "onMediaSessionSetMetadata failure", ex);
@@ -175,10 +202,16 @@ public final class LockScreenLyrics {
             push();
         } catch (Exception ex) {
             Logger.printException(() -> "tick failure", ex);
-            lastPushedTitle = null;
-            lastPushedLyricInfo = null;
+            forgetPushed();
             ticker.schedule();
         }
+    }
+
+    private static void forgetPushed() {
+        lastPushedTitle = null;
+        lastPushedLyricInfo = null;
+        lastPushedLyricsWhole = null;
+        lastLyricInfoSignature = null;
     }
 
     private static void push() {
@@ -187,6 +220,7 @@ public final class LockScreenLyrics {
         if (!anyLyricsEnabled() || reference == null || original == null) {
             restoreIfPushed();
             LyricsManager.getInstance().removeListener(lyricsListener);
+            LyricsManager.displayState().removeListener(displayStateListener);
             ticker.stop();
             return;
         }
@@ -195,16 +229,30 @@ public final class LockScreenLyrics {
         if (session == null) {
             // The session was released; wait for the next metadata update.
             ticker.stop();
-            lastPushedTitle = null;
-            lastPushedLyricInfo = null;
+            forgetPushed();
             return;
         }
 
         @Nullable
         String lyricInfo = null;
+        @Nullable
+        String lyricsWhole = null;
         if (LyricInfoLockScreenLyrics.isEnabled()) {
             try {
-                lyricInfo = buildLyricInfo(original);
+                LyricInfoPayload payload = buildLyricInfo(original);
+                String signature = payload.signature();
+                if (!signature.equals(lastLyricInfoSignature) || lastPushedLyricInfo == null) {
+                    lastLyricInfoSignature = signature;
+                    lyricPushSeq++;
+                    lyricInfo = LyricInfoLockScreenLyrics.lyricInfoJson(
+                            payload.songName(), payload.artist(),
+                            payload.songIdBase() + '#' + lyricPushSeq,
+                            payload.lyric(), payload.translation(), payload.provider());
+                    lyricsWhole = payload.lyric();
+                } else {
+                    lyricInfo = lastPushedLyricInfo;
+                    lyricsWhole = lastPushedLyricsWhole;
+                }
             } catch (Exception ex) {
                 // Payload building failed; keep the plain title-mirroring channel working.
                 Logger.printException(() -> "lyricInfo lock screen lyrics failed, using title mirroring", ex);
@@ -226,7 +274,7 @@ public final class LockScreenLyrics {
             return;
         }
 
-        if (!needsRepush && Objects.equals(lyricInfo, lastPushedLyricInfo)
+        if (!pushAgain && Objects.equals(lyricInfo, lastPushedLyricInfo)
                 && Objects.equals(newTitle, lastPushedTitle)
                 && Objects.equals(artist, lastPushedArtist)) {
             ticker.schedule();
@@ -235,7 +283,7 @@ public final class LockScreenLyrics {
 
         MediaMetadata.Builder builder = new MediaMetadata.Builder(original);
         if (lyricInfo != null) {
-            LyricInfoLockScreenLyrics.putInto(builder, lyricInfo);
+            LyricInfoLockScreenLyrics.putInto(builder, lyricInfo, lyricsWhole);
         }
         if (newTitle != null) {
             builder.putString(MediaMetadata.METADATA_KEY_TITLE, newTitle);
@@ -254,9 +302,10 @@ public final class LockScreenLyrics {
             refreshNotificationWithOriginal(session, original);
         }
         lastPushedLyricInfo = lyricInfo;
+        lastPushedLyricsWhole = lyricsWhole;
         lastPushedTitle = newTitle;
         lastPushedArtist = artist;
-        needsRepush = false;
+        pushAgain = false;
         if (newTitle != null || titleWasPushed) {
             nudgePlaybackState(session);
         }
@@ -309,10 +358,9 @@ public final class LockScreenLyrics {
         MediaMetadata original = originalMetadata;
         boolean titleWasPushed = lastPushedTitle != null;
         boolean lyricInfoWasPushed = lastPushedLyricInfo != null;
-        lastPushedTitle = null;
-        lastPushedLyricInfo = null;
+        forgetPushed();
         lastPushedArtist = null;
-        needsRepush = false;
+        pushAgain = false;
         if (session == null || original == null || (!titleWasPushed && !lyricInfoWasPushed)) {
             return;
         }
@@ -323,24 +371,26 @@ public final class LockScreenLyrics {
         }
     }
 
-    @Nullable
-    public static MediaSession mediaSession() {
-        WeakReference<MediaSession> reference = sessionRef;
-        return reference != null ? reference.get() : null;
-    }
-
-    /** Builds the {@code lyricInfo} payload for the current track, or null if encoding fails. */
-    @Nullable
-    private static String buildLyricInfo(MediaMetadata original) {
+    /**
+     * The {@code lyricInfo} content for the current track, timed like the panel: the offset and
+     * the skipped SponsorBlock segments are applied to every line, so all lyric surfaces agree.
+     */
+    private static LyricInfoPayload buildLyricInfo(MediaMetadata original) {
         LyricsManager manager = LyricsManager.getInstance();
         boolean match = trackMatches();
         boolean hasSynced = match && manager.areLyricsSynced();
         String lineLrc = null;
         String translationLyric = null;
         if (hasSynced) {
+            final long effectiveOffsetMs = manager.getSyncedOffsetMs();
+            List<SkipSegments.Seg> segs = manager.exportSegs();
+            LongUnaryOperator timeMapper = lyricTimeMs -> {
+                final long shifted = Math.max(0L, lyricTimeMs + effectiveOffsetMs);
+                return SkipSegments.remapTimestamp(shifted, segs);
+            };
             LyricInfoLockScreenLyrics.TimedLyricTracks tracks =
                     LyricInfoLockScreenLyrics.toLineLrcWithSecondary(
-                            manager.getCurrentLyrics(), LyricsPresentation.renderState());
+                            manager.getCurrentLyrics(), LyricsPresentation.renderState(), timeMapper);
             String lyric = tracks.lyric();
             if (!lyric.isEmpty()) {
                 lineLrc = lyric;
@@ -364,11 +414,25 @@ public final class LockScreenLyrics {
         }
 
         String songId = VideoInformation.getVideoId();
+        if (songId.isEmpty()) {
+            songId = songName + " - " + artistName;
+        }
         Context context = Utils.getContext();
         String provider = context != null ? context.getPackageName() : "";
+        String currentLine = hasSynced ? manager.getCurrentLineText() : null;
 
-        return LyricInfoLockScreenLyrics.lyricInfoJson(
-                songName, artistName, songId, lineLrc, translationLyric, provider);
+        return new LyricInfoPayload(songName, artistName, songId,
+                lineLrc, translationLyric, provider, currentLine);
+    }
+
+    /** The {@code lyricInfo} content, with a signature that changes whenever anything shown changes. */
+    private record LyricInfoPayload(String songName, String artist, String songIdBase,
+                                    @Nullable String lyric, @Nullable String translation,
+                                    String provider, @Nullable String currentLine) {
+        String signature() {
+            return songIdBase + '|' + provider + '|' + songName + '|' + artist + '|'
+                    + lyric + '|' + translation + '|' + currentLine;
+        }
     }
 
     private static boolean lyricsMatch() {

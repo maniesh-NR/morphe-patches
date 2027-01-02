@@ -7,6 +7,8 @@
 
 package app.morphe.extension.music.patches.askmusic;
 
+import static app.morphe.extension.shared.StringRef.str;
+
 import androidx.annotation.Nullable;
 
 import org.json.JSONException;
@@ -14,22 +16,28 @@ import org.json.JSONObject;
 
 import java.io.IOException;
 import java.net.HttpURLConnection;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
+import java.util.Map;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
+import app.morphe.extension.music.patches.SoundFxDialog;
+import app.morphe.extension.music.patches.SoundFxEngine;
+import app.morphe.extension.music.patches.SoundFxProfile;
 import app.morphe.extension.music.patches.askmusic.AskMusicData.LyricsCard;
+import app.morphe.extension.music.patches.askmusic.AskMusicData.Playlist;
 import app.morphe.extension.music.patches.askmusic.AskMusicData.Reply;
+import app.morphe.extension.music.patches.askmusic.AskMusicData.SoundCard;
+import app.morphe.extension.music.patches.askmusic.AskMusicData.SoundSetting;
 import app.morphe.extension.music.patches.askmusic.AskMusicData.Track;
 import app.morphe.extension.music.patches.askmusic.AskMusicData.Turn;
 import app.morphe.extension.music.patches.askmusic.AskMusicPlaylists.SearchHit;
+import app.morphe.extension.music.patches.askmusic.AskMusicStore.Memory;
 import app.morphe.extension.music.patches.lyrics.LyricsManager;
 import app.morphe.extension.music.patches.lyrics.LyricsMatch;
 import app.morphe.extension.music.patches.lyrics.LyricsProviders;
@@ -42,9 +50,12 @@ import app.morphe.extension.music.patches.lyrics.model.TrackInfo;
 import app.morphe.extension.music.patches.lyrics.requests.LyricsProvider;
 import app.morphe.extension.music.settings.Settings;
 import app.morphe.extension.music.shared.VideoInformation;
+import app.morphe.extension.music.shared.metadata.MetadataRules;
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.requests.Requester;
+import app.morphe.extension.shared.requests.UrlEncoding;
+import app.morphe.extension.shared.utils.JsonUtils;
 
 /**
  * Asks the AI endpoint of Ask Music, with the song that is playing and what YouTube Music and the
@@ -54,8 +65,6 @@ final class AskMusicClient {
 
     /** Turns of the chat sent with each message. */
     private static final int MAX_CONTEXT_TURNS = 8;
-    /** Search results of YouTube Music sent with a message. */
-    private static final int MAX_SEARCH_RESULTS = 8;
     /** Characters of lyrics sent to the AI, enough for the meaning of a song. */
     private static final int MAX_LYRICS_CHARACTERS = 3500;
 
@@ -69,13 +78,15 @@ final class AskMusicClient {
 
     private static final String LOOKUP_PROMPT = """
             You help a music assistant look things up before it replies.
-            Read the conversation and answer with only a JSON object:
-            {"search": "", "altSearch": "", "includeVideos": false, "lyricsTitle": "", "lyricsArtist": ""}
-            - search: a short YouTube Music search (2 to 6 words, in the common romanized spelling, with \
-            typos fixed) that finds the songs, artists, albums, movies or shows the latest message is about, \
-            or lines of lyrics it quotes. Use the song that is playing for "this song". Empty if nothing \
-            needs to be looked up, such as for a greeting or a general playlist request.
-            - altSearch: a shorter search to try if the first finds nothing, such as when it uses an \
+            Read the conversation and the attached image, if any, and answer with only a JSON object:
+            {"searches": [""], "altSearch": "", "includeVideos": false, "lyricsTitle": "", "lyricsArtist": ""}
+            - searches: up to 10 short YouTube Music searches (2 to 6 words each, in the common romanized \
+            spelling, with typos fixed) that find the songs, artists, albums, movies or shows the latest message \
+            is about, or lines of lyrics it quotes. For a list of songs in the text or the image, one \
+            "Title Artist" for each song. For a topic, a mood or an actor, searches of it and of songs that fit. \
+            Use the song that is playing for "this song". Empty if nothing needs to be looked up, \
+            such as for a greeting.
+            - altSearch: a shorter search to try if the others find nothing, such as when they use an \
             uncommon spelling, or empty.
             - includeVideos: true for theme songs of movies or shows, soundtracks, covers and live versions, \
             which can be videos instead of songs. False for other songs.
@@ -84,17 +95,20 @@ final class AskMusicClient {
             """;
 
     private static final String CHAT_PROMPT = """
-            You are Ask Music, a music assistant in YouTube Music. Now: %s.
-            Reply in the language of the user. Never use emojis. Never invent songs, artists or lyrics: \
-            songs must exist and be on YouTube Music.
+            You are AskMusic, your user's personal music assistant on YouTube Morphe, built by a Morphe developer. Now: %s.
+            Reply naturally in the language of the user (avoid stiff or overly formal phrasing). Never use emojis.
+            Introduce yourself briefly (e.g., "I'm AskMusic, your personal Music assistant on YouTube Morphe." in the user's language) ONLY when First turn is yes and the user greets you, or whenever the user explicitly asks who you are. Never repeat your introduction in follow-up messages.
+            Mention your developer ONLY if the user explicitly asks who created or developed you/these features: credit a Morphe developer (never claim Google built or integrated this app or its abilities).
+            Never invent songs, artists or lyrics: \
+            songs must exist and be on YouTube Music. Prefer the YouTube Music results below.
             Answer with only a JSON object:
             {"message": "", "mode": "chat", "playlistTitle": "", "playlistDescription": "", \
             "tracks": [{"title": "", "artist": "", "videoId": ""}], \
             "questions": [{"question": "", "options": [""]}], \
             "lyricsMeaning": "", "showMeaningFirst": false, "memory": ""}
             mode is one of:
-            - chat: greetings, questions, facts, or when the details are still too vague after asking. \
-            tracks is empty. After a few turns, offer a playlist for the mood or the time of day.
+            - chat: greetings, questions, facts, sound changes, or when the details are still too vague \
+            after asking. tracks is empty. After a few turns, offer a playlist for the mood or the time of day.
             - clarify: the user describes a song they do not remember with only broad clues. tracks is empty, \
             and questions has 1 or 2 short multiple choice questions with 3 or 4 options, \
             the last one meaning "Not sure". Never guess from the memory of the user.
@@ -103,15 +117,54 @@ final class AskMusicClient {
             - playlist: the user asks for a playlist, a mix or several songs, or agrees to one. \
             tracks has %d songs unless the user asks for another number.
             videoId of a track is the exact videoId of the matching YouTube Music result below, or empty \
-            if none matches.
+            if none matches. Songs without one are searched, and removed if they are not on YouTube Music.
             When lyrics are given below, mode is chat, message is a short introduction, lyricsMeaning explains \
             the lyrics, and showMeaningFirst is true if the user asked for the meaning.
-            memory is one short new fact about the tastes of the user worth remembering, or empty.
+            memory is one short new fact about the lasting tastes of the user (artist, language, genre or rule) \
+            that is not in the memory below, or empty, such as for a mood of the moment or a search.
             """;
+
+    private static final String MERGE_NOTES_PROMPT = """
+            Merge these saved music tastes and the new notes about one user into one list of lasting tastes, \
+            such as favorite artists, languages, genres and rules. Keep every lasting taste. Remove duplicates, \
+            moods of a moment and requests for a single song.
+            Answer with only a JSON object: {"summary": "at most 2 short sentences", "memories": ["short item"]}
+            """;
+    /** Time before the notes are merged again after it failed. */
+    private static final long MERGE_NOTES_RETRY_MILLISECONDS = TimeUnit.HOURS.toMillis(1);
+
+    /** Added to the chat prompt if the Sound Studio of Smart loudness control can be used. */
+    private static final String SOUND_FX_PROMPT = """
+            Also add "soundFx": {"action": "none"} to the JSON object, for the Sound Studio effects. \
+            action is "apply" only when the user asks to change the sound, such as the equalizer, bass, \
+            beat, vocals, reverb, drive, a genre, panoramic or 8D audio or the speed, \
+            or "reset" to turn the effects off. Change the current effects below for relative changes. \
+            With "apply", add only the fields to change: \
+            track ("Title - Artist" of the song the sound is for: the song you picked, Playing now, or ""), \
+            preset (one of %s), \
+            eq (10 dB values -12 to 12 for 31, 62, 125, 250, 500, 1k, 2k, 4k, 8k and 16k Hz), bass (dB 0 to 12), \
+            megaBass, beatBlast (70 to 100 makes the beat louder than the vocals), vocalClarity, \
+            pano360 (boolean), panoWidth, reverb, drive, room (all percentages 0 to 100), \
+            speed (%.2f to %.2f), pitchFollows (boolean), 8d (boolean, works with any preset), \
+            8dMode (0 around the head, 1 ear to ear), 8dAmt (0 to 100), 8dTpm (turns per minute %.0f to %.0f), \
+            8dBassCenter (boolean).
+            """;
+
+    /** Fields of the sound effects. Fields of 8D do not make the preset custom. */
+    private static final String[] SOUND_FX_EFFECT_KEYS = {"eq", "bass", "megaBass", "beatBlast", "vocalClarity",
+            "pano360", "panoWidth", "reverb", "drive", "room", "speed", "pitchFollows"};
+    private static final String[] SOUND_FX_8D_KEYS = {"8d", "8dMode", "8dAmt", "8dTpm", "8dHeight",
+            "8dBassCenter", "8dRev"};
 
     private static final String SUMMARY_PROMPT = """
             Summarize the music tastes of the user in 2 short sentences of plain text, from these notes:
             """;
+
+    /** Last song found by {@link #playingTrack()}. */
+    @Nullable
+    private static volatile Track cachedTrack;
+
+    private static volatile long nextNotesMergeTime;
 
     private AskMusicClient() {
     }
@@ -127,26 +180,26 @@ final class AskMusicClient {
     /**
      * Replies to the last turn of the chat, which is a message of the user. Called on a background thread.
      */
-    static Reply reply(List<Turn> chat, String memory) throws IOException, JSONException {
+    static Reply reply(List<Turn> chat, String memory) throws Exception {
         List<Turn> turns = chat.subList(Math.max(0, chat.size() - MAX_CONTEXT_TURNS), chat.size());
         String conversation = conversation(turns);
         Turn last = turns.get(turns.size() - 1);
 
         Track playing = playingTrack();
         String playingLine = playing == null ? "" : "\nPlaying now: " + playing.label()
-                + " [videoId: " + playing.videoId() + "]\n";
+                + " [videoId: " + playing.videoId() + "]" + AskMusicSmartDownloads.getTag(playing.videoId()) + "\n";
 
-        JSONObject lookup = requestJson(LOOKUP_PROMPT + playingLine + "\nConversation:\n" + conversation, null);
-        String search = lookup.optString("search").trim();
+        JSONObject lookup = requestJson(LOOKUP_PROMPT + playingLine + "\nConversation:\n" + conversation, last.image());
+        List<String> searches = JsonUtils.strings(lookup.optJSONArray("searches"));
         String altSearch = lookup.optString("altSearch").trim();
         boolean includeVideos = lookup.optBoolean("includeVideos");
         String lyricsTitle = lookup.optString("lyricsTitle").trim();
         String lyricsArtist = lookup.optString("lyricsArtist").trim();
 
-        Future<List<SearchHit>> searchResults = search.isEmpty() ? null : Utils.submitOnBackgroundThread(() -> {
-            List<SearchHit> hits = AskMusicPlaylists.search(search, includeVideos, MAX_SEARCH_RESULTS);
+        Future<List<SearchHit>> searchResults = searches.isEmpty() ? null : Utils.submitOnBackgroundThread(() -> {
+            List<SearchHit> hits = AskMusicPlaylists.search(searches, includeVideos);
             return hits.isEmpty() && !altSearch.isEmpty()
-                    ? AskMusicPlaylists.search(altSearch, true, MAX_SEARCH_RESULTS)
+                    ? AskMusicPlaylists.search(List.of(altSearch), true)
                     : hits;
         });
         LyricsCard lyrics = lyricsTitle.isEmpty() ? null : findLyrics(lyricsTitle, lyricsArtist, playing);
@@ -155,22 +208,27 @@ final class AskMusicClient {
         String now = new SimpleDateFormat("EEEE yyyy-MM-dd HH:mm", Locale.US).format(new Date());
         StringBuilder prompt = new StringBuilder(String.format(Locale.US, CHAT_PROMPT, now, trackCount));
         prompt.append(playingLine);
+        prompt.append(chat.size() == 1 ? "\nFirst turn: yes\n" : "\nFirst turn: no\n");
+        if (SoundFxEngine.isAvailable()) prompt.append(soundFxPrompt());
+        List<String> searchedTexts = new ArrayList<>(searches);
+        searchedTexts.add(last.text());
+        prompt.append(AskMusicSmartDownloads.getPrompt(searchedTexts));
         if (!memory.isEmpty()) {
             prompt.append("\nMemory of the user, only for their tastes:\n").append(memory).append('\n');
         }
 
         // The AI can only pick the video IDs it was given.
-        Set<String> videoIds = new HashSet<>();
-        if (playing != null) videoIds.add(playing.videoId());
+        Map<String, Track> songs = new HashMap<>();
         List<SearchHit> results = searchResults == null ? List.of() : getQuietly(searchResults);
         if (!results.isEmpty()) {
-            prompt.append("\nYouTube Music results for \"").append(search)
-                    .append("\", which can be unrelated:\n");
+            prompt.append("\nYouTube Music results, which can be unrelated:\n");
             for (SearchHit hit : results) {
-                prompt.append("- ").append(hit.promptLine()).append('\n');
-                videoIds.add(hit.videoId());
+                prompt.append("- ").append(hit.promptLine())
+                        .append(AskMusicSmartDownloads.getTag(hit.videoId())).append('\n');
+                songs.put(hit.videoId(), hit.toTrack());
             }
         }
+        if (playing != null) songs.put(playing.videoId(), playing);
         if (lyrics != null) {
             prompt.append("\nLyrics of ").append(lyrics.title()).append(" by ").append(lyrics.artist())
                     .append(":\n").append(clip(lyrics.lyrics(), MAX_LYRICS_CHARACTERS)).append('\n');
@@ -183,17 +241,143 @@ final class AskMusicClient {
         JSONObject json = requestJson(prompt.toString(), last.image());
         Reply reply = Reply.fromJson(json);
 
-        List<Track> tracks = new ArrayList<>();
-        for (Track track : reply.playlist().tracks()) {
-            tracks.add(videoIds.contains(track.videoId()) ? track : new Track(track.title(), track.artist()));
-        }
-        reply = reply.withTracks(tracks);
+        final boolean hasPickedSongs = !reply.playlist().tracks().isEmpty();
+        List<Track> tracks = AskMusicPlaylists.verify(reply.playlist().tracks(), songs, includeVideos);
+        reply = hasPickedSongs && tracks.isEmpty()
+                // The message is about the songs that do not exist.
+                ? new Reply(str("morphe_music_ask_music_not_found"), AskMusicData.MODE_CHAT,
+                        new Playlist("", "", tracks), List.of(), reply.lyrics(), reply.soundCard(), reply.memory())
+                : reply.withTracks(tracks);
+
+        // Only changes that were applied show a card.
+        reply = reply.withSoundCard(applySoundFx(json.optJSONObject("soundFx"), tracks, playing));
+        AskMusicSmartDownloads.apply(json.optJSONObject("smartDownloads"), tracks, hasPickedSongs, playing, songs);
 
         if (lyrics != null) {
             reply = reply.withLyrics(new LyricsCard(lyrics.title(), lyrics.artist(), lyrics.provider(),
                     lyrics.lyrics(), json.optString("lyricsMeaning").trim(), json.optBoolean("showMeaningFirst")));
         }
         return reply;
+    }
+
+    private static String soundFxPrompt() {
+        StringBuilder presets = new StringBuilder();
+        for (String preset : SoundFxProfile.PRESETS) {
+            if (presets.length() > 0) presets.append(", ");
+            presets.append('"').append(preset).append('"');
+        }
+        String prompt = String.format(Locale.US, SOUND_FX_PROMPT, presets,
+                SoundFxProfile.MIN_SPEED, SoundFxProfile.MAX_SPEED,
+                SoundFxProfile.MIN_TURNS_PER_MINUTE, SoundFxProfile.MAX_TURNS_PER_MINUTE);
+
+        SoundFxProfile profile = SoundFxEngine.getProfile();
+        try {
+            return prompt + "\nCurrent sound effects: " + (profile.enabled ? profile.toJson().toString() : "off") + '\n';
+        } catch (JSONException ex) {
+            Logger.printException(() -> "soundFxPrompt failure", ex);
+            return prompt;
+        }
+    }
+
+    private static boolean hasAny(JSONObject json, String[] keys) {
+        for (String key : keys) {
+            if (json.has(key)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Applies the sound effects of a reply. Called on a background thread.
+     *
+     * @return The card of the changes, or null if nothing was changed.
+     */
+    @Nullable
+    private static SoundCard applySoundFx(@Nullable JSONObject fx, List<Track> tracks, @Nullable Track playing) {
+        if (fx == null || !SoundFxEngine.isAvailable()) return null;
+
+        SoundFxProfile profile = SoundFxEngine.getProfile();
+        List<SoundSetting> changes = new ArrayList<>();
+        switch (fx.optString("action").trim().toLowerCase(Locale.US)) {
+            case "apply" -> changeSoundFx(fx, profile, changes);
+            case "reset" -> {
+                profile.resetToFlat();
+                profile.enabled = false;
+                changes.add(new SoundSetting(str("morphe_music_sound_studio_effects"),
+                        str("morphe_music_sound_studio_off")));
+            }
+            default -> {
+                return null;
+            }
+        }
+        Utils.runOnMainThread(() -> SoundFxEngine.applyAndSave(profile));
+
+        String track = fx.optString("track").trim();
+        if (track.isEmpty()) {
+            // The playing song can have changed while the reply was written.
+            Track song = tracks.size() == 1 ? tracks.get(0) : playingTrack();
+            if (song == null) song = playing;
+            if (song != null) track = song.label();
+        }
+        return new SoundCard(track, changes);
+    }
+
+    private static void changeSoundFx(JSONObject fx, SoundFxProfile profile, List<SoundSetting> changes) {
+        final boolean presetApplied = profile.applyPreset(fx.optString("preset").trim());
+        if (presetApplied) {
+            changes.add(new SoundSetting(str("morphe_music_sound_studio_presets"),
+                    SoundFxDialog.presetName(profile.preset)));
+        }
+
+        // The preset and the switch are not changed by these.
+        fx.remove("preset");
+        fx.remove("enabled");
+        profile.readJson(fx);
+        profile.enabled = true;
+        profile.sanitize();
+        if (!presetApplied && hasAny(fx, SOUND_FX_EFFECT_KEYS)) {
+            profile.preset = SoundFxProfile.PRESET_CUSTOM;
+        }
+        if (!profile.eightDEnabled && SoundFxProfile.PRESET_8D.equals(profile.preset)) {
+            profile.preset = SoundFxProfile.PRESET_FLAT;
+        }
+
+        if (fx.has("eq")) {
+            changes.add(new SoundSetting(str("morphe_music_sound_studio_equalizer"),
+                    str("morphe_music_sound_studio_changed")));
+        }
+        if (fx.has("pano360") || fx.has("panoWidth")) {
+            changes.add(new SoundSetting(str("morphe_music_sound_studio_panoramic"), profile.panoramic360
+                    ? SoundFxDialog.percent(profile.panoramicWidthPct)
+                    : str("morphe_music_sound_studio_off")));
+        }
+        if (fx.has("bass")) {
+            changes.add(new SoundSetting(str("morphe_music_sound_studio_sub_bass"),
+                    SoundFxDialog.bassText(profile.bassDb)));
+        }
+        addPercentChange(fx, changes, "megaBass", "morphe_music_sound_studio_mega_bass", profile.megaBassPct);
+        addPercentChange(fx, changes, "beatBlast", "morphe_music_sound_studio_beat_blast", profile.beatBlastPct);
+        addPercentChange(fx, changes, "vocalClarity", "morphe_music_sound_studio_vocal_clarity", profile.vocalClarityPct);
+        addPercentChange(fx, changes, "reverb", "morphe_music_sound_studio_reverb", profile.reverbPct);
+        addPercentChange(fx, changes, "drive", "morphe_music_sound_studio_drive", profile.drivePct);
+        addPercentChange(fx, changes, "room", "morphe_music_sound_studio_8d_room", profile.roomPct);
+        if (fx.has("speed") || fx.has("pitchFollows")) {
+            changes.add(new SoundSetting(str("morphe_music_sound_studio_speed"),
+                    SoundFxDialog.speedText(profile.speed)));
+        }
+        if (hasAny(fx, SOUND_FX_8D_KEYS)) {
+            changes.add(new SoundSetting(str("morphe_music_sound_studio_8d"), profile.eightDEnabled
+                    ? SoundFxDialog.eightDModeName(profile.eightDMode)
+                    : str("morphe_music_sound_studio_off")));
+        }
+        if (changes.isEmpty()) {
+            changes.add(new SoundSetting(str("morphe_music_sound_studio_effects"),
+                    str("morphe_music_sound_studio_on")));
+        }
+    }
+
+    private static void addPercentChange(JSONObject fx, List<SoundSetting> changes, String key,
+                                         String nameKey, int value) {
+        if (fx.has(key)) changes.add(new SoundSetting(str(nameKey), SoundFxDialog.percent(value)));
     }
 
     /**
@@ -204,33 +388,58 @@ final class AskMusicClient {
     }
 
     /**
-     * @return The song that is playing, from the lyrics if they are loaded, or else from the video.
-     *         Null if nothing is playing or the video is not found.
+     * Merges the notes of the last chats into the memories, if there are enough of them or they are
+     * of another day. Called on a background thread.
+     */
+    static void mergeNotes() {
+        Memory memory = AskMusicStore.loadMemory();
+        final long now = System.currentTimeMillis();
+        if (!memory.shouldMergeNotes(AskMusicStore.today()) || now < nextNotesMergeTime) return;
+        nextNotesMergeTime = now + MERGE_NOTES_RETRY_MILLISECONDS;
+
+        try {
+            JSONObject merged = requestJson(MERGE_NOTES_PROMPT
+                    + "\nSaved tastes:\n" + String.join("\n", memory.memories())
+                    + "\nNew notes:\n" + String.join("\n", memory.notes()), null);
+            if (AskMusicStore.saveMergedNotes(memory, merged.optString("summary"),
+                    JsonUtils.strings(merged.optJSONArray("memories")))) {
+                nextNotesMergeTime = 0;
+            }
+        } catch (Exception ex) {
+            Logger.printInfo(() -> "Could not merge the notes", ex);
+        }
+    }
+
+    /**
+     * @return The song that is playing, found from its video. Not from the lyrics, which can still be
+     *         of the previous song. Null if nothing is playing or the video is not found.
      */
     @Nullable
     private static Track playingTrack() {
         String videoId = VideoInformation.getVideoId();
         if (videoId.isEmpty()) return null;
 
-        TrackInfo track = LyricsManager.getInstance().getCurrentTrack();
-        if (track != null && !track.title().isEmpty()) {
-            return new Track(track.title(), track.artist(), videoId);
-        }
+        Track cached = cachedTrack;
+        if (cached != null && videoId.equals(cached.videoId())) return cached;
 
         try {
             HttpURLConnection connection = Requester.openConnection(OEMBED_URL
-                    + URLEncoder.encode(YOUTUBE_WATCH_URL + videoId, StandardCharsets.UTF_8.name()));
+                    + UrlEncoding.encode(YOUTUBE_WATCH_URL + videoId));
             connection.setConnectTimeout(OEMBED_TIMEOUT_MILLISECONDS);
             connection.setReadTimeout(OEMBED_TIMEOUT_MILLISECONDS);
             JSONObject video = Requester.parseJSONObjectAndDisconnect(connection);
             String title = video.optString("title").trim();
             // Songs are uploaded to the "Artist - Topic" channel.
-            String artist = video.optString("author_name").replace(" - Topic", "").trim();
-            return title.isEmpty() ? null : new Track(title, artist, videoId);
+            String artist = MetadataRules.removeArtistClutter(video.optString("author_name")).trim();
+            if (!title.isEmpty()) {
+                Track track = new Track(title, artist, videoId);
+                cachedTrack = track;
+                return track;
+            }
         } catch (Exception ex) {
             Logger.printInfo(() -> "Could not find the playing video: " + videoId, ex);
-            return null;
         }
+        return null;
     }
 
     /**
@@ -322,7 +531,10 @@ final class AskMusicClient {
         int start = response.indexOf('{');
         int end = response.lastIndexOf('}');
         if (start < 0 || end < start) throw new JSONException("No JSON in the response: " + response);
-        return new JSONObject(response.substring(start, end + 1));
+        JSONObject json = new JSONObject(response.substring(start, end + 1));
+        // Models can answer null instead of an empty text.
+        JsonUtils.removeNulls(json);
+        return json;
     }
 
     private static <T> List<T> getQuietly(Future<List<T>> future) {

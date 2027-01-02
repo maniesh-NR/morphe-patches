@@ -12,10 +12,12 @@ package app.morphe.extension.youtube.patches;
 
 import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
+import android.media.MediaFormat;
 import android.os.Build;
 import android.view.Display;
 
 import androidx.annotation.Nullable;
+import androidx.annotation.RequiresApi;
 
 import java.util.List;
 
@@ -27,6 +29,12 @@ import app.morphe.extension.youtube.settings.Settings;
 
 @SuppressWarnings({"unused", "deprecation", "RedundantSuppression"})
 public class DisableVideoCodecsPatch {
+
+    public enum HdrVideo {
+        DEFAULT,
+        DISABLE,
+        FORCE
+    }
 
     public enum VideoCodec {
         DEFAULT,
@@ -78,14 +86,15 @@ public class DisableVideoCodecsPatch {
      * Injection point.
      */
     public static int[] overrideSupportedHdrTypes(Display.HdrCapabilities capabilities) {
-        if (Settings.DISABLE_HDR_VIDEO.get()) {
+        HdrVideo hdrVideo = Settings.HDR_VIDEO.get();
+        if (hdrVideo == HdrVideo.DISABLE) {
             return EMPTY_ARRAY_INT;
         }
 
         int[] original = capabilities == null
                 ? EMPTY_ARRAY_INT
                 : capabilities.getSupportedHdrTypes();
-        if (!Settings.FORCE_HDR_VIDEO.get()) {
+        if (hdrVideo != HdrVideo.FORCE) {
             return original;
         }
 
@@ -139,41 +148,58 @@ public class DisableVideoCodecsPatch {
                 ClientType.ANDROID_VR_DASH,
                 ClientType.ANDROID_VR_SABR,
                 ClientType.ANDROID_VR_EXPERIMENTAL,
-                ClientType.VISIONOS_1_02,
-                ClientType.VISIONOS_1_06).contains(Settings.SPOOF_VIDEO_STREAMS_CLIENT_TYPE.get());
+                ClientType.VISIONOS_1_02).contains(Settings.SPOOF_VIDEO_STREAMS_CLIENT_TYPE.get());
     }
 
     /**
-     * @return The default codec setting, which is VP9 if the device cannot hardware decode AV1.
+     * @return The default codec setting, which is VP9 if the device can hardware decode VP9 but not AV1.
      */
     public static VideoCodec getDefaultVideoCodec() {
-        return hasHardwareAv1Decoder() ? VideoCodec.DEFAULT : VideoCodec.VP9;
-    }
-
-    private static boolean hasHardwareAv1Decoder() {
         // Android 9 and older cannot report if a decoder is hardware accelerated,
         // and devices with a hardware AV1 decoder all ship with Android 10 or newer.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            return false;
+            return VideoCodec.VP9;
         }
 
+        if (hasHardwareAv1Decoder()) {
+            return VideoCodec.DEFAULT;
+        }
+
+        // Without a hardware VP9 decoder VP9 is no better than the codec the app picks.
+        return hasHardwareDecoder(MediaFormat.MIMETYPE_VIDEO_VP9)
+                ? VideoCodec.VP9
+                : VideoCodec.DEFAULT;
+    }
+
+    /**
+     * @return If the device has a hardware AV1 decoder. Always false with Android 9 and older.
+     */
+    public static boolean hasHardwareAv1Decoder() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && hasHardwareDecoder(MIMETYPE_VIDEO_AV1);
+    }
+
+    @RequiresApi(api = Build.VERSION_CODES.Q)
+    private static boolean hasHardwareDecoder(String mimeType) {
         try {
             for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
-                if (info.isEncoder() || !info.isHardwareAccelerated()) {
+                // The goldfish decoders of the Android emulator report hardware acceleration,
+                // but their VP9 decoder fails on some streams.
+                if (info.isEncoder() || !info.isHardwareAccelerated()
+                        || info.getName().startsWith("c2.goldfish.")) {
                     continue;
                 }
                 for (String type : info.getSupportedTypes()) {
-                    if (MIMETYPE_VIDEO_AV1.equalsIgnoreCase(type)) {
-                        Logger.printDebug(() -> "Found hardware AV1 decoder: " + info.getName());
+                    if (mimeType.equalsIgnoreCase(type)) {
+                        Logger.printDebug(() -> "Found hardware decoder: " + info.getName() + " for: " + mimeType);
                         return true;
                     }
                 }
             }
         } catch (Exception ex) {
-            Logger.printException(() -> "hasHardwareAv1Decoder failure", ex);
+            Logger.printException(() -> "hasHardwareDecoder failure: " + mimeType, ex);
         }
 
-        Logger.printDebug(() -> "No hardware AV1 decoder found");
+        Logger.printDebug(() -> "No hardware decoder found for: " + mimeType);
         return false;
     }
 

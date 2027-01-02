@@ -177,8 +177,11 @@ final class NativePlayerButton extends View implements ViewTreeObserver.OnGlobal
 
     private boolean isSourceAvailable() {
         return source != null && source.getWidth() > 0 && source.getHeight() > 0
-                && target != null && target.isShown();
+                && source.isAttachedToWindow() && target != null && target.isAttachedToWindow() && target.isShown();
     }
+
+    private boolean checked;
+    private boolean selected;
 
     boolean isAvailable() {
         if (!isSourceAvailable()) return false;
@@ -188,7 +191,13 @@ final class NativePlayerButton extends View implements ViewTreeObserver.OnGlobal
             setContentDescription(target.getContentDescription());
             invalidate();
         }
-        if (source.isDirty() || target.isDirty()) invalidate();
+        boolean currentChecked = target instanceof Checkable toggle && toggle.isChecked();
+        boolean currentSelected = target.isSelected();
+        if (checked != currentChecked || selected != currentSelected || source.isDirty() || target.isDirty()) {
+            checked = currentChecked;
+            selected = currentSelected;
+            invalidate();
+        }
         return true;
     }
 

@@ -67,7 +67,7 @@ final class TranscriptFetcher {
         try {
             CaptionTrackRequest.Track track = findBestTrack(CaptionTrackRequest.fetchCaptions(videoId).tracks());
             if (track != null) {
-                String detectedLang = track.languageCode().split("-")[0];
+                String detectedLang = track.language();
                 List<TranscriptSegment> segments = toSegments(
                         CaptionTrackRequest.fetchLines(track.url()), detectedLang);
                 if (!segments.isEmpty()) {
@@ -96,7 +96,7 @@ final class TranscriptFetcher {
         for (CaptionTrackRequest.Track track : tracks) {
             if (track.gemini()) continue;
 
-            String trackLang = track.languageCode().split("-")[0];
+            String trackLang = track.language();
             if (targetLang.equals(trackLang)) return track;
             if (englishTrack == null && "en".equals(trackLang)) englishTrack = track;
             if (firstNonGemini == null) firstNonGemini = track;
@@ -118,7 +118,7 @@ final class TranscriptFetcher {
                     return segments;
                 }
             } catch (Exception ex) {
-                final String langFinal = srcLang;
+                String langFinal = srcLang;
                 Logger.printDebug(() -> "Direct caption fetch failed lang: " + langFinal, ex);
             }
         }
@@ -301,7 +301,7 @@ final class TranscriptFetcher {
 
         // Check for common abbreviations that end with a period but don't end a sentence.
         if (c == '.') {
-            final String s = text.toString();
+            String s = text.toString();
             if (s.endsWith("Mr.") || s.endsWith("Ms.") || s.endsWith("Dr.") || s.endsWith("St.")
                     || s.endsWith("Inc.") || s.endsWith("Ltd.") || s.endsWith("Jr.")
                     || s.endsWith("Sr.") || s.endsWith("vs.")) {

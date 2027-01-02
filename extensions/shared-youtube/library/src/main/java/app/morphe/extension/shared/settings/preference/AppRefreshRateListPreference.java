@@ -13,6 +13,7 @@ import android.content.Context;
 import android.util.AttributeSet;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import app.morphe.extension.shared.patches.BaseAppRefreshRatePatch;
@@ -21,23 +22,8 @@ import app.morphe.extension.shared.settings.SharedYouTubeSettings;
 @SuppressWarnings({"unused", "deprecation"})
 public class AppRefreshRateListPreference extends CustomDialogListPreference {
 
-    public AppRefreshRateListPreference(Context context, AttributeSet attrs, int defStyleAttr, int defStyleRes) {
-        super(context, attrs, defStyleAttr, defStyleRes);
-        init();
-    }
-
-    public AppRefreshRateListPreference(Context context, AttributeSet attrs, int defStyleAttr) {
-        super(context, attrs, defStyleAttr);
-        init();
-    }
-
     public AppRefreshRateListPreference(Context context, AttributeSet attrs) {
         super(context, attrs);
-        init();
-    }
-
-    public AppRefreshRateListPreference(Context context) {
-        super(context);
         init();
     }
 
@@ -51,7 +37,14 @@ public class AppRefreshRateListPreference extends CustomDialogListPreference {
         values.add(SharedYouTubeSettings.APP_REFRESH_RATE.defaultValue);
 
         if (available != null) {
-            for (String fps : available) {
+            List<String> rates = new ArrayList<>(Arrays.asList(available));
+            // The display can be limited to fewer refresh rates, such as with the power saving mode.
+            // Keep the selected refresh rate, which is used again after that.
+            String selected = SharedYouTubeSettings.APP_REFRESH_RATE.get();
+            if (!SharedYouTubeSettings.APP_REFRESH_RATE.isSetToDefault() && !rates.contains(selected)) {
+                rates.add(selected);
+            }
+            for (String fps : rates) {
                 entries.add(str("morphe_app_refresh_rate_fps", fps));
                 values.add(fps);
             }

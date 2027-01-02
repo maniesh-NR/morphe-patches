@@ -186,6 +186,21 @@ public class UploadedCaptionTracksTest {
     }
 
     @Test
+    public void genericSecondLanguageUsesRegionalUploadBeforeTranslation() {
+        var regional = authored("en-US");
+        var exact = authored("en");
+        var otherVideo = new Track("en-US", ".en-US", regional.url.replace("26P1KyvrmjI", "12345678901"));
+        assertSame(regional, track(CaptionTracks.findUploadedTrack(
+                List.of(otherVideo, regional), "en", false, "26P1KyvrmjI", "fr")));
+        assertSame(exact, track(CaptionTracks.findUploadedTrack(
+                List.of(regional, exact), "en", false, "26P1KyvrmjI", "fr")));
+        assertNull(CaptionTracks.findUploadedTrack(List.of(regional), "en", false, "26P1KyvrmjI", "en"));
+        assertNull(CaptionTracks.findUploadedTrack(List.of(regional), "en-GB", false, "26P1KyvrmjI", "fr"));
+        assertNull(CaptionTracks.findUploadedTrack(List.of(authored("pt-PT")), "pt", false, "26P1KyvrmjI", "fr"));
+        assertNull(CaptionTracks.findUploadedTrack(List.of(authored("sr-Latn")), "sr", false, "26P1KyvrmjI", "fr"));
+    }
+
+    @Test
     public void findsSecondLanguageInFullCatalogWithoutSelectingAnotherTrack() {
         var tr = authored("tr");
         var de = authored("de");
@@ -239,6 +254,17 @@ public class UploadedCaptionTracksTest {
                 List.of(uncommon), "26P1KyvrmjI", "qaa", "en")));
         assertNull(CaptionTracks.originalSecondaryTarget("qaa", "en", "en", true));
         assertEquals("qaa", CaptionTracks.originalSecondaryTarget("qaa", "qaa", "en", true));
+    }
+    @Test
+    public void genericChineseUploadMatchesSimplifiedAlias() {
+        var simplified = authored("zh-Hans");
+        assertSame(simplified, track(CaptionTracks.findUploadedTrack(
+                List.of(simplified), "zh", false, "26P1KyvrmjI")));
+        var generic = authored("zh");
+        assertSame(generic, track(CaptionTracks.findUploadedTrack(
+                List.of(generic), "zh-Hans", false, "26P1KyvrmjI")));
+        assertNull(CaptionTracks.findUploadedTrack(
+                List.of(authored("zh-Hant")), "zh", false, "26P1KyvrmjI"));
     }
     @Test
     public void regionsAndScriptsDoNotCollapse() {

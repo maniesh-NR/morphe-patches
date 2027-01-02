@@ -49,6 +49,7 @@ import app.morphe.extension.youtube.innertube.NextResponseOuterClass.SingleColum
 import app.morphe.extension.shared.innertube.queue.PlaylistQueueRenderer;
 import app.morphe.extension.youtube.patches.AddToQueuePatch;
 import app.morphe.extension.youtube.patches.LoadVideoPatch;
+import app.morphe.extension.youtube.patches.LocalQueuePatch;
 import app.morphe.extension.youtube.patches.OpenVideosFullscreenHookPatch;
 import app.morphe.extension.youtube.patches.VideoInformation;
 import app.morphe.extension.youtube.patches.originaltitles.RestoreOriginalTitlesPatch;
@@ -243,6 +244,11 @@ public final class NativePlaylistQueuePatch {
     private static MixChoice pendingMixChoice;
     private static volatile MixChoice pendingMixAddition;
     private static WeakReference<NativePlayback> nativePlaybackRef = new WeakReference<>(null);
+    // Playback wrapper holding the synthetic queue attached by startLocalQueueVideo.
+    // Tracked separately so it can be cleared without claiming native queue ownership.
+    private static WeakReference<NativePlayback> syntheticLocalPlaybackRef = new WeakReference<>(null);
+    // True while startLocalQueueVideo navigates the synthetic queue.
+    private static volatile boolean localQueueNavigation;
     private static Object originalModel;
     private static Object publishedModel;
     private record TitleWidth(int original, int applied) {}
@@ -295,6 +301,9 @@ public final class NativePlaylistQueuePatch {
                     // Let the setting cache update before checking the chosen provider.
                     Utils.runOnMainThread(() -> {
                         try {
+                            if (Settings.QUEUE_TYPE.key.equals(key) && !LocalQueuePatch.isEnabled()) {
+                                clearLocalQueuePlayback();
+                            }
                             if (!AddToQueuePatch.isNativeQueueEnabled()) {
                                 releaseNativeQueue();
                             } else if (Settings.NATIVE_QUEUE_FETCH_ON_SCROLL.key.equals(key)) {
@@ -513,8 +522,7 @@ public final class NativePlaylistQueuePatch {
                     || !conversion.playlistId().equals(controller.patch_getPlaylistId())
                     || playback == null || playbackFor(controller) != playback
                     || conversion.headers() != null && !conversion.headers().equals(AuthUtils.getRequestHeader())
-                    || source != null && (owner == null || owner != PlaylistPages.current()
-                    || !Objects.equals(source.account(), owner.patch_getPlaylistAccount()))) {
+                    || source != null && !isCurrentOwner(owner, source)) {
                 return;
             }
             if (candidate == null) {
@@ -637,8 +645,7 @@ public final class NativePlaylistQueuePatch {
             if (currentQueue == null || controller == null || !isQueuePlayback(controller, addition.playback().get())
                     || dragSession != null || pendingSelection != null
                     || headers != null && !headers.equals(AuthUtils.getRequestHeader())
-                    || source != null && (owner == null || owner != PlaylistPages.current()
-                    || !Objects.equals(source.account(), owner.patch_getPlaylistAccount()))) {
+                    || source != null && !isCurrentOwner(owner, source)) {
                 return;
             }
             if (addition.playLast()) {
@@ -761,8 +768,7 @@ public final class NativePlaylistQueuePatch {
         playlistRequest = null;
         try {
             if (!canStartQueue() || (headers != null ? !headers.equals(AuthUtils.getRequestHeader())
-                    : owner == null || owner != PlaylistPages.current() || source == null
-                    || !Objects.equals(source.account(), owner.patch_getPlaylistAccount()))) {
+                    : source == null || !isCurrentOwner(owner, source))) {
                 return;
             }
             if (candidate == null) {
@@ -869,6 +875,28 @@ public final class NativePlaylistQueuePatch {
         }
     }
 
+    /**
+     * @return If the page source is still the current one, with the account the queue was loaded with.
+     */
+    private static boolean isCurrentOwner(@Nullable PlaylistPages.Source owner, PlaylistQueue.Source source) {
+        return owner != null && owner == PlaylistPages.current()
+                && Objects.equals(source.account(), owner.patch_getPlaylistAccount());
+    }
+
+    /**
+     * @return If the queue is still the one the pages were loaded for, and can be changed now.
+     */
+    private static boolean canAppendPages(PlaylistPages.Source owner, PlaylistQueue.Source source) {
+        PlaylistQueue currentQueue = queue;
+        PlaylistQueue.Source currentSource = currentQueue == null ? null : currentQueue.source();
+        return AddToQueuePatch.isNativeQueueEnabled()
+                && currentSource != null
+                && currentSource.origin() == source.origin()
+                && Objects.equals(source.anchor(), currentSource.anchor())
+                && isCurrentOwner(owner, source)
+                && dragSession == null && pendingSelection == null;
+    }
+
     private static void completePlaylistPage(Object token, PlaylistPages.Source owner, PlaylistQueue.Source source,
                                              @Nullable PlaylistPages.Result result) {
         if (playlistRequestToken != token) {
@@ -878,13 +906,7 @@ public final class NativePlaylistQueuePatch {
         playlistRequest = null;
         final boolean playbackWindow = token instanceof PlaylistWindow;
         try {
-            PlaylistQueue currentQueue = queue;
-            PlaylistQueue.Source currentSource = currentQueue == null ? null : currentQueue.source();
-            if (!AddToQueuePatch.isNativeQueueEnabled() || currentSource == null
-                    || currentSource.origin() != source.origin()
-                    || !Objects.equals(source.anchor(), currentSource.anchor())
-                    || owner != PlaylistPages.current() || !Objects.equals(source.account(), owner.patch_getPlaylistAccount())
-                    || dragSession != null || pendingSelection != null) {
+            if (!canAppendPages(owner, source)) {
                 playlistNavigation = null;
                 return;
             }
@@ -894,7 +916,7 @@ public final class NativePlaylistQueuePatch {
                 return;
             }
             syncNativeSelection(controller.patch_getVideoId());
-            currentQueue = queue;
+            PlaylistQueue currentQueue = queue;
             if (currentQueue == null) {
                 playlistNavigation = null;
                 return;
@@ -1013,12 +1035,7 @@ public final class NativePlaylistQueuePatch {
         playlistRequest = null;
         boolean committed = false;
         try {
-            PlaylistQueue currentQueue = queue;
-            PlaylistQueue.Source currentSource = currentQueue == null ? null : currentQueue.source();
-            if (!AddToQueuePatch.isNativeQueueEnabled() || currentSource == null
-                    || currentSource.origin() != source.origin() || !Objects.equals(source.anchor(), currentSource.anchor())
-                    || owner != PlaylistPages.current() || !Objects.equals(source.account(), owner.patch_getPlaylistAccount())
-                    || dragSession != null || pendingSelection != null) {
+            if (!canAppendPages(owner, source)) {
                 return;
             }
             PlaylistController controller = readyController();
@@ -1685,14 +1702,18 @@ public final class NativePlaylistQueuePatch {
             }
         }
 
+        ServiceNavigator service = serviceWithPlayback(VideoInformation.getVideoId());
+        return service == null ? null : service.patch_getQueuePlayback();
+    }
+
+    /** The notification service playing a video, if it has a playback wrapper. */
+    @Nullable
+    private static ServiceNavigator serviceWithPlayback(String videoId) {
         for (NotificationControls controls : new ArrayList<>(notificationControls)) {
             ServiceNavigator service = controls.patch_getQueueMediaControls().patch_getQueueNavigator();
-            if (service == null || !VideoInformation.getVideoId().equals(service.patch_getVideoId())) {
-                continue;
-            }
-            NativePlayback playback = service.patch_getQueuePlayback();
-            if (playback != null) {
-                return playback;
+            if (service != null && videoId.equals(service.patch_getVideoId())
+                    && service.patch_getQueuePlayback() != null) {
+                return service;
             }
         }
 
@@ -2008,6 +2029,20 @@ public final class NativePlaylistQueuePatch {
         }
     }
 
+    /** Recompute the main player and notification controls after a Local Queue change. */
+    public static void refreshLocalQueueNavigation() {
+        Utils.runOnMainThread(() -> {
+            try {
+                for (PlayerControls controls : new ArrayList<>(playerControls)) {
+                    controls.patch_refreshNavigation();
+                }
+                refreshNotificationControls();
+            } catch (Exception ex) {
+                Logger.printException(() -> "refreshLocalQueueNavigation failure", ex);
+            }
+        });
+    }
+
     private static void refreshNotificationControls() {
         for (NotificationControls controls : new ArrayList<>(notificationControls)) {
             controls.patch_refreshQueueNotification();
@@ -2054,6 +2089,17 @@ public final class NativePlaylistQueuePatch {
      */
     public static int notificationNavigationAvailability(NotificationControls controls) {
         try {
+            if (LocalQueuePatch.isEnabled()) {
+                boolean previous = LocalQueuePatch.canNavigate(false);
+                boolean next = LocalQueuePatch.canNavigate(true)
+                        || LocalQueuePatch.hasPendingNotificationNext();
+                if (!previous && !next) return -1;
+                // The Local Queue owns the direction it can navigate. The other
+                // direction falls through to YouTube on press, as in the player,
+                // so enable both instead of greying out a working button.
+                return 3;
+            }
+
             ServiceNavigator service = controls.patch_getQueueMediaControls().patch_getQueueNavigator();
             if (!ownsNativePlayback(service)) {
                 return -1;
@@ -2074,6 +2120,18 @@ public final class NativePlaylistQueuePatch {
      */
     public static boolean playerControlAvailability(PlayerControls controls, boolean next, boolean original) {
         try {
+            if (LocalQueuePatch.isEnabled()) {
+                if (ShortsPlayerState.isOpen()
+                        || PlayerType.getCurrent() == PlayerType.INLINE_MINIMAL) {
+                    return original;
+                }
+                // Keep both controls in the player when the Local Queue has an adjacent
+                // video. A direction without a queued target keeps YouTube's own
+                // availability and press handling (see onPlayerControlPressed()).
+                return LocalQueuePatch.canNavigate(next)
+                        || next && LocalQueuePatch.hasPendingNotificationNext() || original;
+            }
+
             if (controls.patch_getNavigator() instanceof ServiceNavigator service && ownsNativePlayback(service)) {
                 return service.patch_canNavigateQueue(next);
             }
@@ -2090,6 +2148,9 @@ public final class NativePlaylistQueuePatch {
      */
     public static boolean onNextPressed(PlayerControls controls) {
         try {
+            if (LocalQueuePatch.isEnabled()) {
+                return LocalQueuePatch.onPlayerControlPressed(true);
+            }
             return controls.patch_getNavigator() instanceof ServiceNavigator service && navigateNative(service, true);
         } catch (Exception ex) {
             Logger.printException(() -> "onNextPressed failure", ex);
@@ -2102,6 +2163,9 @@ public final class NativePlaylistQueuePatch {
      */
     public static boolean onPreviousPressed(PlayerControls controls) {
         try {
+            if (LocalQueuePatch.isEnabled()) {
+                return LocalQueuePatch.onPlayerControlPressed(false);
+            }
             return controls.patch_getNavigator() instanceof ServiceNavigator service && navigateNative(service, false);
         } catch (Exception ex) {
             Logger.printException(() -> "onPreviousPressed failure", ex);
@@ -2128,6 +2192,9 @@ public final class NativePlaylistQueuePatch {
      */
     public static boolean onNotificationPrevious(MediaControls controls) {
         try {
+            if (LocalQueuePatch.isEnabled()) {
+                return LocalQueuePatch.onPlayerControlPressed(false);
+            }
             return navigateNative(controls.patch_getQueueNavigator(), false);
         } catch (Exception ex) {
             Logger.printException(() -> "onNotificationPrevious failure", ex);
@@ -2151,7 +2218,8 @@ public final class NativePlaylistQueuePatch {
      * -1 retains the native watch-window policy for playback that we do not own.
      */
     public static int nativeQueueNavigationAvailability(DirectQueueNavigator navigator, Object request) {
-        if (!ownsNativePlayback(navigator) || !isQueuePlaybackIntent(navigator.patch_getQueueNavigationIntent(request))) {
+        if ((!ownsNativePlayback(navigator) && !localQueueNavigation)
+                || !isQueuePlaybackIntent(navigator.patch_getQueueNavigationIntent(request))) {
             return -1;
         }
         return navigator.patch_canNavigateNativeQueue(request) ? 1 : 0;
@@ -2163,7 +2231,8 @@ public final class NativePlaylistQueuePatch {
      * Called only after the native queue has committed a non-null target descriptor.
      */
     public static boolean retainCommittedQueueNavigation(DirectQueueNavigator navigator, Object request) {
-        return ownsNativePlayback(navigator) && isQueuePlaybackIntent(navigator.patch_getQueueNavigationIntent(request));
+        return (ownsNativePlayback(navigator) || localQueueNavigation)
+                && isQueuePlaybackIntent(navigator.patch_getQueueNavigationIntent(request));
     }
 
     private static boolean isQueuePlaybackIntent(@Nullable Enum<?> intent) {
@@ -2180,6 +2249,80 @@ public final class NativePlaylistQueuePatch {
         }
         service.patch_navigateQueue(next);
         return true;
+    }
+
+    /**
+     * @return If a Local Queue video is being started through the playback service.
+     */
+    public static boolean isLocalQueueNavigation() {
+        return localQueueNavigation;
+    }
+
+    /**
+     * Loads the next Local Queue video through the playback service while the watch
+     * screen is hidden, where an activity command would only run once shown again.
+     * Attaching the local rows like the native queue's makes the stock sequencer
+     * own the load, so playback continues in the background.
+     *
+     * @param videoIds Queued videos, starting with the video to load.
+     * @return If the next video was dispatched to the service.
+     */
+    public static boolean startLocalQueueVideo(List<String> videoIds) {
+        try {
+            String currentVideoId = VideoInformation.getVideoId();
+            if (queue != null || ShortsPlayerState.isOpen() || currentVideoId.isEmpty() || videoIds.isEmpty()) {
+                return false;
+            }
+
+            ServiceNavigator service = serviceWithPlayback(currentVideoId);
+            if (service == null) {
+                return false;
+            }
+            NativePlayback playback = service.patch_getQueuePlayback();
+
+            List<String> entries = new ArrayList<>(videoIds.size() + 1);
+            entries.add(currentVideoId);
+            entries.addAll(videoIds);
+            PlaylistQueue candidate = PlaylistQueue.fromSavedVideoIds(entries, 0, PlaylistQueue.REPEAT_OFF);
+            if (!playback.patch_attachQueue(renderer(candidate), currentQueueCommand(candidate))) {
+                return false;
+            }
+            if (syntheticLocalPlaybackRef.get() != playback) {
+                // A previous wrapper must not keep an older snapshot attached.
+                clearLocalQueuePlayback();
+                syntheticLocalPlaybackRef = new WeakReference<>(playback);
+            }
+            playback.patch_restoreQueueRepeat(PlaylistQueue.REPEAT_OFF);
+
+            localQueueNavigation = true;
+            try {
+                service.patch_navigateQueue(true);
+            } finally {
+                localQueueNavigation = false;
+            }
+            return true;
+        } catch (Exception ex) {
+            Logger.printException(() -> "startLocalQueueVideo failure", ex);
+            return false;
+        }
+    }
+
+    /**
+     * Clears the synthetic queue attached by {@link #startLocalQueueVideo}, if any.
+     * Called when leaving the Local Queue so the playback wrapper does not keep
+     * operating on the stale snapshot.
+     */
+    public static void clearLocalQueuePlayback() {
+        try {
+            NativePlayback playback = syntheticLocalPlaybackRef.get();
+            syntheticLocalPlaybackRef = new WeakReference<>(null);
+            // The wrapper may since have been given a different queue by YouTube.
+            if (playback != null && playback.patch_isLocalQueue() && !clearNativeQueue(playback)) {
+                Logger.printException(() -> "Could not clear synthetic local queue");
+            }
+        } catch (Exception ex) {
+            Logger.printException(() -> "clearLocalQueuePlayback failure", ex);
+        }
     }
 
     @Nullable
@@ -2785,24 +2928,7 @@ public final class NativePlaylistQueuePatch {
                 selectionNeedsPublishing = true;
                 pendingSelection = null;
 
-                // Let the original navigation/response callback finish first.
-                Utils.runOnMainThread(() -> {
-                    try {
-                        refreshNotificationControls();
-                        PlaylistController controller = readyController();
-                        if (controller == null) {
-                            return;
-                        }
-                        if (controller.patch_getModel() == publishedModel) {
-                            refreshOwnedPanel(videoId);
-                        } else {
-                            updateController(controller);
-                        }
-                    } catch (Exception ex) {
-                        Logger.printException(() -> "Selection refresh failure", ex);
-                    }
-                });
-
+                refreshSelection(videoId);
                 return;
             }
         }
@@ -2813,6 +2939,10 @@ public final class NativePlaylistQueuePatch {
             if (returningController != null) {
                 updateController(returningController);
             }
+        } else if (selectionNeedsPublishing) {
+            // The Next and Previous buttons, and the end of a video, change the selection
+            // without a tapped row, so there is no pending selection.
+            refreshSelection(videoId);
         }
         loadPlaylistWindow();
     }
@@ -3232,6 +3362,26 @@ public final class NativePlaylistQueuePatch {
                 });
             });
         }
+    }
+
+    private static void refreshSelection(String videoId) {
+        // Let the original navigation/response callback finish first.
+        Utils.runOnMainThread(() -> {
+            try {
+                refreshNotificationControls();
+                PlaylistController controller = readyController();
+                if (controller == null) {
+                    return;
+                }
+                if (controller.patch_getModel() == publishedModel) {
+                    refreshOwnedPanel(videoId);
+                } else {
+                    updateController(controller);
+                }
+            } catch (Exception ex) {
+                Logger.printException(() -> "refreshSelection failure", ex);
+            }
+        });
     }
 
     private static void refreshOwnedPanel(String videoId) {

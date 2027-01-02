@@ -30,14 +30,21 @@ Second \"item\" text"</string>
   <string name="morphe_splash_screen_style_entry_2">Kleur</string>
   <string name="morphe_splash_screen_style_entry_3">Morphe Kleur</string>
   <string name="morphe_splash_screen_style_entry_4">Monochroom</string>
-  <string name="morphe_splash_screen_style_entry_5">Morphe Monochrome</string>
+  <string name="morphe_splash_screen_style_entry_5">Morphe Monochroom</string>
   <!-- misc.initialization.initializationPatch -->
   <string name="morphe_restart_first_run">Herstarten om de installatie te voltooien</string>
   <!-- layout.branding.baseCustomBrandingPatch -->
   <string name="morphe_custom_branding_name_title">Appnaam</string>
   <string name="morphe_custom_branding_name_ai_hint">De naam die onder het app-pictogram op de launcher wordt getoond</string>
   <!-- layout.theme.baseThemePatch -->
-  <string name="morphe_theme_color_dark_title">Achtergrond van donker thema</string>
+  <string name="morphe_theme_colors_title">Themakleuren</string>
+  <string name="morphe_theme_colors_summary">Achtergrond-, tekst- en accentkleuren van de app</string>
+  <string name="morphe_theme_colors_dark">Donker thema</string>
+  <string name="morphe_theme_colors_light">Licht thema</string>
+  <string name="morphe_theme_colors_background">Achtergrond</string>
+  <string name="morphe_theme_colors_foreground">Tekst en pictogrammen</string>
+  <string name="morphe_theme_colors_accent">Accentkleur</string>
+  <string name="morphe_theme_colors_system">Systeemkleur</string>
   <string name="morphe_theme_color_dark_entry_2">Puur zwart</string>
   <string name="morphe_theme_color_dark_entry_3">Material You (Koolzwart)</string>
   <string name="morphe_theme_color_dark_entry_9">Klassiek YouTube</string>
@@ -47,8 +54,6 @@ Second \"item\" text"</string>
   <string name="morphe_theme_color_dark_entry_13">Donkergeel</string>
   <string name="morphe_theme_color_dark_entry_14">Donkeroranje</string>
   <string name="morphe_theme_color_dark_entry_15">Donkerrood</string>
-  <string name="morphe_theme_color_dark_custom_title">Aangepaste donkere achtergrond</string>
-  <string name="morphe_theme_color_dark_custom_summary">Stel de achtergrondkleur van het donkere thema in</string>
   <string name="morphe_theme_color_entry_1">App-standaard</string>
   <string name="morphe_theme_color_entry_4">Material You (Neutraal)</string>
   <string name="morphe_theme_color_entry_5">Material You (Primair)</string>
@@ -119,6 +124,8 @@ Om het pictogram overal te wijzigen, moet je opnieuw patchen en de patchoptie 'A
   <string name="morphe_spoof_video_streams_summary">"Lost afspeelproblemen voor de meeste gebruikers op door een compatibele videostream aan te vragen.
 
 Als je YouTube Premium-gebruiker bent, is deze instelling mogelijk niet nodig."</string>
+  <!-- 'Morphe MicroG stream spoofing' must use the same translation as morphe_microg_stream_spoofing_title -->
+  <string name="morphe_spoof_video_streams_unavailable_summary">Om deze functie te gebruiken, schakel \'Morphe MicroG-streamspoofing\' uit</string>
   <string name="morphe_spoof_video_streams_ai_hint">Lost problemen op met video\'s die niet worden afgespeeld, blijven laden of bufferen, of een afspeelfout of \"inhoud is niet beschikbaar\" tonen</string>
   <string name="morphe_spoof_video_streams_no_clients_toast">Kon geen client-streams opvragen</string>
   <!-- 'Default client' must use the same translation as morphe_spoof_video_streams_client_type_title -->
@@ -134,16 +141,16 @@ Wil je %2$s als standaardclient instellen?"</string>
 
 Voor het afspelen van video's is Android System WebView nodig. Schakel het in en update het naar de nieuwste versie.
 
-Tik op OK om Android System WebView te openen."</string>
+Tik op OK om Android System WebView te openen"</string>
   <string name="morphe_spoof_video_streams_webview_dialog_message_outdated">"Android System WebView is verouderd (versie %s).
 
 Het afspelen van video's kan mislukken totdat Android System WebView is bijgewerkt naar de nieuwste versie.
 
-Tik op OK om Android System WebView te openen."</string>
+Tik op OK om Android System WebView te openen"</string>
   <string name="morphe_spoof_video_streams_webview_toast_not_installed">Android System WebView is niet geïnstalleerd. Installeer het om het afspelen van video\'s op te lossen</string>
   <!-- 'Spoof video streams' must use the same translation as morphe_spoof_video_streams_title.
          "Sign in to Android VR" must use the same translation as morphe_spoof_video_streams_sign_in_android_vr_about_title -->
-  <string name="morphe_spoof_video_streams_no_clients_suggest_vr_toast">Probeer het volgende inschakelen: Spoof video streams > Inloggen in Android VR</string>
+  <string name="morphe_spoof_video_streams_no_clients_suggest_vr_toast">Probeer het volgende inschakelen: Videostreams spoofen > Inloggen in Android VR</string>
   <string name="morphe_spoof_video_streams_client_type_title">Standaard client</string>
   <string name="morphe_spoof_video_streams_player_js_quack_title">Gebruik QuackJS</string>
   <string name="morphe_spoof_video_streams_player_js_quack_summary">Gebruik QuackJS in plaats van yt-dlp-ejs (WebView) voor deobfuscatie</string>
@@ -181,23 +188,24 @@ document.addEventListener('DOMContentLoaded', () =&gt; {
   console.error(document.title);
 });"</string>
   <string name="morphe_spoof_video_streams_website_scriptlets_failed">Websitepagina-scriptlets zijn mislukt: %s</string>
+  <string name="morphe_spoof_video_streams_website_unusual_traffic">Google heeft de webclientpagina geblokkeerd vanwege ongebruikelijk verkeer (google.com/sorry). Dit is niet de YouTube-botcontrole. Er wordt een andere client gebruikt</string>
   <!-- Ensure this translation matches the translation of morphe_spoof_video_streams_no_clients_suggest_vr_toast -->
   <string name="morphe_spoof_video_streams_sign_in_android_vr_about_title">Aanmelden voor \"Android VR\"</string>
   <string name="morphe_spoof_video_streams_sign_in_android_vr_about_summary">\'Android VR\' vereist een aparte aanmelding. Tik hier om door te gaan</string>
   <string name="morphe_spoof_video_streams_sign_in_android_vr_about_summary_signed_in">Momenteel aangemeld bij \'Android VR\'</string>
   <!-- "Default client" must be the same translated text as morphe_spoof_video_streams_client_type_title -->
   <string name="morphe_spoof_video_streams_sign_in_android_vr_about_summary_disabled_generic">Om deze functie te gebruiken, wijzig \'Standaard client\' naar \'Android VR\'</string>
-  <!-- "Sign in to Google apps" must be the same translated text as morphe_gms_core_remote_auth_title -->
-  <string name="morphe_spoof_video_streams_sign_in_android_vr_about_summary_disabled_remote">"Beheerd door MicroG-RE
+  <!-- "Sign in to Google apps" must be the same translated text as morphe_microg_remote_auth_title -->
+  <string name="morphe_spoof_video_streams_sign_in_android_vr_about_summary_disabled_remote">"Bediend door MicroG
 
-Om de oude aanmeldingsflow te gebruiken, schakel 'Aanmelden bij Google-apps' uit"</string>
+Om de oude aanmeldingsmethode te gebruiken, schakel 'Aanmelden bij Google-apps' uit"</string>
   <string name="morphe_spoof_video_streams_sign_in_android_vr_dialog_title">Meld u aan bij \'Android VR\'</string>
   <string name="morphe_spoof_video_streams_sign_in_android_vr_dialog_not_signed_in_message">"Aanmelden bij 'Android VR' kan afspeelproblemen voor sommige gebruikers oplossen
 
 Klik hieronder op doorgaan om aan te melden"</string>
   <string name="morphe_spoof_video_streams_sign_in_android_vr_dialog_reset">Afmelden</string>
   <string name="morphe_spoof_video_streams_sign_in_android_vr_activation_code_dialog_title">Instructies</string>
-  <!-- "Open website" must use the same translation as gms_core_dialog_open_website_text -->
+  <!-- "Open website" must use the same translation as microg_dialog_open_website_text -->
   <string name="morphe_spoof_video_streams_sign_in_android_vr_activation_code_dialog_message">"Activatienummer: %s
 
 1. Tik 'Open website' hieronder om de 'Apparaat verbinden'-website te openen
@@ -250,9 +258,12 @@ Druk hieronder op doorgaan om aan te melden"</string>
   <string name="morphe_hide_notification_media_prev_next_summary">Verbergt de knoppen Vorige en Volgende in mediameldingen, op het vergrendelscherm en in de hoofdtelefoonbediening</string>
   <string name="morphe_disable_notification_media_seekbar_title">Schuifregelaar uitschakelen</string>
   <string name="morphe_disable_notification_media_seekbar_summary">Voorkomt dat de schuifregelaar op het vergrendelscherm en in het meldingspaneel wordt versleept</string>
-  <string name="morphe_seek_notification_media_prev_next_title">Zoeken met knoppen Vorige &amp; Volgende</string>
-  <string name="morphe_seek_notification_media_prev_next_ai_hint">Zorg dat de knoppen in de meldingen en op het vergrendelscherm vooruit en terug spoelen in plaats van van track te wisselen</string>
-  <string name="morphe_seek_notification_media_prev_next_summary">Bedieningselementen voor mediemeldingen, vergrendelscherm en koptelefoon wijzigen om te zoeken in plaats van video\'s te veranderen</string>
+  <string name="morphe_notification_media_prev_next_title">Vorige- en volgende-knoppen</string>
+  <string name="morphe_notification_media_prev_next_ai_hint">Laat de knoppen in de meldings- en vergrendelingsschermbediening vooruit en achteruit springen in plaats van van nummer te wisselen</string>
+  <string name="morphe_notification_media_prev_next_summary">Voor de mediameldingen, het vergrendelingsscherm en de bediening van koptelefoons</string>
+  <string name="morphe_notification_media_prev_next_entry_change_video">Video\'s wijzigen</string>
+  <string name="morphe_notification_media_prev_next_entry_seek">Terugspoelen en vooruitspoelen</string>
+  <string name="morphe_notification_media_prev_next_entry_hide">Verbergen</string>
   <string name="morphe_seek_notification_media_rewind_length_title">Spoellengte achteruit</string>
   <string name="morphe_seek_notification_media_rewind_length_summary">Seconden om terug te spoelen met de vorige knop</string>
   <string name="morphe_seek_notification_media_fast_forward_length_title">Spoellengte vooruit</string>
@@ -269,6 +280,10 @@ Druk hieronder op doorgaan om aan te melden"</string>
   <string name="morphe_disable_drc_audio_stream_summary">Speelt de originele audio af in plaats van de versie met een gecomprimeerd dynamisch bereik</string>
   <string name="morphe_disable_loudness_normalization_title">Schakel luidthenormalisatie uit</string>
   <string name="morphe_disable_loudness_normalization_summary">Speelt harde audio af op het originele volume in plaats van het te verlagen naar een standaardniveau</string>
+  <!-- misc.audio.focus.ignoreAudioFocusPatch -->
+  <string name="morphe_ignore_audio_focus_title">Audiofocus negeren</string>
+  <string name="morphe_ignore_audio_focus_ai_hint">Mix het geluid met muziek, games, podcasts of een stream van een andere app zonder dat een van beide de ander pauzeert</string>
+  <string name="morphe_ignore_audio_focus_summary">Speelt tegelijkertijd met andere apps die geluid afspelen of opnemen. Het afspelen wordt ook niet gepauzeerd voor telefoongesprekken of alarmen</string>
   <!-- misc.audio.tracks.forceOriginalAudioPatch -->
   <string name="morphe_force_original_audio_title">Forceer de originele audiotaal</string>
   <string name="morphe_force_original_audio_summary">Speelt altijd het originele audiospoor van de video af in plaats van een nagesynchroniseerde versie</string>
@@ -296,7 +311,7 @@ Druk hieronder op doorgaan om aan te melden"</string>
 %s"</string>
   <string name="morphe_video_effects_custom_cut_off_message">"De code eindigt in een functie of opmerking, dus deze is waarschijnlijk afgekapt tijdens het kopiëren of plakken. Geplakte tekst kan worden afgekapt bij %s tekens.
 
-Vraag de AI om kortere code, of plak de code in delen."</string>
+Vraag de AI om kortere code, of plak de code in delen"</string>
   <string name="morphe_video_effects_custom_copy_error">Fout kopiëren</string>
   <string name="morphe_video_effects_custom_save_anyway">Toch opslaan</string>
   <string name="morphe_video_effects_custom_delete_title">Effect verwijderen?</string>
@@ -362,38 +377,29 @@ Er worden echter ook bepaalde gebruikersgegevens, zoals uw IP-adres, geregistree
   <!-- interaction.dialog.removeViewerDiscretionDialogPatch -->
   <string name="morphe_remove_viewer_discretion_dialog_title">Verwijder dialoog voor kijkersdiscretie</string>
   <string name="morphe_remove_viewer_discretion_dialog_summary">Dit omzeilt de leeftijdsbeperking niet. Het accepteert deze alleen automatisch</string>
-  <!-- misc.potoken.poTokenProviderPatch -->
-  <string name="morphe_potoken_provider_screen_title">PoToken provider</string>
-  <string name="morphe_potoken_provider_screen_summary">Configureer PoToken provider om afspeelproblemen te voorkomen</string>
-  <string name="morphe_external_potoken_provider_title">Externe PoToken provider</string>
-  <string name="morphe_external_potoken_provider_summary">"Lost afspeelproblemen op met behulp van een externe PoToken-minter (Experimenteel)
-
-Als je een YouTube Premium-gebruiker bent, is deze instelling mogelijk niet nodig"</string>
-  <!-- "Fixes playback issues using an external PoToken minter (Experimental)" should use the same wording as morphe_external_potoken_provider_summary
-         'Spoof video streams' must use the same translation as morphe_spoof_video_streams_title -->
-  <string name="morphe_external_potoken_provider_unavailable_summary">"Verhelpt afspeelproblemen met behulp van een externe PoToken-minter (Experimenteel)
-
-Om deze functie te gebruiken, zet 'Spoof videostreams' uit."</string>
-  <string name="morphe_external_potoken_provider_user_dialog_message">Als het niet werkt, forceer dan het sluiten van MicroG</string>
-  <string name="morphe_external_potoken_provider_settings_summary">Open de PoToken-instellingen</string>
-  <string name="morphe_external_potoken_provider_about_summary">"Deze functie is momenteel in ontwikkeling en werkt mogelijk niet
-
-Tik hier om PoToken te downloaden"</string>
-  <string name="morphe_external_potoken_provider_expired_dialog_title">PotHelper werkt niet meer</string>
+  <!-- misc.spoof.microGStreamSpoofingPatch -->
+  <string name="morphe_microg_stream_spoofing_title">Morphe MicroG-streamspoofing</string>
+  <string name="morphe_microg_stream_spoofing_entry_1">Uitgeschakeld</string>
+  <string name="morphe_microg_stream_spoofing_entry_2">Morphe MicroG lokale spoofing (aanbevolen)</string>
+  <string name="morphe_microg_stream_spoofing_entry_3">Morphe MicroG API-spoofing</string>
+  <string name="morphe_microg_stream_spoofing_unsupported_toast">Werk MicroG bij. De geïnstalleerde versie ondersteunt geen streamspoofing</string>
+  <string name="morphe_microg_stream_spoofing_dialog_title">Morphe MicroG-streamspoofing werkt niet</string>
   <!-- 'Spoof video streams' must use the same translation as morphe_spoof_video_streams_title -->
-  <string name="morphe_external_potoken_provider_expired_dialog_message">"Het token dat in deze versie van PotHelper is ingebouwd, werkt niet meer
+  <string name="morphe_microg_stream_spoofing_dialog_message">"Morphe MicroG kon niet ophalen wat nodig is om video's af te spelen
 
-Schakel 'Videostreams nabootsen' in om het afspelen te herstellen"</string>
-  <string name="morphe_external_potoken_provider_expired_dialog_turn_on">Inschakelen</string>
+Schakel 'Videostreams spoofen' in om het afspelen te herstellen"</string>
+  <string name="morphe_microg_stream_spoofing_dialog_turn_on">Inschakelen</string>
   <!-- misc.spoof.appversion.spoofAppVersionPatch -->
   <string name="morphe_spoof_app_version_title">Vervalst de app-versie</string>
   <string name="morphe_spoof_app_version_ai_hint">Breng een oudere look en lay-out van de app terug</string>
   <string name="morphe_spoof_app_version_summary">Misleidt de server om te denken dat je een oudere app-versie gebruikt om oude UI-functies te herstellen</string>
-  <string name="morphe_spoof_app_version_user_dialog_message">"De app-versie wordt gesimuleerd naar een oudere versie.
+  <string name="morphe_spoof_app_version_user_dialog_message">"De appversie wordt vervalst naar een oudere versie.
 
-Dit zal het uiterlijk en de functies van de app veranderen, maar er kunnen onbekende neveneffecten optreden.
+Dit verandert het uiterlijk en de functies van de app, maar je kunt last krijgen van bugs en andere app-storingen.
 
-Als dit later wordt uitgeschakeld, wordt aanbevolen om de app-gegevens te wissen om UI-fouten te voorkomen"</string>
+In plaats van deze functie te gebruiken, wordt sterk aanbevolen om de expertmodus van Morphe Manager te gebruiken en een oudere, ondersteunde versie van deze app te patchen.
+
+Als dit later wordt uitgeschakeld, wordt aanbevolen de appgegevens te wissen om UI-bugs te voorkomen"</string>
   <string name="morphe_spoof_app_version_target_title">Doel voor vervalsen app-versie</string>
   <!-- misc.framerate.baseAppRefreshRatePatch -->
   <string name="morphe_app_refresh_rate_title">Verversingssnelheid van de app</string>
@@ -412,11 +418,15 @@ Als dit later wordt uitgeschakeld, wordt aanbevolen om de app-gegevens te wissen
   <string name="morphe_custom_font_file_summary">Kies een TTF- of OTF-lettertypebestand</string>
   <string name="morphe_custom_font_file_invalid">Het gekozen bestand is geen TTF- of OTF-lettertype</string>
   <string name="morphe_custom_font_failed_to_load">Het aangepaste lettertype kon niet worden geladen en is uitgeschakeld</string>
+  <!-- layout.liquidglass.baseLiquidGlassPatch -->
+  <string name="morphe_glass_style_title">Glasstijl</string>
+  <string name="morphe_glass_style_summary">Matglas vervaagt wat erachter staat, vloeibaar glas buigt het ook. \'Uit\' schakelt het glas overal uit, ongeacht wat er hieronder is gekozen</string>
+  <string name="morphe_glass_style_entry_frosted">Mat</string>
+  <string name="morphe_glass_style_entry_liquid">Vloeibaar</string>
   <!-- layout.glassmenus.glassMenusPatch -->
-  <string name="morphe_glass_menus_screen_title">Glazen menu\'s</string>
-  <string name="morphe_glass_menus_screen_summary">Menu\'s als matglas over de vervaagde inhoud erachter</string>
+  <string name="morphe_glass_menus_screen_title">Menu\'s</string>
   <string name="morphe_glass_menus_title">Glazen menu\'s inschakelen</string>
-  <string name="morphe_glass_menus_summary">Toont menu\'s en bottom sheets als matglas, waarbij de inhoud erachter vervaagd is</string>
+  <string name="morphe_glass_menus_summary">Toont menu\'s en bottom sheets als glas, waarbij de inhoud erachter vervaagd is</string>
   <string name="morphe_glass_menus_opacity_summary">In hoeverre het menu de vervaagde inhoud bedekt (0 is transparant, 100 is ondoorzichtig)</string>
   <string name="morphe_glass_menus_blur_title">Vervaging</string>
   <string name="morphe_glass_menus_blur_summary">In hoeverre de inhoud achter het menu wordt vervaagd</string>
@@ -501,8 +511,16 @@ De ID van de video die je bekijkt wordt naar de Return YouTube Dislike API gestu
   <string name="morphe_flyout_menu_screen_title">Uitklapmenu</string>
   <string name="morphe_miniplayer_screen_title">Minispeler</string>
   <string name="morphe_appearance_title">Uiterlijk</string>
+  <string name="morphe_buttons_category_title">Knoppen</string>
+  <string name="morphe_glass_category_title">Glas</string>
+  <string name="morphe_glass_places_category_title">Waar het te gebruiken</string>
+  <string name="morphe_glass_screen_summary">Glaseffect van de navigatiebalk, de miniplayer, menu\'s en andere delen van de app</string>
   <string name="morphe_cancel">Annuleren</string>
   <string name="morphe_comments_screen_summary">Kies welke componenten er in het reactiegedeelte verschijnen</string>
+  <string name="morphe_comment_translate_title">Opmerkingen vertalen</string>
+  <string name="morphe_comment_translate_summary">Vertaalt opmerkingen zodra ze op het scherm verschijnen</string>
+  <string name="morphe_comment_translate_style_title">Vertaalstijl</string>
+  <string name="morphe_comment_translate_style_original_and_translated">Origineel (vertaald)</string>
   <string name="morphe_copy_code">Code kopiëren</string>
   <string name="morphe_corner_radius_title">Hoekstraal</string>
   <string name="morphe_do_not_show_again">Niet meer tonen</string>
@@ -543,7 +561,9 @@ De ID van de video die je bekijkt wordt naar de Return YouTube Dislike API gestu
   <string name="morphe_private_user_id_title">Je persoonlijke gebruikers-ID</string>
   <string name="morphe_rename">Hernoemen</string>
   <string name="morphe_show_settings_button_title">Toon Instellingen-knop</string>
-  <string name="morphe_show_settings_button_type_title">Actie instellingen-knop</string>
+  <string name="morphe_settings_button_entry_off">Uit</string>
+  <string name="morphe_settings_button_entry_morphe">Tik om Morphe-instellingen te openen, lang indrukken opent app-instellingen</string>
+  <string name="morphe_settings_button_entry_app">Tik om app-instellingen te openen, lang indrukken opent Morphe-instellingen</string>
   <string name="morphe_show_video_effect_menu_title">Menu voor video-effect tonen</string>
   <string name="morphe_submit">Indienen</string>
   <string name="morphe_time_adjustment_step_title">Stap voor tijdaanpassing</string>
@@ -571,7 +591,9 @@ De ID van de video die je bekijkt wordt naar de Return YouTube Dislike API gestu
   <string name="morphe_discord_rpc_account_log_out">Afmelden</string>
   <string name="morphe_discord_rpc_account_logged_out_toast">Uitgelogd</string>
   <string name="morphe_discord_rpc_activity_name_title">Activiteitsnaam</string>
+  <string name="morphe_discord_rpc_activity_name_entry_custom">Aangepast</string>
   <string name="morphe_discord_rpc_button_label_title">Knoplabel</string>
+  <string name="morphe_discord_rpc_custom_activity_name_title">Aangepaste activiteitsnaam</string>
   <string name="morphe_discord_rpc_details_template_title">Eerste regel</string>
   <string name="morphe_discord_rpc_display_category_title">Weergave</string>
   <string name="morphe_discord_rpc_hide_when_paused_title">Verbergen bij pauze</string>

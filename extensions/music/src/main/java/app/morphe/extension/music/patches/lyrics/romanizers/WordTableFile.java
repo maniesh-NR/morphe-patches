@@ -11,9 +11,9 @@ import androidx.annotation.Nullable;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.function.BooleanSupplier;
 
 import app.morphe.extension.shared.Utils;
-
 
 /** A {@link WordReadingTable} in the dictionary directory, opened on first use and kept open. */
 final class WordTableFile {
@@ -23,6 +23,7 @@ final class WordTableFile {
     private final String name;
     private final byte[] magic;
     private final int slotCount;
+    private final boolean weighted;
     @Nullable
     private volatile WordReadingTable table;
 
@@ -33,9 +34,15 @@ final class WordTableFile {
      *                  there will be.
      */
     WordTableFile(String name, byte[] magic, int slotCount) {
+        this(name, magic, slotCount, false);
+    }
+
+    /** @param weighted Whether the source says how common each reading of a word is. */
+    WordTableFile(String name, byte[] magic, int slotCount, boolean weighted) {
         this.name = name;
         this.magic = magic;
         this.slotCount = slotCount;
+        this.weighted = weighted;
     }
 
     @Nullable
@@ -55,9 +62,7 @@ final class WordTableFile {
         if (file == null || !file.isFile()) return null;
 
         open = WordReadingTable.open(file.toPath(), magic);
-        if (open != null) {
-            table = open;
-        }
+        table = open;
         return open;
     }
 
@@ -66,31 +71,43 @@ final class WordTableFile {
         table = null;
     }
 
+    /** Removes the table. */
+    void delete() {
+        clear();
+        File file = file();
+        if (file != null && file.exists()) {
+            Utils.deleteQuietly(file);
+        }
+    }
+
     WordReadingTable.Builder newBuilder(File built) throws IOException {
-        return new WordReadingTable.Builder(built.toPath(), magic, slotCount);
+        return new WordReadingTable.Builder(built.toPath(), magic, slotCount, weighted);
     }
 
     /** Downloads the source unless an earlier attempt left it behind, and builds the table. */
     void build(File directory, String url, String archiveName, Source source,
                RomanizationDictionary.Listener listener) throws IOException {
-        build(directory, url, archiveName, source, listener, Long.MAX_VALUE);
+        build(directory, url, archiveName, source, listener, Long.MAX_VALUE, () -> true);
     }
 
     /**
      * As {@link #build(File, String, String, Source, RomanizationDictionary.Listener)}, refusing a
      * source larger than {@code maxBytes}.
+     *
+     * @param isWanted Whether a failed download is still worth another try.
      */
     void build(File directory, String url, String archiveName, Source source,
-               RomanizationDictionary.Listener listener, long maxBytes) throws IOException {
+               RomanizationDictionary.Listener listener, long maxBytes,
+               BooleanSupplier isWanted) throws IOException {
+        if (open() != null) return;
         File target = new File(directory, name);
-        if (target.isFile()) return;
 
         File archive = new File(directory, archiveName);
         if (!archive.isFile()) {
-            RomanizationDictionary.download(url, archive, archiveName, listener, maxBytes);
+            RomanizationDictionary.download(url, archive, archiveName, listener, maxBytes, isWanted);
         }
 
-        File built = new File(directory, name + ".building");
+        File built = RomanizationDictionary.buildingFile(target);
         WordReadingTable.Builder builder = newBuilder(built);
         try {
             source.addTo(archive, builder, listener);
@@ -100,8 +117,10 @@ final class WordTableFile {
             // open would take for a finished one.
             Utils.deleteQuietly(built);
             throw ex;
+        } finally {
+            // Not kept after a failure either, as the archive can be what is wrong.
+            Utils.deleteQuietly(archive);
         }
-        Utils.deleteQuietly(archive);
 
         RomanizationDictionary.commit(built, target);
         table = null;

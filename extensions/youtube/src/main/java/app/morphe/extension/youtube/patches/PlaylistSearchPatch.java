@@ -20,12 +20,12 @@ import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.ResourceUtils;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.innertube.utils.AuthUtils;
-import app.morphe.extension.shared.theme.ThemeUtils;
 import app.morphe.extension.youtube.patches.utils.PlaylistPageMenuItem;
 import app.morphe.extension.youtube.patches.utils.SearchDialog;
 import app.morphe.extension.youtube.patches.utils.SearchResultsSheet;
 import app.morphe.extension.youtube.patches.utils.requests.PlaylistSearchRequest;
 import app.morphe.extension.youtube.settings.Settings;
+import app.morphe.extension.youtube.shared.ActionBarMenu;
 
 /**
  * Adds a search button to the action bar of a playlist page, which searches only that playlist.
@@ -40,6 +40,7 @@ public final class PlaylistSearchPatch {
      * Playlist search item of the action bar menu.
      */
     private static final PlaylistPageMenuItem MENU_ITEM = new PlaylistPageMenuItem(
+            Settings.PLAYLIST_SEARCH,
             (menuItem, playlistId) -> menuItem.setVisible(playlistId != null));
 
     /**
@@ -47,15 +48,7 @@ public final class PlaylistSearchPatch {
      * Called on main thread.
      */
     public static void setBrowseId(@Nullable String browseId) {
-        try {
-            if (!Settings.PLAYLIST_SEARCH.get()) {
-                return;
-            }
-
-            MENU_ITEM.setBrowseId(browseId);
-        } catch (Exception ex) {
-            Logger.printException(() -> "setBrowseId failure", ex);
-        }
+        MENU_ITEM.setBrowseId(browseId);
     }
 
     /**
@@ -87,7 +80,7 @@ public final class PlaylistSearchPatch {
                 Logger.printException(() -> "addSearchMenuItem drawable not found");
                 return;
             }
-            icon.mutate().setTint(ThemeUtils.getAppForegroundColor());
+            icon.mutate().setTint(ActionBarMenu.getIconColor());
 
             // Placed before the search item of YouTube.
             MenuItem menuItem = MENU_ITEM.add(menu, searchItem.getOrder() - 1,
@@ -155,7 +148,7 @@ public final class PlaylistSearchPatch {
                     return;
                 }
                 // The rest of the playlist can still be searched.
-                sheet.showVideos(results.matches, playlistId, !isComplete);
+                sheet.showVideos(results.matches, results.matches.size(), playlistId, !isComplete);
             });
         }
     }

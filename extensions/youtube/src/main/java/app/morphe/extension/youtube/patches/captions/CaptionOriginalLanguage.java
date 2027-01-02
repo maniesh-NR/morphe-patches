@@ -50,6 +50,7 @@ public final class CaptionOriginalLanguage {
     /** Observes already loaded format metadata and leaves the catalog unchanged. */
     public static List<VideoFormat.FormatInterface> onFormats(
             String videoId, List<VideoFormat.FormatInterface> formats) {
+        if (!CaptionsActive.captions()) return formats;
         final boolean originalSecondary = CaptionLanguage.isVideoLanguage(Settings.SECONDARY_CAPTION_LANGUAGE.get());
         // The player menu can enable bilingual captions after the formats have been read.
         final boolean usedForSelection = CaptionLanguageChoices.wantsOriginalLanguage() || originalSecondary;
@@ -72,11 +73,11 @@ public final class CaptionOriginalLanguage {
             String effectiveLanguage = forVideo(videoId);
             Logger.printDebug(() -> "Original caption language evidence=" + evidence + " effective=" + effectiveLanguage);
         }
-        if (changed && originalSecondary && Settings.DUAL_CAPTIONS_ENABLED.get()) {
+        if (changed && originalSecondary && CaptionChannelMemory.isBilingualEnabledForVideo(videoId)) {
             var owner = CaptionTracks.selectionForVideo(videoId);
             if (owner == null) return formats;
             Utils.runOnMainThread(() -> {
-                if (Settings.DUAL_CAPTIONS_ENABLED.get()
+                if (CaptionChannelMemory.isBilingualEnabledForVideo(videoId)
                         && CaptionLanguage.isVideoLanguage(Settings.SECONDARY_CAPTION_LANGUAGE.get())) {
                     CaptionTracks.refreshCaptionSelection(owner);
                 }
@@ -135,6 +136,16 @@ public final class CaptionOriginalLanguage {
         Map<String, String> parameters = AutoTranslateCaptionsPatch.captionParameters(input.patch_getUrl());
         String id = parameters == null ? null : parameters.get("v");
         return isVideoId(id) ? id : null;
+    }
+
+    @Nullable
+    static String secondaryVideoId(@Nullable Object track, String preference,
+            PreferredCaptionLanguagePatch.SubtitleManagerInterface manager) {
+        // YouTube can offer translation even when the current audio has no default caption track.
+        if (track == null && CaptionLanguage.isVideoLanguage(preference)) {
+            track = manager.patch_getCaptionTranslationSource();
+        }
+        return videoId(track);
     }
 
     @Nullable

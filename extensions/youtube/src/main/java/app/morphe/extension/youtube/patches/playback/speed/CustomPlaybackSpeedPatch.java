@@ -16,13 +16,7 @@ import static app.morphe.extension.shared.StringRef.str;
 import android.annotation.SuppressLint;
 import android.app.Dialog;
 import android.content.Context;
-import android.graphics.Canvas;
-import android.graphics.ColorFilter;
-import android.graphics.Paint;
-import android.graphics.PixelFormat;
-import android.graphics.Rect;
 import android.graphics.Typeface;
-import android.graphics.drawable.Drawable;
 import android.graphics.drawable.ShapeDrawable;
 import android.support.v7.widget.RecyclerView;
 import android.text.TextUtils;
@@ -40,6 +34,7 @@ import android.widget.TextView;
 import androidx.annotation.Nullable;
 
 import java.lang.ref.WeakReference;
+import java.text.DecimalFormat;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Set;
@@ -56,7 +51,10 @@ import app.morphe.extension.shared.theme.ThemeUtils;
 import app.morphe.extension.shared.ui.CustomDialog;
 import app.morphe.extension.shared.ui.Dim;
 import app.morphe.extension.shared.ui.SheetBottomDialog;
+import app.morphe.extension.shared.ui.SliderMoved;
 import app.morphe.extension.shared.ui.ViewAnimations;
+import app.morphe.extension.youtube.holdgesture.HoldGestureController;
+import app.morphe.extension.youtube.patches.SlideToSeekPatch;
 import app.morphe.extension.youtube.patches.VideoInformation;
 import app.morphe.extension.youtube.patches.components.PlaybackSpeedMenuFilter;
 import app.morphe.extension.youtube.patches.utils.FlyoutUtils;
@@ -158,6 +156,12 @@ public class CustomPlaybackSpeedPatch {
      */
     private static volatile WeakReference<OldPlaybackSpeedMenu> oldPlaybackSpeedMenuRef = new WeakReference<>(null);
 
+    /**
+     * The speed the playback speed item of the player settings menu is updated with,
+     * or NaN if the item is not updated with a speed.
+     */
+    private static float playbackSpeedItemSpeed = Float.NaN;
+
     static {
         final float holdSpeed = Settings.SPEED_TAP_AND_HOLD.get();
         DISABLE_TAP_AND_HOLD_SPEED = (holdSpeed == 0);
@@ -182,6 +186,10 @@ public class CustomPlaybackSpeedPatch {
      * Called before {@link #getTapAndHoldSpeed()}
      */
     public static boolean disableTapAndHoldSpeed(boolean original) {
+        // Slide to seek is used instead of playing faster. The hold gesture is asked later,
+        // and only leaves a sideways drag to slide to seek.
+        if (SlideToSeekPatch.isSlideToSeekEnabled() && !HoldGestureController.usesLongPress()) return false;
+
         return !DISABLE_TAP_AND_HOLD_SPEED && original;
     }
 
@@ -444,6 +452,33 @@ public class CustomPlaybackSpeedPatch {
     }
 
     /**
+     * Injection point. Called before the playback speed item of the player settings menu is updated.
+     *
+     * @param speed The speed the item looks up in the speeds of the old playback speed menu.
+     */
+    public static void setPlaybackSpeedItemSpeed(float speed) {
+        playbackSpeedItemSpeed = speed;
+    }
+
+    /**
+     * Injection point.
+     *
+     * @param text The text of the playback speed item of the player settings menu:
+     *             the label of the speed, or null if the speeds do not include it.
+     */
+    @Nullable
+    public static String getPlaybackSpeedItemText(@Nullable String text) {
+        final float speed = playbackSpeedItemSpeed;
+        playbackSpeedItemSpeed = Float.NaN;
+        if (text != null || Float.isNaN(speed)) {
+            return text;
+        }
+
+        // Same format as the labels of the speeds.
+        return new DecimalFormat("0.0#").format(speed);
+    }
+
+    /**
      * Displays a modern custom dialog for adjusting video playback speed.
      * <p>
      * This method creates a dialog with a slider, plus/minus buttons, and preset speed buttons
@@ -521,7 +556,7 @@ public class CustomPlaybackSpeedPatch {
             contentLayout.addView(speedPresetGrid);
 
             // ## Audio pitch UI: link toggle and pitch controls, hidden entirely when disabled.
-            final Consumer<Float> onPitchChanged;
+            Consumer<Float> onPitchChanged;
             if (Settings.ENABLE_PLAYBACK_AUDIO_PITCH.get()) {
                 // ## Link Button
                 LinearLayout linkLayout = new LinearLayout(context);
@@ -529,7 +564,7 @@ public class CustomPlaybackSpeedPatch {
                 linkLayout.setGravity(Gravity.CENTER);
 
                 boolean isTimeStretching = Settings.PLAYBACK_AUDIO_TIME_STRETCHING.get();
-                Button linkButton = createRoundButton(context,
+                Button linkButton = SheetBottomDialog.createRoundButton(context,
                         context.getDrawable(isTimeStretching ? LINK_OFF_ICON : LINK_ICON));
                 linkButton.setPadding(Dim.dp4, Dim.dp4, Dim.dp4, Dim.dp4);
                 linkButton.setOnClickListener(v -> {
@@ -615,32 +650,6 @@ public class CustomPlaybackSpeedPatch {
         }
     }
 
-    /**
-     * Creates a styled button with a plus or minus symbol.
-     *
-     * @param context The Android context used to create the button.
-     * @param isPlus  True to display a plus symbol, false to display a minus symbol.
-     * @return A configured {@link Button} with the specified styling and layout parameters.
-     */
-    public static Button createStyledButton(Context context, boolean isPlus) {
-        return createRoundButton(context, new OutlineSymbolDrawable(isPlus)); // Plus or minus symbol.
-    }
-
-    /**
-     * Creates a square rounded button that shows only the given foreground drawable.
-     */
-    private static Button createRoundButton(Context context, Drawable foreground) {
-        Button button = new Button(context, null, 0); // Disable default theme style.
-        button.setBackground(createButtonBackground());
-        button.setForeground(foreground);
-        ViewAnimations.applyPressEffect(button);
-        final int size = Utils.appIsUsingBoldIcons() ? Dim.dp40 : Dim.dp36;
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(size, size);
-        params.setMargins(Dim.dp8, 0, Dim.dp8, 0); // Set margins.
-        button.setLayoutParams(params);
-        return button;
-    }
-
     private static ShapeDrawable createButtonBackground() {
         return CustomDialog.createRoundedBackground(20, ThemeUtils.getCancelOrNeutralButtonBackgroundColor());
     }
@@ -671,21 +680,12 @@ public class CustomPlaybackSpeedPatch {
         slider.setMax(valueToProgress(customPlaybackSpeedsMax));
         slider.setProgress(valueToProgress(value));
 
-        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                if (fromUser) {
-                    // Convert from progress value to speed or pitch.
-                    onUserValue.accept(round.apply(
-                            customPlaybackSpeedsMin + (progress / PROGRESS_BAR_VALUE_SCALE)));
-                }
+        slider.setOnSeekBarChangeListener((SliderMoved) (seekBar, progress, fromUser) -> {
+            if (fromUser) {
+                // Convert from progress value to speed or pitch.
+                onUserValue.accept(round.apply(
+                        customPlaybackSpeedsMin + (progress / PROGRESS_BAR_VALUE_SCALE)));
             }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {}
-
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {}
         });
 
         return slider;
@@ -697,21 +697,14 @@ public class CustomPlaybackSpeedPatch {
     private static LinearLayout createSliderRow(Context context, SeekBar slider, double step,
                                                 UnaryOperator<Float> round, Supplier<Float> currentValue,
                                                 Consumer<Float> onUserValue) {
-        LinearLayout row = new LinearLayout(context);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-
-        Button minusButton = createStyledButton(context, false);
-        Button plusButton = createStyledButton(context, true);
+        Button minusButton = SheetBottomDialog.createStepButton(context, false);
+        Button plusButton = SheetBottomDialog.createStepButton(context, true);
         minusButton.setOnClickListener(v -> onUserValue.accept(
                 round.apply((float) (currentValue.get() - step))));
         plusButton.setOnClickListener(v -> onUserValue.accept(
                 round.apply((float) (currentValue.get() + step))));
 
-        row.addView(minusButton);
-        row.addView(slider);
-        row.addView(plusButton);
-        return row;
+        return SheetBottomDialog.createStepSliderRow(context, minusButton, slider, plusButton);
     }
 
     /**
@@ -836,56 +829,5 @@ public class CustomPlaybackSpeedPatch {
      */
     private static float clampPitch(float pitch) {
         return Utils.clamp(pitch, (float) PITCH_ADJUSTMENT_CHANGE, VideoInformation.PLAYBACK_AUDIO_PITCH_MAXIMUM);
-    }
-
-}
-
-/**
- * Custom Drawable for rendering outlined plus and minus symbols on buttons.
- */
-class OutlineSymbolDrawable extends Drawable {
-    private final boolean isPlus; // Determines if the symbol is a plus or minus.
-    private final Paint paint;
-
-    OutlineSymbolDrawable(boolean isPlus) {
-        this.isPlus = isPlus;
-        paint = new Paint(Paint.ANTI_ALIAS_FLAG); // Enable antialiasing for smooth rendering.
-        paint.setColor(ThemeUtils.getAppForegroundColor());
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setStrokeWidth(Utils.appIsUsingBoldIcons() ? Dim.dp2 : Dim.dp1);
-    }
-
-    @Override
-    public void draw(Canvas canvas) {
-        Rect bounds = getBounds();
-        final int width = bounds.width();
-        final int height = bounds.height();
-        final float centerX = width / 2f; // Center X coordinate.
-        final float centerY = height / 2f; // Center Y coordinate.
-        final float size = Math.min(width, height) * 0.25f; // Symbol size is 25% of button dimensions.
-
-        // Draw horizontal line for both plus and minus symbols.
-        canvas.drawLine(centerX - size, centerY, centerX + size, centerY, paint);
-        if (isPlus) {
-            // Draw vertical line for plus symbol.
-            canvas.drawLine(centerX, centerY - size, centerX, centerY + size, paint);
-        }
-    }
-
-    @Override
-    public void setAlpha(int alpha) {
-        paint.setAlpha(alpha);
-    }
-
-    @Override
-    public void setColorFilter(ColorFilter colorFilter) {
-        paint.setColorFilter(colorFilter);
-    }
-
-    @Deprecated
-    @Override
-    public int getOpacity() {
-        return PixelFormat.TRANSLUCENT;
     }
 }

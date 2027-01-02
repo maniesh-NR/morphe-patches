@@ -26,6 +26,7 @@ import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.ResourceUtils;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.youtube.patches.VideoInformation;
+import app.morphe.extension.youtube.patches.playback.speed.RememberPlaybackSpeedPatch;
 import app.morphe.extension.youtube.patches.utils.FlyoutUtils;
 import app.morphe.extension.youtube.patches.utils.requests.ChannelIdRequest;
 import app.morphe.extension.youtube.settings.Settings;
@@ -98,6 +99,7 @@ public final class ChannelWhitelist {
         return FlyoutUtils.addFlyoutButton(
                 flyoutPanel,
                 icon,
+                type.setting.key + "_flyout_add",
                 type.getFlyoutTitle(false),
                 v -> {
                     // The button is only enabled once the request is done, so this does not wait.
@@ -161,6 +163,7 @@ public final class ChannelWhitelist {
             Map<String, String> channels = new LinkedHashMap<>(getWhitelistedChannels(type));
             if (!channelId.isEmpty() && channels.put(channelId, channelName == null ? "" : channelName) == null) {
                 save(type, channels);
+                onChannelChanged(type, channelId, true);
             }
             Utils.showSnackbarShort(str("morphe_channel_whitelist_channel_added"));
         }
@@ -170,6 +173,16 @@ public final class ChannelWhitelist {
         Map<String, String> channels = new LinkedHashMap<>(getWhitelistedChannels(type));
         if (channels.remove(channelId) != null) {
             save(type, channels);
+            onChannelChanged(type, channelId, false);
+        }
+    }
+
+    /**
+     * Applies a whitelist change to the playing video right away.
+     */
+    private static void onChannelChanged(WhitelistType type, String channelId, boolean isWhitelisted) {
+        if (type == WhitelistType.PLAYBACK_SPEED && channelId.equals(VideoInformation.getChannelId())) {
+            RememberPlaybackSpeedPatch.onCurrentChannelWhitelistChanged(isWhitelisted);
         }
     }
 

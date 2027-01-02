@@ -14,7 +14,6 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -27,6 +26,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.InflaterInputStream;
@@ -36,8 +36,11 @@ import app.morphe.extension.music.patches.lyrics.model.LyricsLine;
 import app.morphe.extension.music.patches.lyrics.model.TrackInfo;
 import app.morphe.extension.music.patches.lyrics.model.Word;
 import app.morphe.extension.music.patches.lyrics.parsers.LRCParser;
+import app.morphe.extension.music.patches.lyrics.utils.HtmlEntities;
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.requests.Requester;
+import app.morphe.extension.shared.utils.JsonUtils;
+import app.morphe.extension.shared.utils.StreamUtils;
 
 public final class KuwoProvider implements LyricsProvider {
 
@@ -72,7 +75,7 @@ public final class KuwoProvider implements LyricsProvider {
     @Nullable
     @Override
     public FetchResult fetch(TrackInfo track) throws Exception {
-        if (track.title().isEmpty() || track.artist().isEmpty()) {
+        if (!track.hasTitleAndArtist()) {
             return null;
         }
         List<ScoredCandidate> candidates = search(track);
@@ -81,30 +84,27 @@ public final class KuwoProvider implements LyricsProvider {
         }
         ScoredCandidate best = candidates.get(0);
         Lyrics lyrics = fetchLyrics(best.musicId);
-        if (lyrics != null && !lyrics.isEmpty()) {
-            return FetchResult.of(lyrics, best.title, best.artist, best.duration, track);
-        }
-        return null;
+        return FetchResult.of(lyrics, best.title, best.artist, best.duration, track);
     }
 
     @Override
     public List<Lyrics.ScoredLyrics> fetchCandidates(TrackInfo track) throws Exception {
-        List<Lyrics.ScoredLyrics> scored = new ArrayList<>();
-        if (track.title().isEmpty() || track.artist().isEmpty()) {
-            return scored;
+        if (!track.hasTitleAndArtist()) {
+            return List.of();
         }
-        List<ScoredCandidate> candidates = search(track);
-        for (ScoredCandidate c : candidates) {
+        return LyricsRequests.syncedFirst(LyricsRequests.fetchCandidates(name(), search(track), c -> {
             Lyrics lyrics = fetchLyrics(c.musicId);
-            if (lyrics != null && !lyrics.isEmpty()) {
-                int score = LyricsRequests.scoreLyricsCandidate(c.title, c.artist, c.duration, lyrics, track);
-                scored.add(new Lyrics.ScoredLyrics(score, lyrics));
-            }
-        }
-        List<Lyrics.ScoredLyrics> ordered = new ArrayList<>(scored);
-        ordered.sort((a, b) -> b.score() - a.score());
-        ordered.sort((a, b) -> LyricsRequests.syncRank(b.lyrics()) - LyricsRequests.syncRank(a.lyrics()));
-        return LyricsRequests.firstCandidates(ordered);
+            return lyrics == null ? null : new Lyrics.ScoredLyrics(LyricsRequests.scoreLyricsCandidate(
+                    c.title, c.artist, c.duration, lyrics, track), lyrics);
+        }));
+    }
+
+    private static HttpURLConnection openConnection(String url, String accept) throws IOException {
+        HttpURLConnection connection = LyricsRequests.openConnection(url);
+        connection.setRequestProperty("User-Agent", USER_AGENT);
+        connection.setRequestProperty("Accept", accept);
+        connection.setRequestProperty("Referer", "https://www.kuwo.cn/");
+        return connection;
     }
 
     private static List<ScoredCandidate> search(TrackInfo track) throws Exception {
@@ -112,25 +112,19 @@ public final class KuwoProvider implements LyricsProvider {
         String url = SEARCH_URL + "?all=" + LyricsRequests.encode(keyword)
                 + "&ft=music&rformat=json&encoding=utf8&pcjson=1&rn=20&pn=0";
 
-        HttpURLConnection connection = LyricsRequests.openConnection(url);
-        connection.setRequestProperty("User-Agent", USER_AGENT);
-        connection.setRequestProperty("Accept", "application/json, text/plain, */*");
-        connection.setRequestProperty("Referer", "https://www.kuwo.cn/");
-        if (connection.getResponseCode() != Requester.HTTP_STATUS_CODE_SUCCESS) {
-            LyricsRequests.logFailure("Kuwo", connection);
+        HttpURLConnection connection = openConnection(url, "application/json, text/plain, */*");
+        if (LyricsRequests.hasFailed("Kuwo", connection)) {
             return List.of();
         }
 
         JSONObject root = Requester.parseJSONObject(connection);
-        JSONArray abslist = root == null ? null : root.optJSONArray("abslist");
+        JSONArray abslist = JsonUtils.findArray(root, "abslist");
         if (abslist == null || abslist.length() == 0) {
             return List.of();
         }
 
         List<ScoredCandidate> result = new ArrayList<>();
-        for (int i = 0; i < abslist.length(); i++) {
-            JSONObject item = abslist.optJSONObject(i);
-            if (item == null) continue;
+        for (JSONObject item : JsonUtils.objects(abslist)) {
             String musicId = item.optString("DC_TARGETID", "");
             if (musicId.isEmpty()) musicId = item.optString("MUSICRID", "");
             musicId = musicId.replaceAll("[^0-9]", "");
@@ -163,31 +157,21 @@ public final class KuwoProvider implements LyricsProvider {
     }
 
     @Nullable
-    private static Lyrics fetchLyrics(String musicId) {
+    private static Lyrics fetchLyrics(String musicId) throws Exception {
         String sourceUrl = "https://www.kuwo.cn/play_detail/" + musicId;
-        try {
-            String encrypted = fetchEncryptedLyrics(musicId);
-            if (encrypted != null && !encrypted.isEmpty()) {
-                Lyrics lyrics = parseKuwoLrc(encrypted, sourceUrl);
-                if (lyrics != null && !lyrics.isEmpty()) {
-                    return lyrics;
-                }
-            }
-        } catch (Exception ex) {
-            Logger.printDebug(() -> "Kuwo encrypted lyrics failed for " + musicId, ex);
-        }
-        try {
-            JSONArray lrclist = fetchMobileLyrics(musicId);
-            if (lrclist != null && lrclist.length() > 0) {
-                Lyrics lyrics = parseMobileLrc(lrclist, sourceUrl);
-                if (lyrics != null && !lyrics.isEmpty()) {
-                    return lyrics;
-                }
-            }
-        } catch (Exception ex) {
-            Logger.printDebug(() -> "Kuwo mobile lyrics failed for " + musicId, ex);
-        }
-        return null;
+        List<Callable<Lyrics>> sources = List.of(
+                () -> {
+                    String encrypted = fetchEncryptedLyrics(musicId);
+                    return encrypted == null || encrypted.isEmpty() ? null : parseKuwoLrc(encrypted, sourceUrl);
+                },
+                () -> {
+                    JSONArray lrclist = fetchMobileLyrics(musicId);
+                    return lrclist == null || lrclist.length() == 0 ? null : parseMobileLrc(lrclist, sourceUrl);
+                });
+        return LyricsRequests.firstResult("Kuwo", sources, source -> {
+            Lyrics lyrics = source.call();
+            return lyrics == null || lyrics.isEmpty() ? null : lyrics;
+        });
     }
 
     @Nullable
@@ -197,36 +181,19 @@ public final class KuwoProvider implements LyricsProvider {
         String encoded = buildLyricParams(params);
 
         String url = LYRIC_URL + "?" + encoded;
-        HttpURLConnection connection = LyricsRequests.openConnection(url);
-        connection.setRequestProperty("User-Agent", USER_AGENT);
-        connection.setRequestProperty("Accept", "*/*");
-        connection.setRequestProperty("Referer", "https://www.kuwo.cn/");
-        if (connection.getResponseCode() != Requester.HTTP_STATUS_CODE_SUCCESS) {
-            LyricsRequests.logFailure("Kuwo", connection);
+        HttpURLConnection connection = openConnection(url, "*/*");
+        if (LyricsRequests.hasFailed("Kuwo", connection)) {
             return null;
         }
 
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        try (InputStream in = connection.getInputStream()) {
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) != -1) {
-                out.write(buf, 0, n);
-            }
-        }
-        byte[] raw = out.toByteArray();
-        return decryptLyrics(raw);
+        return decryptLyrics(Requester.parseBytes(connection));
     }
 
     @Nullable
     private static JSONArray fetchMobileLyrics(String musicId) throws IOException, JSONException {
         String url = MOBILE_LYRIC_URL + "?musicId=" + LyricsRequests.encode(musicId);
-        HttpURLConnection connection = LyricsRequests.openConnection(url);
-        connection.setRequestProperty("User-Agent", USER_AGENT);
-        connection.setRequestProperty("Accept", "application/json");
-        connection.setRequestProperty("Referer", "https://www.kuwo.cn/");
-        if (connection.getResponseCode() != Requester.HTTP_STATUS_CODE_SUCCESS) {
-            LyricsRequests.logFailure("Kuwo", connection);
+        HttpURLConnection connection = openConnection(url, "application/json");
+        if (LyricsRequests.hasFailed("Kuwo", connection)) {
             return null;
         }
         JSONObject root = Requester.parseJSONObject(connection);
@@ -268,13 +235,7 @@ public final class KuwoProvider implements LyricsProvider {
 
         String inflated;
         try (InputStream in = new InflaterInputStream(new ByteArrayInputStream(raw, headerEnd, raw.length - headerEnd))) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[4096];
-            int n;
-            while ((n = in.read(buf)) != -1) {
-                out.write(buf, 0, n);
-            }
-            inflated = out.toString(StandardCharsets.UTF_8.name());
+            inflated = StreamUtils.readText(in);
         } catch (Exception ex) {
             Logger.printDebug(() -> "Kuwo inflate failed", ex);
             return null;
@@ -368,7 +329,7 @@ public final class KuwoProvider implements LyricsProvider {
 
             int millis = frac.length() == 2 ? Integer.parseInt(frac) * 10 : Integer.parseInt(frac);
             long start = Long.parseLong(mm) * 60000L + Long.parseLong(ss) * 1000L + millis;
-            String plain = stripTags(content).trim();
+            String plain = HtmlEntities.decode(stripTags(content).trim());
             if (plain.isEmpty()) continue;
 
             // translation line: starts with <0,0> and contains Chinese
@@ -386,11 +347,11 @@ public final class KuwoProvider implements LyricsProvider {
                     p1 = Integer.parseInt(wm.group(1));
                     p2 = Integer.parseInt(wm.group(2));
                 } catch (NumberFormatException ex) {
-                    final String timing = wm.group();
+                    String timing = wm.group();
                     Logger.printDebug(() -> "Kuwo word timing out of range: " + timing);
                     continue;
                 }
-                String wordText = wm.group(3);
+                String wordText = HtmlEntities.decode(wm.group(3));
                 if (wordText == null || wordText.isEmpty()) continue;
                 long wordStart = start + Math.abs((p1 + p2) / (scale[0] * 2));
                 long wordEnd = wordStart + Math.abs((p1 - p2) / (scale[1] * 2));
@@ -475,11 +436,9 @@ public final class KuwoProvider implements LyricsProvider {
         if (lrclist == null || lrclist.length() == 0) return null;
         List<String> texts = new ArrayList<>();
         List<Long> times = new ArrayList<>();
-        for (int i = 0; i < lrclist.length(); i++) {
-            JSONObject item = lrclist.optJSONObject(i);
-            if (item == null) continue;
+        for (JSONObject item : JsonUtils.objects(lrclist)) {
             String timeStr = item.optString("time", "");
-            String text = stripTags(item.optString("lineLyric", item.optString("lyric", ""))).trim();
+            String text = HtmlEntities.decode(stripTags(item.optString("lineLyric", item.optString("lyric", ""))).trim());
             if (text.isEmpty()) continue;
             double seconds;
             try {

@@ -11,10 +11,12 @@ import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.util.addPatchInterface
+import app.morphe.patches.reddit.layout.feedcards.GraphicsLayerBlockFingerprint
 import app.morphe.patches.reddit.layout.glassnav.BottomNavBarFingerprint
 import app.morphe.patches.reddit.misc.extension.sharedExtensionPatch
 import app.morphe.patches.reddit.misc.version.is_2026_24_0_or_greater
 import app.morphe.patches.reddit.misc.version.is_2026_40_0_or_greater
+import app.morphe.patches.reddit.misc.version.is_2026_44_0_or_greater
 import app.morphe.patches.reddit.misc.version.versionCheckPatch
 
 private const val CONTENT_DRAW_SCOPE_INTERFACE =
@@ -23,6 +25,8 @@ private const val COMPOSE_CANVAS_INTERFACE =
     $$"Lapp/morphe/extension/reddit/utils/ComposeUtils$ComposeCanvas;"
 internal const val MODIFIER_INTERFACE =
     $$"Lapp/morphe/extension/reddit/utils/ComposeUtils$Modifier;"
+private const val LAYOUT_COORDINATES_INTERFACE =
+    $$"Lapp/morphe/extension/reddit/utils/ComposeUtils$LayoutCoordinates;"
 private const val MUTABLE_STATE_INTERFACE =
     $$"Lapp/morphe/extension/reddit/utils/ComposeUtils$MutableState;"
 private const val MUTABLE_STATE_CLASS = "Landroidx/compose/runtime/ParcelableSnapshotMutableState;"
@@ -116,6 +120,16 @@ internal val composePatch = patch {
             val graphicsLayerMethod = GraphicsLayerFingerprint.method
             val shapeType = graphicsLayerMethod.parameterTypes[6]
 
+            mutableClassDefBy(modifierType).addPatchInterface(
+                MODIFIER_INTERFACE,
+                "patch_graphicsLayer",
+                """
+                    invoke-static { p0, p1 }, ${GraphicsLayerBlockFingerprint.originalMethod}
+                    move-result-object v0
+                    return-object v0
+                """
+            )
+
             // 0x7e7ff marks every parameter as default except the shape and clip.
             mutableClassDefBy(modifierType).addPatchInterface(
                 MODIFIER_INTERFACE,
@@ -137,6 +151,89 @@ internal val composePatch = patch {
                     return-object v0
                 """
             )
+
+            val alignmentConstructor = VerticalAlignmentConstructorFingerprint.originalMethod
+            val onGloballyPositionedMethod = if (is_2026_44_0_or_greater) {
+                OnGloballyPositionedFingerprint
+            } else {
+                LegacyOnGloballyPositionedFingerprint
+            }.instructionMatches[1].methodReference
+            // Resolve before addPatchInterface so added methods cannot match these fingerprints.
+            val wrapContentHeightMethod = WrapContentHeightFingerprint.originalMethod
+            val requiredHeightMethod = RequiredHeightFingerprint.originalMethod
+
+            mutableClassDefBy(modifierType).apply {
+                addPatchInterface(
+                    MODIFIER_INTERFACE,
+                    "patch_onGloballyPositioned",
+                    """
+                        invoke-static { p0, p1 }, $onGloballyPositionedMethod
+                        move-result-object v0
+                        return-object v0
+                    """
+                )
+                addPatchInterface(
+                    MODIFIER_INTERFACE,
+                    "patch_wrapContentHeight",
+                    """
+                        new-instance v0, ${alignmentConstructor.definingClass}
+                        invoke-direct { v0, p1 }, $alignmentConstructor
+                        invoke-static { p0, v0, p2 }, $wrapContentHeightMethod
+                        move-result-object v0
+                        return-object v0
+                    """
+                )
+                addPatchInterface(
+                    MODIFIER_INTERFACE,
+                    "patch_requiredHeight",
+                    """
+                        invoke-static { p0, p1 }, $requiredHeightMethod
+                        move-result-object v0
+                        return-object v0
+                    """
+                )
+            }
+
+            // Resolve before addPatchInterface so added methods (e.g. patch_positionInParent()J)
+            // cannot match fingerprints like LayoutCoordinatesSizeFingerprint.
+            val positionInParent = PositionInParentFingerprint
+            val parentLayoutCoordinatesMethod = positionInParent.instructionMatches[0].methodReference
+            val localPositionOfMethod = positionInParent.instructionMatches[2].methodReference
+            val positionInParentMethod = positionInParent.originalMethod
+            val isAttachedMethod = LayoutCoordinatesIsAttachedFingerprint.originalMethod
+            val getSizeMethod = LayoutCoordinatesSizeFingerprint.originalMethod
+
+            mutableClassDefBy(layoutCoordinatesType).apply {
+                addPatchInterface(
+                    LAYOUT_COORDINATES_INTERFACE,
+                    "patch_getParent",
+                    parentLayoutCoordinatesMethod
+                )
+                addPatchInterface(
+                    LAYOUT_COORDINATES_INTERFACE,
+                    "patch_localPositionOf",
+                    localPositionOfMethod
+                )
+                addPatchInterface(
+                    LAYOUT_COORDINATES_INTERFACE,
+                    "patch_positionInParent",
+                    """
+                        invoke-static { p0 }, $positionInParentMethod
+                        move-result-wide v0
+                        return-wide v0
+                    """
+                )
+                addPatchInterface(
+                    LAYOUT_COORDINATES_INTERFACE,
+                    "patch_isAttached",
+                    isAttachedMethod
+                )
+                addPatchInterface(
+                    LAYOUT_COORDINATES_INTERFACE,
+                    "patch_getSize",
+                    getSizeMethod
+                )
+            }
 
             NewMutableStateFingerprint.method.addInstructions(
                 0,

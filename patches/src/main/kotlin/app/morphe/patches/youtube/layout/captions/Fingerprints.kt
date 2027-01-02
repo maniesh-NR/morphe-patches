@@ -32,6 +32,7 @@ import app.morphe.patches.youtube.misc.playservice.is_20_51_or_greater
 import app.morphe.patches.youtube.misc.playservice.is_21_47_or_greater
 import app.morphe.patches.youtube.misc.playservice.is_21_50_or_greater
 import app.morphe.patches.youtube.shared.PlayerTypeEnumFingerprint
+import app.morphe.patches.youtube.shared.SeekbarFingerprint
 import app.morphe.patches.youtube.shared.YOUTUBE_MAIN_ACTIVITY_CLASS_TYPE
 import app.morphe.patches.youtube.video.information.PlayerInitFingerprint
 import app.morphe.util.findMethodFromToString
@@ -1897,10 +1898,10 @@ internal object CaptionAudioChangeFingerprint : Fingerprint(
     parameters = listOf("Ljava/lang/Object;"),
     filters = listOf(
         checkCast({ CurrentAudioVideoFormatToStringFingerprint.originalClassDef }),
+        // Some versions, such as 21.40, move this code to the end of the method.
         fieldAccess(
             reference = { SubtitleManagerSelectedTrackFingerprint.instructionMatches.last().fieldReference },
-            opcode = Opcode.IGET_OBJECT,
-            location = MatchAfterWithin(40)
+            opcode = Opcode.IGET_OBJECT
         ),
         methodCall(reference = { ForcedCaptionTrackFingerprint.originalMethod }, location = MatchAfterImmediately()),
         fieldAccess(
@@ -2706,4 +2707,18 @@ internal object WatchCaptionRewriteFingerprint : Fingerprint(
         newInstance({ captionCueType }),
         methodCall(parameters = listOf("Ljava/util/List;"), opcode = Opcode.INVOKE_SUPER),
     )
+)
+
+internal object SeekbarOnLayoutFingerprint : Fingerprint(
+    classFingerprint = SeekbarFingerprint,
+    name = "onLayout",
+    returnType = "V",
+    parameters = listOf("Z", "I", "I", "I", "I"),
+)
+
+internal object SeekbarOnTouchEventFingerprint : Fingerprint(
+    classFingerprint = SeekbarFingerprint,
+    name = "onTouchEvent",
+    returnType = "Z",
+    parameters = listOf("Landroid/view/MotionEvent;"),
 )
