@@ -78,6 +78,14 @@ public final class SaveToWatchLaterPatch {
      * Must be called from the main thread.
      */
     public static void saveVideo(String videoId) {
+        runSaveCommand(videoId, false);
+    }
+
+    public static void openPlaylistPicker(String videoId) {
+        runSaveCommand(videoId, true);
+    }
+
+    private static void runSaveCommand(String videoId, boolean showPicker) {
         if (AuthUtils.isNotLoggedIn()) {
             Utils.showSnackbarShort(str("morphe_queue_manager_check_failed_auth"));
             return;
@@ -87,8 +95,12 @@ public final class SaveToWatchLaterPatch {
             return;
         }
 
-        Logger.printDebug(() -> "Saving to Watch later: " + videoId);
-        if (!CommandRouterPatch.executeCommand(saveCommand(videoId).toByteArray(), new HashMap<>())) {
+        var command = showPicker
+                ? PlaylistQueueRenderer.NavigationEndpoint.newBuilder()
+                .setAddToPlaylistEndpoint(PlaylistQueueRenderer.AddToPlaylistEndpoint.newBuilder()
+                        .setVideoId(videoId)).build()
+                : saveCommand(videoId);
+        if (!CommandRouterPatch.executeCommand(command.toByteArray(), new HashMap<>())) {
             Logger.printDebug(() -> "No command router of a shown activity");
         }
     }

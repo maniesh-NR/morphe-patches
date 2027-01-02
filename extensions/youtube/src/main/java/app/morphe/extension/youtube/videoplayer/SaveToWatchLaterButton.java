@@ -56,6 +56,13 @@ public class SaveToWatchLaterButton {
                 PlaylistPatch.syncIfNeeded();
             }
 
+            if (Settings.ADD_TO_PLAYLIST_BUTTON.get()) {
+                PlayerTopButtons.add(controlsView, PlayerButton.ADD_TO_PLAYLIST,
+                        Settings.ADD_TO_PLAYLIST_BUTTON::get,
+                        view -> SaveToWatchLaterPatch.openPlaylistPicker(VideoInformation.getVideoId()), null)
+                        .setContentDescription(str("accessibility_save_to_playlists"));
+            }
+
             final boolean swapSaveAndQueue = Settings.SWAP_SAVE_AND_QUEUE_ACTIONS.get();
             ImageView button = PlayerTopButtons.add(
                     controlsView,

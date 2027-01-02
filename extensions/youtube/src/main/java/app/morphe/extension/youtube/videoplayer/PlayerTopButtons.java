@@ -22,10 +22,12 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.view.ViewStub;
 import android.view.ViewTreeObserver;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
+import android.widget.ScrollView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -35,6 +37,8 @@ import com.google.android.libraries.youtube.common.ui.TouchImageView;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -42,17 +46,19 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.BooleanSupplier;
 
+import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.ResourceType;
 import app.morphe.extension.shared.ResourceUtils;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.ui.Dim;
 import app.morphe.extension.shared.ui.ViewDirection;
+import app.morphe.extension.youtube.videoplayer.PlayerButtonsLayout.Edge;
 import app.morphe.extension.youtube.patches.GlassPlayerControlsPatch;
 import app.morphe.extension.youtube.patches.HidePlayerOverlayButtonsPatch;
 import app.morphe.extension.youtube.settings.Settings;
 
 /**
- * Row of buttons at the top of the player, between the video title and the buttons of the app.
+ * Top row and optional side columns attached to one player controls layout.
  */
 public final class PlayerTopButtons {
 
@@ -96,7 +102,26 @@ public final class PlayerTopButtons {
     }
 
     /**
-     * Adds a button that is at the top by default, or keeps it for the bottom if it was moved there.
+     * Injection point for relocated native top controls. Do not wait for the fullscreen
+     * button: YouTube may inflate its bottom controls only after playback has started.
+     */
+    @SuppressWarnings("unused")
+    public static void initializeTopButton(View controlsView) {
+        try {
+            if (!(controlsView instanceof RelativeLayout controls)) return;
+            for (PlayerButton id : PlayerButtonsLayout.current().nativeButtonsNeedingPlacement(false)) {
+                if (!id.isTurnedOn()) continue;
+                PlayerControlsVisibility.setControls(controls);
+                addButtonStyle(controls);
+                getRow(controls).addNativeButton(controls, id);
+            }
+        } catch (Exception ex) {
+            Logger.printException(() -> "Failed to initialize native top controls", ex);
+        }
+    }
+
+    /**
+     * Places a button that is at the top by default. The bottom bar is inflated later.
      *
      * @param controlsView Root view of the player controls.
      * @param isEnabled    If the button is shown together with the other player controls.
@@ -133,16 +158,16 @@ public final class PlayerTopButtons {
 
         Row row = getRow((RelativeLayout) controlsView);
         Button button = new Button(id, view, isEnabled);
-        if (PlayerButtonsLayout.CURRENT.isTop(id)) {
-            row.addButton(button);
-        } else {
+        if (PlayerButtonsLayout.current().edgeOf(id) == Edge.BOTTOM) {
             row.bottomButtons.add(button);
+        } else {
+            row.addButton(button);
         }
         return view;
     }
 
     /**
-     * Adds a button that is at the bottom by default, but was moved to the top.
+     * Moves a bottom button to the top or to a side.
      *
      * @param sourceButton Button of the app at the bottom of the player.
      * @return If the player has a top to add the button to.
@@ -271,7 +296,7 @@ public final class PlayerTopButtons {
     }
 
     @Nullable
-    private static RelativeLayout findControls(View view) {
+    static RelativeLayout findControls(View view) {
         for (ViewParent parent = view.getParent(); parent != null; parent = parent.getParent()) {
             if (parent instanceof RelativeLayout layout && layout.getId() == CONTROLS_ID) {
                 return layout;
@@ -325,15 +350,111 @@ public final class PlayerTopButtons {
         }
     }
 
+    private static int insertionIndex(List<Button> buttons, PlayerButton id) {
+        PlayerButtonsLayout layout = PlayerButtonsLayout.current();
+        final int position = layout.indexOf(id);
+        int index = 0;
+        while (index < buttons.size() && layout.indexOf(buttons.get(index).id) < position) index++;
+        return index;
+    }
+
+    private static int updateVisibility(List<Button> buttons) {
+        int shown = 0;
+        for (Button button : buttons) {
+            final boolean enabled = button.isEnabled.getAsBoolean();
+            button.view.setVisibility(enabled ? View.VISIBLE : View.GONE);
+            if (enabled) shown++;
+        }
+        return shown;
+    }
+
+    /**
+     * A short column wraps just its buttons, leaving gestures above and below it to the player.
+     * When the player is short, scroll between the two rows instead of shrinking tap targets.
+     */
+    @SuppressLint("ViewConstructor")
+    private static final class Column extends ScrollView {
+        private final List<Button> buttons = new ArrayList<>();
+        private final LinearLayout content;
+
+        Column(RelativeLayout controls, Edge edge) {
+            super(controls.getContext());
+            content = new LinearLayout(getContext());
+            content.setOrientation(LinearLayout.VERTICAL);
+            addView(content);
+            setVisibility(GONE);
+            setOverScrollMode(OVER_SCROLL_IF_CONTENT_SCROLLS);
+
+            final int size = PlayerOverlayButton.BUTTON_SIZE;
+            RelativeLayout.LayoutParams params = new RelativeLayout.LayoutParams(
+                    size, ViewGroup.LayoutParams.WRAP_CONTENT);
+            params.topMargin = params.bottomMargin = size + Dim.dp8;
+            // Left and right always refer to the physical edges, including for RTL locales.
+            params.addRule(edge == Edge.LEFT ? RelativeLayout.ALIGN_PARENT_LEFT : RelativeLayout.ALIGN_PARENT_RIGHT);
+            params.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+            controls.addView(this, params);
+        }
+
+        void addButton(Button button) {
+            final int index = insertionIndex(buttons, button.id);
+            buttons.add(index, button);
+            final int size = PlayerOverlayButton.BUTTON_SIZE;
+            if (button.view instanceof ImageView) {
+                button.view.setPadding(ICON_PADDING, ICON_PADDING, ICON_PADDING, ICON_PADDING);
+            }
+            content.addView(button.view, index, new LinearLayout.LayoutParams(size, size));
+        }
+
+        // All coordinates are in the controls layout, without the translation of relocated icons.
+        private static int topWithin(View child, View parent) {
+            int top = 0;
+            for (View view = child; view != parent; ) {
+                top += view.getTop();
+                if (!(view.getParent() instanceof View next)) return -1;
+                view = next;
+            }
+            return top;
+        }
+
+        boolean follow(float alpha, Row row) {
+            final int count = updateVisibility(buttons);
+            if (!(getParent() instanceof RelativeLayout controls)) return false;
+            final int size = PlayerOverlayButton.BUTTON_SIZE;
+            int top = size + Dim.dp8;
+            if (row.getHeight() > 0) top = Math.max(top, row.getBottom() + Dim.dp8);
+            View title = Utils.getChildViewByResourceName(controls, "player_video_heading");
+            if (title != null && title.getVisibility() == VISIBLE) {
+                int y = topWithin(title, controls);
+                if (y >= 0) top = Math.max(top, y + title.getHeight() + Dim.dp8);
+            }
+            int bottom = controls.getHeight() - size - Dim.dp8;
+            View fullscreen = controls.findViewById(FULLSCREEN_BUTTON_ID);
+            if (fullscreen != null && fullscreen.getHeight() > 0) {
+                int y = topWithin(fullscreen, controls);
+                if (y >= 0) bottom = Math.min(bottom, y - Dim.dp8);
+            }
+            int height = PlayerButtonsLayout.columnHeight(count, size, top, bottom);
+            int margin = top + Math.max(0, bottom - top - height) / 2;
+            RelativeLayout.LayoutParams params = (RelativeLayout.LayoutParams) getLayoutParams();
+            boolean changed = params.height != height || params.topMargin != margin || params.bottomMargin != 0;
+            if (changed) {
+                params.height = height;
+                params.topMargin = margin;
+                params.bottomMargin = 0;
+                setLayoutParams(params);
+            }
+            setVisibility(height == 0 ? GONE : alpha > 0 ? VISIBLE : INVISIBLE);
+            setAlpha(alpha);
+            return changed;
+        }
+    }
+
     @SuppressLint("ViewConstructor")
     private static final class Row extends LinearLayout implements ViewTreeObserver.OnPreDrawListener {
         private final List<Button> buttons = new ArrayList<>();
         private final List<Button> bottomButtons = new ArrayList<>();
-        /**
-         * Settings button of the app. The app fades the player controls one by one,
-         * and the row fades together with this button.
-         */
-        private final View sourceButton;
+        private final EnumMap<Edge, Column> columns = new EnumMap<>(Edge.class);
+        private final EnumSet<PlayerButton> nativeButtons = EnumSet.noneOf(PlayerButton.class);
         private final View title;
         /**
          * Button of the app at the other end of the top.
@@ -349,8 +470,6 @@ public final class PlayerTopButtons {
 
         Row(View controlsView) {
             super(controlsView.getContext());
-            sourceButton = Objects.requireNonNull(
-                    Utils.getChildViewByResourceName(controlsView, "player_overflow_button"));
             title = Objects.requireNonNull(
                     Utils.getChildViewByResourceName(controlsView, "player_video_heading"));
             collapseButton = Utils.getChildViewByResourceName(controlsView, "player_collapse_button");
@@ -362,21 +481,28 @@ public final class PlayerTopButtons {
             setVisibility(GONE);
         }
 
+        void addNativeButton(RelativeLayout controls, PlayerButton id) {
+            if (nativeButtons.contains(id)) return;
+            NativePlayerButton button = new NativePlayerButton(controls, id);
+            addButton(new Button(id, button, button::isAvailable));
+            nativeButtons.add(id);
+        }
+
         /**
          * Gives the button the same look as the buttons the app has at the top.
          */
         void addButton(Button button) {
-            PlayerButtonsLayout layout = PlayerButtonsLayout.CURRENT;
-            int index = 0;
-            while (index < buttons.size()
-                    && layout.indexOf(buttons.get(index).id) < layout.indexOf(button.id)) {
-                index++;
-            }
-            buttons.add(index, button);
-
             View view = button.view;
             view.setId(View.generateViewId());
             view.setBackgroundResource(buttonBackgroundId);
+            Edge edge = PlayerButtonsLayout.current().edgeOf(button.id);
+            if (edge.isVertical()) {
+                columns.computeIfAbsent(edge, side -> new Column((RelativeLayout) getParent(), side))
+                        .addButton(button);
+                return;
+            }
+            final int index = insertionIndex(buttons, button.id);
+            buttons.add(index, button);
             setIconPadding(view);
             addView(view, index, new LayoutParams(buttonWidth, PlayerOverlayButton.BUTTON_SIZE));
         }
@@ -402,22 +528,49 @@ public final class PlayerTopButtons {
             super.onDetachedFromWindow();
         }
 
+        // Include ancestor visibility/alpha, but not the controls container's own alpha:
+        // its descendants (including the relocated controls) already inherit that alpha.
+        private static float visibilityAlpha(@Nullable View source, View controls) {
+            if (source == null || source instanceof ViewStub) return 0;
+            float alpha = 1;
+            for (View view = source; view != controls; ) {
+                if (view.getVisibility() != VISIBLE) return 0;
+                alpha *= view.getAlpha();
+                if (alpha <= 0 || !(view.getParent() instanceof View parent)) return 0;
+                view = parent;
+            }
+            return alpha;
+        }
+
+        @Nullable
+        private static View findVisibilitySource(View controls) {
+            View settings = Utils.getChildViewByResourceName(controls, "player_overflow_button");
+            if (!Settings.HIDE_SETTINGS_BUTTON.get() && visibilityAlpha(settings, controls) > 0) {
+                return settings;
+            }
+            View fullscreen = controls.findViewById(FULLSCREEN_BUTTON_ID);
+            if (visibilityAlpha(fullscreen, controls) > 0) return fullscreen;
+            View collapse = Utils.getChildViewByResourceName(controls, "player_collapse_button");
+            return visibilityAlpha(collapse, controls) > 0 ? collapse : null;
+        }
+
         @Override
         public boolean onPreDraw() {
-            setVisibility(sourceButton.getVisibility());
-            setAlpha(sourceButton.getAlpha());
+            if (!(getParent() instanceof View controls)) return true;
+            View sourceButton = findVisibilitySource(controls);
+            float alpha = visibilityAlpha(sourceButton, controls);
+            boolean columnChanged = false;
+            for (Column column : columns.values()) columnChanged |= column.follow(alpha, this);
+            // Invisible controls must not intercept touches while native controls are fading out.
+            setVisibility(alpha > 0 ? VISIBLE : INVISIBLE);
+            setAlpha(alpha);
 
             if (getVisibility() == VISIBLE) {
-                int shownButtons = 0;
-                for (Button button : buttons) {
-                    final boolean isEnabled = button.isEnabled.getAsBoolean();
-                    button.view.setVisibility(isEnabled ? VISIBLE : GONE);
-                    if (isEnabled) shownButtons++;
-                }
+                final int shownButtons = updateVisibility(buttons);
                 final int appButtonsShift = updateSpacing(shownButtons);
                 updateTitleMargin(shownButtons * buttonWidth - appButtonsShift);
             }
-            return true;
+            return !columnChanged;
         }
 
         /**
@@ -506,8 +659,8 @@ public final class PlayerTopButtons {
         private void findAppButtons(ViewGroup controls, boolean isRightToLeft, int rowEnd) {
             for (int i = 0; i < controls.getChildCount(); i++) {
                 View view = controls.getChildAt(i);
-                if (view == this || view.getVisibility() != VISIBLE || view.getWidth() == 0
-                        || view.getTop() >= PlayerOverlayButton.BUTTON_SIZE / 2) continue;
+                if (view == this || view instanceof Column || view.getVisibility() != VISIBLE || view.getWidth() == 0
+                        || view.getY() + view.getHeight() <= 0 || view.getTop() >= PlayerOverlayButton.BUTTON_SIZE / 2) continue;
 
                 final int start = isRightToLeft ? view.getRight() : controls.getWidth() - view.getLeft();
                 if (start > rowEnd) continue;
@@ -519,7 +672,8 @@ public final class PlayerTopButtons {
                 }
                 for (int j = 0; j < container.getChildCount(); j++) {
                     View button = container.getChildAt(j);
-                    if (button.getVisibility() != VISIBLE || button.getWidth() == 0) continue;
+                    if (button.getVisibility() != VISIBLE || button.getWidth() == 0
+                            || button.getY() + button.getHeight() <= 0) continue;
 
                     final int buttonStart = isRightToLeft
                             ? view.getLeft() + button.getRight()

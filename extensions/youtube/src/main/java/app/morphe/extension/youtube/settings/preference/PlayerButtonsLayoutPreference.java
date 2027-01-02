@@ -55,6 +55,7 @@ import app.morphe.extension.youtube.patches.LegacyPlayerControlsPatch;
 import app.morphe.extension.youtube.settings.Settings;
 import app.morphe.extension.youtube.videoplayer.PlayerButton;
 import app.morphe.extension.youtube.videoplayer.PlayerButtonsLayout;
+import app.morphe.extension.youtube.videoplayer.PlayerButtonsLayout.Edge;
 import app.morphe.extension.youtube.videoplayer.PlayerIconTint;
 import app.morphe.extension.youtube.videoplayer.PlayerIcons;
 import app.morphe.extension.youtube.videoplayer.PlayerOverlayButton;
@@ -104,21 +105,8 @@ public final class PlayerButtonsLayoutPreference extends SettingsPreviewPreferen
     private enum AppButton {
         COLLAPSE(Settings.HIDE_COLLAPSE_BUTTON,
                 "yt_outline_chevron_down_white_24", "yt_outline_experimental_chevron_down_black_24"),
-        AUTOPLAY(Settings.HIDE_AUTOPLAY_BUTTON,
-                "quantum_ic_play_circle_filled_white_36", "quantum_ic_play_circle_filled_white_36"),
-        CAST(Settings.HIDE_CAST_BUTTON, "morphe_player_cast",
-                "yt_outline_chromecast_white_24", "yt_outline_experimental_chromecast_black_24"),
-        CAPTIONS(Settings.HIDE_CAPTIONS_BUTTON, "morphe_player_captions_off",
-                "quantum_ic_closed_caption_off_white_24", "yt_outline_experimental_closed_captions_black_24"),
-        SETTINGS(Settings.HIDE_SETTINGS_BUTTON, "morphe_player_settings",
-                "yt_outline_gear_white_24", "yt_outline_experimental_gear_black_24"),
         FULLSCREEN(Settings.HIDE_FULLSCREEN_BUTTON, "morphe_fullscreen_enter",
                 "yt_outline_screen_full_white_24", "yt_outline_experimental_player_full_enter_black_24");
-
-        /**
-         * Buttons at the end of the top, from right to left.
-         */
-        static final AppButton[] TOP_END = {SETTINGS, CAPTIONS, CAST, AUTOPLAY};
 
         private final BooleanSetting hideSetting;
         private final String styleBaseName;
@@ -233,7 +221,7 @@ public final class PlayerButtonsLayoutPreference extends SettingsPreviewPreferen
             center.addView(resetButton, resetParams);
             LayoutParams centerParams = new LayoutParams(
                     LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-            centerParams.leftMargin = centerParams.rightMargin = Dim.dp16;
+            centerParams.leftMargin = centerParams.rightMargin = BUTTON_SIZE + Dim.dp12;
             // The seekbar leaves less space at the bottom.
             centerParams.bottomMargin = SEEKBAR_BOTTOM_MARGIN;
             addView(center, centerParams);
@@ -246,8 +234,8 @@ public final class PlayerButtonsLayoutPreference extends SettingsPreviewPreferen
             if (dragged != null) return;
             layout = PlayerButtonsLayout.load();
 
-            List<PlayerButton> shown = new ArrayList<>(layout.getShownButtons(true));
-            shown.addAll(layout.getShownButtons(false));
+            List<PlayerButton> shown = new ArrayList<>();
+            for (Edge edge : Edge.values()) shown.addAll(layout.getShownButtons(edge));
 
             buttonViews.entrySet().removeIf(entry -> {
                 if (shown.contains(entry.getKey())) return false;
@@ -265,6 +253,8 @@ public final class PlayerButtonsLayoutPreference extends SettingsPreviewPreferen
 
             updateHint();
             resetButton.setVisibility(setting.isSetToDefault() ? GONE : VISIBLE);
+            // Expand the preview after a drop, never under a moving finger.
+            requestLayout();
             if (getWidth() != 0) placeButtons(true);
             invalidate();
         }
@@ -286,7 +276,7 @@ public final class PlayerButtonsLayoutPreference extends SettingsPreviewPreferen
         private boolean isOverlapping(boolean isTop) {
             if (getWidth() == 0) return false;
             final int visibleSize = BUTTON_SIZE - 2 * (isTop ? ICON_PADDING : CIRCLE_INSET);
-            return slotWidth(isTop, layout.getShownButtons(isTop).size()) < visibleSize;
+            return slotWidth(isTop, layout.getShownButtons(isTop ? Edge.TOP : Edge.BOTTOM).size()) < visibleSize;
         }
 
         private void reset() {
@@ -339,10 +329,14 @@ public final class PlayerButtonsLayoutPreference extends SettingsPreviewPreferen
                 // Turned on by a setting that has no title of its own.
                 case NICONICO_COMMENTS -> "morphe_niconico_comments_screen_title";
                 case VOICE_OVER_TRANSLATION -> "morphe_vot_screen_title";
+                case NATIVE_AUTOPLAY -> "morphe_player_buttons_layout_autoplay";
+                case CAST -> "morphe_player_buttons_layout_cast";
+                case CAPTIONS -> "morphe_youtube_builtin_captions_title";
+                case SETTINGS -> "morphe_player_buttons_layout_settings";
                 case FULLSCREEN_VIDEO_SCALE -> "morphe_fullscreen_video_scale_button_title";
                 case PLAYBACK_SPEED -> "morphe_playback_speed_dialog_button_title";
                 case VIDEO_QUALITY -> "morphe_video_quality_dialog_button_title";
-                default -> button.setting.key + "_title";
+                default -> button.setting().key + "_title";
             }));
             view.setFocusable(true);
             view.setAccessibilityDelegate(new MoveActionsDelegate(button));
@@ -351,7 +345,10 @@ public final class PlayerButtonsLayoutPreference extends SettingsPreviewPreferen
 
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            final int height = MeasureSpec.getSize(widthMeasureSpec) * 9 / 16;
+            final int slots = Math.max(4, Math.max(layout.getShownButtons(Edge.LEFT).size(),
+                    layout.getShownButtons(Edge.RIGHT).size()));
+            final int height = Math.max(MeasureSpec.getSize(widthMeasureSpec) * 9 / 16,
+                    (slots + 2) * BUTTON_SIZE + 2 * ROW_MARGIN + SEEKBAR_BOTTOM_MARGIN);
             super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
         }
 
@@ -376,10 +373,7 @@ public final class PlayerButtonsLayoutPreference extends SettingsPreviewPreferen
          */
         private float rowEnd(boolean isTop, int buttonCount) {
             if (isTop) {
-                final int appButtons = shownTopEndButtons();
-                return appButtons == 0
-                        ? getWidth() - ROW_MARGIN
-                        : topEdgeCenterX() - slotWidth(true, buttonCount) * (appButtons - 0.5f);
+                return getWidth() - ROW_MARGIN;
             }
 
             // Without the fullscreen button the first button is in its place.
@@ -392,14 +386,8 @@ public final class PlayerButtonsLayoutPreference extends SettingsPreviewPreferen
          */
         private float slotWidth(boolean isTop, int buttonCount) {
             if (isTop) {
-                // The player also places its own buttons at the top closer together, and the one at the edge
-                // keeps its place, so only half of it takes part.
                 final float start = ROW_MARGIN + (AppButton.COLLAPSE.isShown() ? BUTTON_SIZE : 0);
-                final int appButtons = shownTopEndButtons();
-                if (appButtons == 0) {
-                    return Math.min(BUTTON_SIZE, (getWidth() - ROW_MARGIN - start) / Math.max(1, buttonCount));
-                }
-                return Math.min(BUTTON_SIZE, (topEdgeCenterX() - start) / (buttonCount + appButtons - 0.5f));
+                return Math.min(BUTTON_SIZE, (rowEnd(true, buttonCount) - start) / Math.max(1, buttonCount));
             }
 
             final int extraButtons = AppButton.FULLSCREEN.isShown() ? buttonCount : buttonCount - 1;
@@ -408,21 +396,6 @@ public final class PlayerButtonsLayoutPreference extends SettingsPreviewPreferen
             // The player also places too many buttons closer together to keep them on the screen.
             final float available = fullscreenCenterX() - ROW_MARGIN - BUTTON_SIZE / 2f;
             return Math.min(playerSlotWidth, available / Math.max(1, extraButtons));
-        }
-
-        private static int shownTopEndButtons() {
-            int count = 0;
-            for (AppButton button : AppButton.TOP_END) {
-                if (button.isShown()) count++;
-            }
-            return count;
-        }
-
-        /**
-         * @return Center of the button of the app at the end of the top, which keeps its place.
-         */
-        private float topEdgeCenterX() {
-            return getWidth() - ROW_MARGIN - BUTTON_SIZE / 2f;
         }
 
         /**
@@ -470,13 +443,6 @@ public final class PlayerButtonsLayoutPreference extends SettingsPreviewPreferen
         private void placeAppButtons(boolean animate) {
             placeAppButton(AppButton.COLLAPSE, ROW_MARGIN + BUTTON_SIZE / 2f, true, animate);
             placeAppButton(AppButton.FULLSCREEN, fullscreenCenterX(), false, animate);
-
-            final float slotWidth = slotWidth(true, layout.getShownButtons(true).size());
-            float centerX = topEdgeCenterX();
-            for (AppButton button : AppButton.TOP_END) {
-                placeAppButton(button, centerX, true, animate);
-                if (button.isShown()) centerX -= slotWidth;
-            }
         }
 
         private void placeAppButton(AppButton button, float centerX, boolean isTop, boolean animate) {
@@ -490,21 +456,39 @@ public final class PlayerButtonsLayoutPreference extends SettingsPreviewPreferen
         private void placeButtons(boolean animate) {
             placeAppButtons(animate);
 
-            for (boolean isTop : new boolean[]{true, false}) {
-                List<PlayerButton> buttons = layout.getShownButtons(isTop);
-                final float slotWidth = slotWidth(isTop, buttons.size());
-                final float start = rowEnd(isTop, buttons.size()) - slotWidth * buttons.size();
-
+            for (Edge edge : Edge.values()) {
+                List<PlayerButton> buttons = layout.getShownButtons(edge);
+                final boolean isTop = edge == Edge.TOP;
+                final float slot = slotSize(edge, buttons.size());
+                final float start = firstSlot(edge, buttons.size(), slot);
                 for (int i = 0; i < buttons.size(); i++) {
                     PlayerButton button = buttons.get(i);
                     View view = getButtonView(button);
-                    updateCircle(view, isTop);
+                    updateCircle(view, edge != Edge.BOTTOM);
                     if (button == dragged) continue;
-                    // A button that was just turned on appears in its place, and the others make room for it.
-                    placeView(view, start + slotWidth * (i + 0.5f), rowCenterY(isTop), 1,
-                            animate && view.isLaidOut());
+                    final float position = start + slot * (i + 0.5f);
+                    final float x = edge.isVertical() ? columnCenterX(edge) : position;
+                    final float y = edge.isVertical() ? position : rowCenterY(isTop);
+                    placeView(view, x, y, 1, animate && view.isLaidOut());
                 }
             }
+        }
+
+        private float columnCenterX(Edge edge) {
+            final float offset = ROW_MARGIN + BUTTON_SIZE / 2f;
+            return edge == Edge.LEFT ? offset : getWidth() - offset;
+        }
+
+        private float slotSize(Edge edge, int count) {
+            if (!edge.isVertical()) return slotWidth(edge == Edge.TOP, count);
+            final float space = rowCenterY(false) - rowCenterY(true) - BUTTON_SIZE;
+            return Math.min(BUTTON_SIZE, space / Math.max(1, count));
+        }
+
+        private float firstSlot(Edge edge, int count, float slot) {
+            return edge.isVertical()
+                    ? (rowCenterY(true) + rowCenterY(false) - slot * count) / 2f
+                    : rowEnd(edge == Edge.TOP, count) - slot * count;
         }
 
         private static void placeView(View view, float centerX, float centerY, float scale, boolean animate) {
@@ -539,11 +523,22 @@ public final class PlayerButtonsLayoutPreference extends SettingsPreviewPreferen
             paint.setStyle(Paint.Style.FILL);
 
             if (dragged != null) {
-                final float centerY = rowCenterY(layout.isTop(dragged));
-                final float halfHeight = BUTTON_SIZE / 2f;
-                paint.setColor(DROP_ROW_COLOR);
-                canvas.drawRoundRect(ROW_MARGIN, centerY - halfHeight, getWidth() - ROW_MARGIN,
-                        centerY + halfHeight, radius, radius, paint);
+                Edge edge = layout.edgeOf(dragged);
+                final float half = BUTTON_SIZE / 2f;
+                final float top = rowCenterY(true) + half;
+                final float bottom = rowCenterY(false) - half;
+                // Show both targets even when neither column has any buttons yet.
+                for (Edge side : new Edge[]{Edge.LEFT, Edge.RIGHT}) {
+                    paint.setColor(edge == side ? DROP_ROW_COLOR : 0x11FFFFFF);
+                    final float x = columnCenterX(side);
+                    canvas.drawRoundRect(x - half, top, x + half, bottom, radius, radius, paint);
+                }
+                if (!edge.isVertical()) {
+                    final float y = rowCenterY(edge == Edge.TOP);
+                    paint.setColor(DROP_ROW_COLOR);
+                    canvas.drawRoundRect(ROW_MARGIN, y - half, getWidth() - ROW_MARGIN,
+                            y + half, radius, radius, paint);
+                }
             }
 
             drawTime(canvas);
@@ -647,11 +642,13 @@ public final class PlayerButtonsLayoutPreference extends SettingsPreviewPreferen
         @Nullable
         private PlayerButton findButton(float x, float y) {
             PlayerButton nearest = null;
-            float nearestDistance = BUTTON_SIZE / 2f;
+            float nearestDistance = Float.MAX_VALUE;
             for (Map.Entry<PlayerButton, View> entry : buttonViews.entrySet()) {
                 View view = entry.getValue();
-                final float distance = Math.abs(centerX(view) - x);
-                if (Math.abs(centerY(view) - y) <= BUTTON_SIZE / 2f && distance <= nearestDistance) {
+                final float dx = Math.abs(centerX(view) - x);
+                final float dy = Math.abs(centerY(view) - y);
+                final float distance = dx * dx + dy * dy;
+                if (dx <= BUTTON_SIZE / 2f && dy <= BUTTON_SIZE / 2f && distance < nearestDistance) {
                     nearest = entry.getKey();
                     nearestDistance = distance;
                 }
@@ -660,31 +657,43 @@ public final class PlayerButtonsLayoutPreference extends SettingsPreviewPreferen
         }
 
         private void moveDraggedButton(float x, float y) {
-            final boolean toTop = y < getHeight() / 2f;
-            List<PlayerButton> others = layout.getShownButtons(toTop);
-            final boolean sameRow = others.contains(dragged);
+            Edge edge = dropEdge(x, y);
+            List<PlayerButton> others = layout.getShownButtons(edge);
             final int oldIndex = others.indexOf(dragged);
             others.remove(dragged);
 
             final int count = others.size() + 1;
-            final float slotWidth = slotWidth(toTop, count);
-            final int slot = (int) Math.floor((x - (rowEnd(toTop, count) - slotWidth * count)) / slotWidth);
-            final int index = Utils.clamp(slot, 0, others.size());
-            if (sameRow && index == oldIndex) return;
+            final float slot = slotSize(edge, count);
+            final float coordinate = edge.isVertical() ? y : x;
+            final int index = Utils.clamp((int) ((coordinate - firstSlot(edge, count, slot)) / slot),
+                    0, others.size());
+            if (index == oldIndex) return;
 
-            layout.move(dragged, toTop, index < others.size() ? others.get(index) : null);
+            layout.move(dragged, edge, index < others.size() ? others.get(index) : null);
             placeButtons(true);
             updateHint();
+        }
+
+        private Edge dropEdge(float x, float y) {
+            if (y > rowCenterY(true) + BUTTON_SIZE / 2f && y < rowCenterY(false) - BUTTON_SIZE / 2f) {
+                if (x <= ROW_MARGIN + BUTTON_SIZE) return Edge.LEFT;
+                if (x >= getWidth() - ROW_MARGIN - BUTTON_SIZE) return Edge.RIGHT;
+            }
+            return y < (rowCenterY(true) + rowCenterY(false)) / 2f ? Edge.TOP : Edge.BOTTOM;
         }
 
         /**
          * Screen readers cannot drag, and move the buttons with actions instead.
          */
         private final class MoveActionsDelegate extends AccessibilityDelegate {
-            private static final int MOVE_LEFT = AccessibilityActions.FIRST_ID;
-            private static final int MOVE_RIGHT = AccessibilityActions.FIRST_ID + 1;
-            private static final int MOVE_UP = AccessibilityActions.FIRST_ID + 2;
-            private static final int MOVE_DOWN = AccessibilityActions.FIRST_ID + 3;
+            private static final int FIRST_ACTION_ID = AccessibilityActions.FIRST_ID;
+            private static final int PREVIOUS = FIRST_ACTION_ID;
+            private static final int NEXT = FIRST_ACTION_ID + 1;
+            private static final int MOVE_TO_EDGE = FIRST_ACTION_ID + 2;
+
+            private void addAction(AccessibilityNodeInfo info, int id, String name) {
+                AccessibilityActions.add(info, id, str(name));
+            }
 
             private final PlayerButton button;
 
@@ -695,41 +704,45 @@ public final class PlayerButtonsLayoutPreference extends SettingsPreviewPreferen
             @Override
             public void onInitializeAccessibilityNodeInfo(@NonNull View host, @NonNull AccessibilityNodeInfo info) {
                 super.onInitializeAccessibilityNodeInfo(host, info);
-                final boolean isTop = layout.isTop(button);
-                List<PlayerButton> row = layout.getShownButtons(isTop);
+                Edge edge = layout.edgeOf(button);
+                List<PlayerButton> row = layout.getShownButtons(edge);
                 final int index = row.indexOf(button);
-
                 if (index > 0) {
-                    AccessibilityActions.add(info, MOVE_LEFT, str("morphe_player_buttons_layout_move_left"));
+                    addAction(info, PREVIOUS, edge.isVertical()
+                            ? "morphe_settings_move_up" : "morphe_player_buttons_layout_move_left");
                 }
                 if (index < row.size() - 1) {
-                    AccessibilityActions.add(info, MOVE_RIGHT, str("morphe_player_buttons_layout_move_right"));
+                    addAction(info, NEXT, edge.isVertical()
+                            ? "morphe_settings_move_down" : "morphe_player_buttons_layout_move_right");
                 }
-                if (isTop) {
-                    AccessibilityActions.add(info, MOVE_DOWN, str("morphe_settings_move_down"));
-                } else {
-                    AccessibilityActions.add(info, MOVE_UP, str("morphe_settings_move_up"));
+                for (Edge destination : Edge.values()) {
+                    if (destination != edge) {
+                        addAction(info, MOVE_TO_EDGE + destination.ordinal(), switch (destination) {
+                            case TOP -> "morphe_player_buttons_layout_to_top";
+                            case BOTTOM -> "morphe_player_buttons_layout_to_bottom";
+                            case LEFT -> "morphe_player_buttons_layout_to_left";
+                            case RIGHT -> "morphe_player_buttons_layout_to_right";
+                        });
+                    }
                 }
             }
 
             @Override
             public boolean performAccessibilityAction(@NonNull View host, int action, @Nullable Bundle args) {
-                final boolean isTop = layout.isTop(button);
-                List<PlayerButton> row = layout.getShownButtons(isTop);
-                final int index = row.indexOf(button);
-
-                switch (action) {
-                    case MOVE_LEFT -> {
-                        if (index <= 0) return false;
-                        layout.move(button, isTop, row.get(index - 1));
-                    }
-                    case MOVE_RIGHT -> layout.move(button, isTop, index + 2 < row.size() ? row.get(index + 2) : null);
-                    case MOVE_UP, MOVE_DOWN -> layout.move(button, action == MOVE_UP, null);
-                    default -> {
-                        return super.performAccessibilityAction(host, action, args);
-                    }
+                if (action >= MOVE_TO_EDGE && action < MOVE_TO_EDGE + Edge.values().length) {
+                    layout.move(button, Edge.values()[action - MOVE_TO_EDGE], null);
+                } else if (action == PREVIOUS || action == NEXT) {
+                    Edge edge = layout.edgeOf(button);
+                    List<PlayerButton> row = layout.getShownButtons(edge);
+                    final int index = row.indexOf(button);
+                    if (index < 0 || (action == PREVIOUS ? index == 0 : index == row.size() - 1)) return false;
+                    final int before = action == PREVIOUS ? index - 1 : index + 2;
+                    layout.move(button, edge, before < row.size() ? row.get(before) : null);
+                } else {
+                    return super.performAccessibilityAction(host, action, args);
                 }
                 save(layout.serialize());
+                refresh();
                 return true;
             }
         }

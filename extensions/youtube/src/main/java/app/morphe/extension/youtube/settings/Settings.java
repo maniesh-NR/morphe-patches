@@ -1059,6 +1059,7 @@ public class Settings extends SharedYouTubeSettings {
     public static final BooleanSetting VIDEO_BOOKMARKS_LIBRARY_BUTTON = new BooleanSetting("morphe_video_bookmarks_library_button", FALSE, true);
     public static final BooleanSetting VIDEO_DELAY_OVERLAY_BUTTON = new BooleanSetting("morphe_video_delay_button_overlay", FALSE, true);
     public static final EnumSetting<QualityButtonMode> VIDEO_QUALITY_BUTTON = new EnumSetting<>("morphe_video_quality_button", QualityButtonMode.OFF, true);
+    public static final BooleanSetting ADD_TO_PLAYLIST_BUTTON = new BooleanSetting("morphe_add_to_playlist_button", FALSE, true);
     public static final BooleanSetting SAVE_TO_WATCH_LATER_OVERLAY_BUTTON = new BooleanSetting("morphe_save_to_watch_later_button", FALSE, true);
     public static final BooleanSetting QUEUE_RESTORE = new BooleanSetting("morphe_queue_restore", FALSE, parentsAll(parent(SAVE_TO_WATCH_LATER_OVERLAY_BUTTON), new NotLocalQueueAvailability()));
     public static final BooleanSetting SWAP_SAVE_AND_QUEUE_ACTIONS = new BooleanSetting("morphe_swap_save_and_queue_actions", TRUE, true, parent(SAVE_TO_WATCH_LATER_OVERLAY_BUTTON));
