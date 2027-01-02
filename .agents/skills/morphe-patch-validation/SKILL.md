@@ -17,6 +17,12 @@ Trace each edited Kotlin patch from registration to the injected call and the Ja
 - Compare the patched output for the lowest functional version with the closest unsupported version. For each supported version prove an observable effect with the feature on. Check for an expected skip only on the unsupported side. Compare both sides of any changed compatibility declaration with the base.
 - Challenge the test with an old build or a broken fixture. A check for a source string, a green task with no executed assertions or a screenshot of a toggle cannot verify dispatch. For a missing preference use [setting tracing](../morphe-create-patch/SKILL.md). Route unexpected skips or verifier failures to [debugging](../morphe-debug-patch/SKILL.md).
 
+### Verify data flow and persistence
+
+Use [the adversarial review matrix](references/review.md#try-a-plausible-wrong-implementation) on the final transformed method and packaged resources. Trace one actual input through the disputed branch, including where the value is overwritten or forwarded. Pair a positive test with a nearby input that should bypass the hook. Exercise both supported paths if the same behavior has independent implementations.
+
+For JSON changes identify whether the match is an instruction descriptor, a local reader or writer, a remote request or an event callback. Require evidence at the appropriate boundary. Test missing and malformed fields separately. For imports compare stored state before rejection, after rejection and after restart. For remote data verify the outgoing arguments and the response owner on retry.
+
 ## Build
 
 Use the PR checkout and the Gradle wrapper with JDK 21 for the audited workflow. Compare with the current workflow. Run the corresponding commands in order. If a task is missing on an older fork, identify that difference and test the integration with the intended target in an isolated checkout.

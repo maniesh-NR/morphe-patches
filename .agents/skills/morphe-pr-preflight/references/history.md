@@ -10,6 +10,8 @@ The 2027-01-02 snapshot covers [dev at 0eb0fca](https://github.com/MorpheApp/mor
 - Cross-checked both changelogs. The [dev changelog](https://github.com/MorpheApp/morphe-patches/blob/0eb0fca231b51a0d9ee267a8623b268712156e76/CHANGELOG.md) contained 4,122 Bug Fixes entries with 2,169 distinct commit links, covering all 2,025 distinct main links. Of those 2,169, exactly 2,117 were in the reachable history. Compared the other 52 to reachable changes by file, status, line counts and available patches. Fifty matched directly and two differed only in hunk locations. Do not add these links to the reachable total.
 - Screened 182 further candidates separately from other commit types, including fixes bundled into features, build repairs and preventive changes. Examples include a [Music verifier crash](https://github.com/MorpheApp/morphe-patches/commit/adb02054688101b73f37613ced61039c6cb8a9c3) and [dependency ordering](https://github.com/MorpheApp/morphe-patches/commit/69b4632abef9bbd1a720ce6516b336b0edebca3b). Selection used defect language in subjects and bodies plus manual screening. Unlabelled fixes can escape that search. A revert or follow-up can describe the same incident twice.
 
+The [later adversarial replay](replay.md) uses a newer snapshot and a separately scored sample. Keep its counts separate from this inventory.
+
 ## Where the changes landed
 
 Each row counts reachable fix subjects once if any changed path matches. Rows overlap. File presence cannot establish cause or prove whether someone tested the change.

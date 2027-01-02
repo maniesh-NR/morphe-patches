@@ -23,6 +23,12 @@ Use the [failure guide](references/failures.md). Pick two plausible explanations
 
 Compare a matched good and bad build against the same inputs. For intermittent defects, fix the sequence, compare attempt counts, include failed attempts and vary timing in a controlled way. Use isolated worktrees to narrow a regression between known revisions when reproducible. Treat unrelated build failures as inconclusive. Do not disturb the user's checkout or infer causality from a single successful retry.
 
+## Locate the first wrong value
+
+- For `payload` clues identify which reader failed. A local import, cached object, HTTP body and socket event can throw the same exception. Check the source and caller before diagnosing connectivity. A `request` marker can be an expected negative response. Inspect the response contract even on HTTP 200. Keep the body private.
+- Compare the last correct state and first incorrect state for the same anonymous item. Walk through receipt, decode, validation, cache write, rebind and action. Permute one input at a time using [the failure guide](references/failures.md#separate-data-errors-from-transport-errors).
+- When a comment describes a trigger, look up its surrounding code on both revisions. Follow all active renderers or call sites. Try the trigger on a control where that path cannot run. Explain why an obsolete comment was excluded.
+
 ## Fix and challenge the repair
 
 - Add a failing regression or capture the failing sequence first. Identify the violated invariant and repair it at its owner. Keep instrumentation local, setting-gated and free of personal data. Do not suppress validation, swallow exceptions, force a setting, add arbitrary sleeps or remove supported targets to make the symptom disappear.

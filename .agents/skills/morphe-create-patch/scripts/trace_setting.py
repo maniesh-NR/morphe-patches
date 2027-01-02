@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Find candidate setting, preference, extension and injection locations in Morphe."""
 import argparse
-from collections import defaultdict
+from collections import defaultdict, deque
 import json
 from pathlib import PurePosixPath
 import re
@@ -18,20 +18,28 @@ def git(*args, grep=False):
     return proc.stdout.decode(errors="replace")
 
 
-def locations(terms, ref):
+def locations(terms, ref, before=0):
     if not terms:
         return
     flags = [x for term in sorted(terms) for x in ("-e", term)]
     scope = [] if ref else ["--untracked"]
     hits = git("grep", "-I", "-n", "-z", "--no-color", "--no-textconv", "-F",
-               *scope, *flags, *([ref] if ref else []), "--", *SOURCES, grep=True)
+               "-B", str(before), *scope, *flags, *([ref] if ref else []), "--", *SOURCES, grep=True)
+    previous = deque(maxlen=before)
     for row in hits.split("\n"):
-        if not row:
+        if not row or row == "--":
             continue
         path, number, text = row.split("\0", 2)
         if ref:
             path = path[len(ref) + 1:]
-        yield path, int(number), text
+        number = int(number)
+        if previous and previous[-1][:2] != (path, number - 1):
+            previous.clear()
+        if not before or any(term in text for term in terms):
+            prefix = " ".join(item[2] for item in previous
+                              if not item[2].lstrip().startswith(("//", "*", "/*")))
+            yield path, number, text, prefix
+        previous.append((path, number, text))
 
 
 def trace(key, ref=None, field=None):
@@ -52,7 +60,12 @@ def trace(key, ref=None, field=None):
             kind = "test"
         hits[kind].add(f"{path}:{line}")
 
-    for path, number, text in locations({key}, ref):
+    # Require the key as the first constructor argument. A nearby default, a
+    # second declaration on this line or another file must not donate its field.
+    declaration = re.compile(
+        r'\b([A-Z][A-Z_0-9]*)\s*=\s*new\s+\w*Setting\s*(?:<[^<>;]*>)?\s*\(\s*"' + key + r'"'
+    )
+    for path, number, text, prefix in locations({key}, ref, before=3):
         if text.lstrip().startswith(("//", "*", "/*", "<!--")):
             continue
         if path.endswith(".xml"):
@@ -63,11 +76,12 @@ def trace(key, ref=None, field=None):
                 record(path, number, "patch_key")
             else:
                 record(path, number, "extension_key")
-                name = re.search(r"\b([A-Z][A-Z_0-9]*)\s*=\s*new\s+\w*Setting\b", text)
-                if name and "/src/main/" in path:
-                    fields.add(name[1])
+                if "/src/main/" in path:
+                    for name in declaration.finditer(prefix + " " + text):
+                        if name.end() > len(prefix):
+                            fields.add(name[1])
 
-    for path, number, text in locations(fields, ref):
+    for path, number, text, _ in locations(fields, ref):
         if not any(re.search(r"\b" + name + r"\b", text) for name in fields):
             continue
         if text.lstrip().startswith(("//", "/*", "*")):
@@ -78,12 +92,16 @@ def trace(key, ref=None, field=None):
             if stem.endswith("Patch"):
                 classes.add(stem)
 
-    for path, number, text in locations(classes, ref):
+    for path, number, text, _ in locations(classes, ref):
+        if text.lstrip().startswith(("//", "/*", "*")):
+            continue
         if any(re.search(r"\b" + re.escape(name) + r"\b", text) for name in classes):
             if path.startswith("patches/") or "/src/test/" in path or "/src/androidTest/" in path:
                 record(path, number, "patch_class_reference")
 
     notes = []
+    if len(hits.get("extension_key", ())) > 1 or len(fields) > 1:
+        notes.append("Multiple key locations or fields. Check the app, owner and migration before following references.")
     if not fields:
         notes.append("No field inferred. Inspect multiline declarations or supply --field.")
     if not hits.get("english_resource"):

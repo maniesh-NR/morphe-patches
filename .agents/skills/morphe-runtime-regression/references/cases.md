@@ -60,3 +60,16 @@ Use the matching sections with Baseline. Test the positive case and its nearest 
 
 - Use synthetic old, new, partial, empty, unknown-field and mixed-item fixtures. For a reader, check missing optional fields and safe fallback. For a transformation, compare all unrelated fields and repeated item order before and after. Verify the disabled path preserves its input. Keep captured private responses out of the repo.
 - Replay a real supported surface. A passing parser fixture alone cannot verify renderer routing. Test presence and absence of optional identifiers or icons. See [Reddit search tabs](https://github.com/MorpheApp/morphe-patches/commit/53e140a8286ee52f4529ebcef151fd388e131461).
+
+## When the diff hides the trigger
+
+| Trigger | Pair and expected observation |
+| --- | --- |
+| A secondary fetch completes after the first bind | With [Reddit post previews](https://github.com/MorpheApp/morphe-patches/commit/064f453d49bd26bdec58adbf4cc8f922610dfa17), compare a preview without saved state to a full post with known state. Rebind its row to B before A completes. B keeps its own state. Inspect the action without changing a live account. |
+| A renderer mounts content twice | Open comments from a feed card and then the watch page. Compare [reused drawables](https://github.com/MorpheApp/morphe-patches/commit/5546a2b9eaaf18292721d8a0b44ee3b87456faaf) in each theme. Check the color after remount and the next card as well as first paint. Compare like counts on icon-only and combined controls using the [two rendering paths](https://github.com/MorpheApp/morphe-patches/commit/343208faa5d95d4b89f9dbd94285bf42f27926e3). |
+| JSON crosses an owner boundary | Reopen a saved queue offline. Verify order and current item after restart. Separately replay a late gateway event for a previous identity. Check that a partial update preserves unrelated fields and the next outgoing event reflects the active identity only. Use local fakes for status writes. |
+| Network lookup returns a plausible wrong item | For [Music album lookup](https://github.com/MorpheApp/morphe-patches/commit/c0b083f87ee26749084cc781f2fc88116e89ce0e) compare two tracks with similar titles in different albums. Include a missing card, a timeout and a late result after a track change. Verify the exact selected song and safe fallback. |
+| An action is deferred | On a disposable profile exercise permission granted up front, denied, granted after the request and dismissed while pending. Expect exactly one completion for the correct surviving owner and no replay on another row or after restart. |
+| The setting or ID never appears in the changed method | Follow the caller and consumer. Compare the same Subscriptions content in a bottom tab and a Home tab. With playlist fixtures verify the queue source and destination independently. For a Shorts badge compare paused and playing states. |
+
+When an effect depends on timing, make the difference measurable. For example, compare an already visible row with one partly outside the viewport, release the delayed response once, and count how many times the row updates. Include the case where the owner is gone.

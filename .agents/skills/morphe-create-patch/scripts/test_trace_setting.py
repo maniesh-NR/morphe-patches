@@ -29,6 +29,27 @@ class TraceTests(unittest.TestCase):
         git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
             "-c", "commit.gpgSign=false", "commit", "-qm", "fixture")
 
+    def test_multiline_enum_and_adjacent_decoys(self):
+        self.setting.write_text(
+            'FIRST = new StringSetting("morphe_first", "morphe_show_row");\n'
+            'SHOW_ROW = new EnumSetting<>(\n "morphe_show_row", State.ON);\n'
+            'LAST = new BooleanSetting("morphe_last", FALSE);\n')
+        result = trace("morphe_show_row")
+        self.assertEqual(result["candidate_fields"], ["SHOW_ROW"])
+        self.assertEqual(result["candidate_classes"], ["RowPatch"])
+        self.assertTrue(any("Multiple" in note for note in result["notes"]))
+        self.assertEqual(trace("morphe_last")["candidate_fields"], ["LAST"])
+
+    def test_duplicate_key_and_comment_only_hook(self):
+        self.setting.write_text(
+            'A = new BooleanSetting("morphe_show_row", FALSE);\n' + "blank();\n" * 6 +
+            'SHOW_ROW = new BooleanSetting("morphe_show_row", TRUE);\n')
+        Path("patches/src/main/kotlin/RowPatch.kt").write_text("// RowPatch is gone")
+        result = trace("morphe_show_row")
+        self.assertEqual(result["candidate_fields"], ["A", "SHOW_ROW"])
+        self.assertNotIn("patch_class_reference", result["locations"])
+        self.assertTrue(any("Multiple" in note for note in result["notes"]))
+
     def test_indirect_patch(self):
         result = trace("morphe_show_row", "HEAD")
         self.assertEqual(result["candidate_fields"], ["SHOW_ROW"])
@@ -44,8 +65,10 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(trace("morphe_show_row", "HEAD")["candidate_classes"], ["RowPatch"])
         self.assertEqual(trace("morphe_show")["locations"], {})
 
-    def test_explicit_field_for_wrapped_declaration(self):
+    def test_wrapped_declaration_and_explicit_field(self):
         self.setting.write_text('BooleanSetting SHOW_ROW =\n new BooleanSetting("morphe_show_row", FALSE);')
+        self.assertEqual(trace("morphe_show_row")["candidate_fields"], ["SHOW_ROW"])
+        self.setting.write_text('register("morphe_show_row", FALSE);')
         self.assertFalse(trace("morphe_show_row")["candidate_fields"])
         self.assertEqual(trace("morphe_show_row", field="SHOW_ROW")["candidate_classes"], ["RowPatch"])
         with self.assertRaises(ValueError):

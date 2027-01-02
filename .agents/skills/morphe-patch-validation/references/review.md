@@ -11,3 +11,15 @@
 | Extension boundary | Check minimum SDK, nullable data, main-thread UI, callback ownership, cache keys and cancellation. Log exceptions at injection boundaries without exposing credentials. | Close the owner before a callback, change content or account and reopen. Confirm no stale UI, leaked listener, crash, repeated work or blocking network call. |
 
 Prefer behavioral tests in existing suites. A source-text assertion cannot prove that an injected method verifies, a fingerprint is unique or an app interaction works.
+
+## Try a plausible wrong implementation
+
+| Looks correct because | Break one assumption in a disposable fixture | Evidence to require |
+| --- | --- | --- |
+| A fingerprint has one match | Reuse the same register for a different object before the call or use a second predecessor. | Follow the live producer at the use site and verify the receiver and each argument on all reachable branches. Compare the final method after both patches. See [register tracing](../../morphe-create-patch/references/routes.md#trace-the-value-that-actually-arrives). |
+| Two arguments have the right type | Swap two real but distinct argument values. | Validate the decoded request or final destination against the initiating item. A valid descriptor and verifier pass cannot catch the swap. |
+| The code mentions `JSONObject` | Remove or move the matched invocation in a small test target. | If it anchors a fingerprint, check match precision, insertion location and downstream effect. The [MicroG token hook](https://github.com/MorpheApp/morphe-patches/commit/6fd4abbc831c3996e9886b6f9cd7b8ba81e2c7cb) targets a JSON write. Check consistent version handling across both clients and compare an ordinary update with a replaced installation using disposable state. |
+| A setting round-trips | Add a stale enum or malformed final item to the export. | Check every field that could already have been written, then restart and verify a valid retry. For an import-excluded setting check that it stays untouched. |
+| Both renderers show the same row | Disable the hook on just one route in a fixture. | An assertion must fail specifically on the affected renderer. Check compiled inclusion flags and each version branch separately. |
+
+Keep a short record of the producer, consumer, changed instruction, rejection path and observed result. Mark unavailable targets explicitly. Restore the unmodified build before collecting final evidence.

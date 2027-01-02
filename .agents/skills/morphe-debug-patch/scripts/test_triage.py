@@ -6,6 +6,23 @@ from triage import scan
 
 
 class TriageTests(unittest.TestCase):
+    def test_decode_failure_is_not_transport_evidence(self):
+        for log in ["HTTP 200 org.json.JSONException: private_body",
+                    "import: com.google.protobuf.InvalidProtocolBufferException"]:
+            result = scan([log])
+            self.assertEqual(set(result["signals"]), {"payload"})
+            self.assertNotIn("private_body", json.dumps(result))
+        combined = scan(["HTTP/2 404: JsonSyntaxException", "HTTP 204"])
+        self.assertEqual(set(combined["signals"]), {"request", "payload"})
+        self.assertEqual(combined["signals"]["request"]["count"], 1)
+
+    def test_empty_reports_and_closed_window(self):
+        result = scan(["12:00 > Task :app:test SKIPPED", "0 tests completed", "10 tests run",
+                       "Caused by: android.view.WindowLeaked: private_activity"])
+        self.assertEqual(result["signals"]["missing-task-output"]["first_lines"], [1, 2])
+        self.assertEqual(result["signals"]["thread-or-window"]["first_lines"], [4])
+        self.assertNotIn("private_activity", json.dumps(result))
+
     def test_wrapped_crash_after_success(self):
         lines = ["BUILD SUCCESSFUL", "FATAL EXCEPTION: main",
                  "Caused by: java.lang.VerifyError: Verifier rejected class example"]

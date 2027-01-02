@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 import plan
+import replay
 from inventory import scan
 
 
@@ -121,7 +122,7 @@ class PlannerTests(unittest.TestCase):
                 code.parent.mkdir(parents=True)
                 code.write_text("boolean x = Settings.EXAMPLE.get();\n")
                 snapshot()
-                code.write_text("onPause();\n")
+                code.write_text("onPause(); // secondary fetch for feed card\n")
                 test = Path("extensions/music/src/test/java/GenericTest.java")
                 test.parent.mkdir(parents=True)
                 test.write_text("isSignedIn();\n")
@@ -130,10 +131,119 @@ class PlannerTests(unittest.TestCase):
                 code.write_text("sendRequest();\n")
                 result = plan.plan(args)
                 self.assertEqual(result["diff_clues"], ["Lifecycle", "Settings"])
+                self.assertEqual(result["comment_clues"], ["Feed", "Requests"])
+                self.assertNotIn("Feed", result["cases"])
+                self.assertNotIn("secondary", str(result))
                 self.assertTrue(any("Uncommitted" in note for note in result["notes"]))
                 self.assertNotIn("EXAMPLE", str(result))
+                sha = plan.resolve("HEAD")
+                report = replay.evaluate([("stress", sha, "?Requests"), ("negative", sha, "!Identity")],
+                                         replay.read_git)
+                self.assertEqual(report["failures"], [])
             finally:
                 os.chdir(previous)
+
+    def test_prose_has_its_own_channel(self):
+        diff = """-// Secondary fetch supplies the saved state.
++/* Litho card in landscape
++  isSignedIn() is_99_9_or_greater
++ */ onClick(v); // delayed replies
++<!-- Settings import -->
++ * A RenderNext label
++performClick();
+"""
+        strong, review, gates, routes = plan.analyze_diff(diff)
+        self.assertEqual(strong, ["Actions"])
+        self.assertTrue({"Feed", "Requests", "Window", "Identity", "Comments", "Settings"} <= set(review))
+        self.assertEqual((gates, routes), ([], []))
+
+    def test_strings_and_imports_do_not_activate_cases(self):
+        diff = '''+import org.json.JSONObject;
++String example = "https://example.invalid// Settings is_93_1_or_greater";
++log("/* isSignedIn() onPause() */");
++return fetch("https://example.invalid"); // onDestroy()
++if (is_9_10_or_greater) return;
+'''
+        self.assertEqual(plan.analyze_diff(diff), (["Hooks", "Requests"], ["Lifecycle"], ["9_10"], []))
+
+    def test_comment_state_is_per_side_and_hunk(self):
+        diff = """@@ -1,2 +1,2 @@
+-/* isSignedIn()
+-onPause()
++Settings.NEW.get()
++/* performClick()
+@@ -10 +10 @@
+-onResume()
++seekTo(0)
+"""
+        strong, review, _, _ = plan.analyze_diff(diff)
+        self.assertEqual(strong, ["Lifecycle", "Playback", "Settings"])
+        self.assertEqual(review, ["Actions", "Identity"])
+
+    def test_local_network_and_hook_json(self):
+        cases = [
+            ('+Settings.QUEUE.save(new JSONArray());', ["Payloads", "Settings"], ["Settings"]),
+            ('-JSONObject response = requestWebRemix(url, body);', ["Payloads", "Requests"], ["Requests"]),
+            ('+val smali = "Lorg/json/JSONObject;->put"', ["Hooks"], ["Hooks"]),
+            ('+return new JSONObject(input);', ["Payloads"], ["unresolved"]),
+            ('+JSONObject userSettings = data.optJSONObject(key);\n+listener.onStatusChanged();',
+             ["Identity", "Lifecycle", "Payloads"], ["Identity", "Lifecycle"]),
+        ]
+        for diff, expected, routes in cases:
+            with self.subTest(diff=diff):
+                self.assertEqual(plan.analyze_diff(diff), (expected, [], [], routes))
+
+    def test_unrelated_transport_does_not_own_json(self):
+        diff = """diff --git a/A.java b/A.java
++JSONObject obj = readFile(); // sendRequest()
+diff --git a/B.java b/B.java
++sendRequest()
+"""
+        self.assertEqual(plan.analyze_diff(diff), (["Payloads", "Requests"], [], [], ["unresolved"]))
+        self.assertEqual(plan.diff_cases("+throw new IOException();"), [])
+
+    def test_changed_register_sources_and_callbacks(self):
+        self.assertEqual(plan.diff_cases('-findRegisterSource(r);\n+findAllParameterUses(p);'), ["Hooks"])
+        self.assertEqual(plan.diff_cases('+name = "onConfigurationChanged",'), ["Lifecycle"])
+        self.assertEqual(plan.diff_cases('+view.setOnLongClickListener(v);\n-openCommentsPanel();'),
+                         ["Actions", "Comments"])
+
+    def test_prose_homonyms_and_lifecycle(self):
+        self.assertEqual(plan.analyze_diff("+// Future notes about synchronized lyrics"),
+                         ([], [], [], []))
+        self.assertEqual(plan.diff_cases("+activity.isFinishing() || activity.isDestroyed()"),
+                         ["Lifecycle"])
+        self.assertEqual(plan.diff_cases('+name = "onLayoutChange"'), ["Window"])
+
+    def test_replay_scores_are_separate_and_deduplicated(self):
+        calls = []
+
+        def read(sha):
+            calls.append(sha)
+            return ["extensions/music/src/main/java/Foo.java"], "+onPause(); // secondary fetch"
+
+        rows = [("broad", "a", "Lifecycle"), ("stress", "a", "?Requests"),
+                ("negative", "a", "!Requests"), ("negative", "b", "!Lifecycle"),
+                ("holdout", "b", "Feed"), ("other", "c", "-")]
+        report = replay.evaluate(rows, read, fixes=["b", "c", "d"])
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(report["failures"], [["b", "!Lifecycle", "direct"]])
+        self.assertEqual(report["manual_review"], [["b", "Feed"]])
+        self.assertEqual(report["scores"]["negative"], {"pass": 1, "fail": 1})
+        self.assertEqual(report["scores"]["stress"], {"pass": 1})
+
+    def test_replay_manifest(self):
+        rows = list(replay.expectations())
+        self.assertEqual(len(rows), 341)
+        self.assertEqual(len({sha for group, sha, _ in rows if group != "other"}), 231)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bad.tsv"
+            header = "group\tcommit\texpectation\n"
+            row = "stress\t" + "a" * 40 + "\t?Requests\n"
+            for bad in ("", row + row, row.replace("Requests", "Bogus"), row.replace("a" * 40, "--help")):
+                path.write_text(header + bad)
+                with self.assertRaises(ValueError):
+                    list(replay.expectations(path))
 
     def test_inventory(self):
         a, b, c = "a" * 40, "b" * 40, "c" * 40

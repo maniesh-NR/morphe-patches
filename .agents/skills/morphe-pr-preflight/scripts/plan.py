@@ -14,13 +14,13 @@ CASES = {
     "Settings": r"settings|preference|strings\.xml|arrays\.xml|resources/|locale|dialog",
     "Feed": r"feed|litho|rendernext|filter|shelf|thumbnail|postimage|posttext|community|cardlayout",
     "Comments": r"comment|repl(?:y|ies)|livechat",
-    "Actions": r"flyout|menu|toolbar|navigation|actionbar|button|openchannel|markaswatched",
+    "Actions": r"holdgesture|flyout|menu|toolbar|navigation|actionbar|button|openchannel|markaswatched",
     "Window": (
         r"glass|ambient|theme|inset|layout|orientation|portrait|landscape|fullscreen|statusbar|"
         r"miniplayer|navigation|overlay"
     ),
     "Playback": (
-        r"player|playback|autoplay|scrub|shorts|seek|quality|speed|queue|pip\b|pictureinpicture|"
+        r"player|playback|videoinformation|videoeffects|autoplay|scrub|shorts|seek|quality|speed|queue|pip\b|pictureinpicture|"
         r"subtitle|captions?|sponsorblock|audio|volume|cast"
     ),
     "Identity": r"account|gms|microg|auth|ghost|history|watched|privacy|incognito|whitelist|login|signin",
@@ -34,37 +34,73 @@ CASES = {
 # Content clues supplement filenames. Only inspect added/deleted implementation lines.
 # Never include source text from the candidate in a report.
 CLUES = {
-    "Settings": r"\b(?:Settings|\w+Setting|SharedPreferences|Preference\w*|\w+Preference|morphe_\w+)\b",
+    "Settings": r"\b(?:Settings|\w+Setting|SharedPreferences|Preference\w*|\w+Preference|morphe_\w+|\w*DialogBuilder)\b",
     "Identity": (
         r"\b(?:AuthUtils|authHookPatch|AccountManager|isSignedIn|isLoggedIn|isIncognito|isPremium|"
-        r"GmsCore(?:Support)?|MicroG(?:Support)?)\b"
+        r"GmsCore(?:Support)?|MicroG(?:Support)?|getAccountId|currentUserId|userSettings|"
+        r"getAccessToken|refreshToken|isAuthenticated|onAccountChanged)\b"
     ),
     "Window": (
         r"\b(?:View|ViewGroup|LayoutParams|onLayout|onDraw|setVisibility|onMeasure|setPadding|"
-        r"WindowInsets|RecyclerView|Canvas)\b"
+        r"WindowManager|MetricAffectingSpan|setTextSize|onLayoutChange|WindowInsets|"
+        r"RecyclerView|ScrollView|Canvas|TextView|ImageView|setTranslation[XY]|getPaddingTop|setMargins)\b"
     ),
     "Lifecycle": (
         r"\b(?:on(?:Resume|Pause|Destroy|Stop|Start|DetachedFromWindow|AttachedToWindow|"
         r"ConfigurationChanged|BindViewHolder|SaveInstanceState|ActivityResult)|WeakReference|"
-        r"removeCallbacks|postDelayed|synchronized|volatile|Thread|Future|Executor\w*|"
-        r"ConcurrentHashMap|CoroutineScope|runOn\w+Thread)\b"
+        r"isFinishing|isDestroyed|removeCallbacks|postDelayed|synchronized|volatile|Thread|Looper|Future|Executor\w*|"
+        r"\w+_(?:TIMEOUT|INTERVAL|DELAY)_MS|ConcurrentHashMap|CoroutineScope|runOn\w+Thread|"
+        r"on\w+Changed|add\w*Listener|remove\w*Listener)\b"
     ),
     "Requests": (
-        r"\b(?:HttpURLConnection|URLConnection|OkHttpClient|IOException|fetch|sendRequest|"
-        r"setRequestProperty|Requester|HttpClient|openConnection|\w+_CACHE)\b"
+        r"\b(?:HttpURLConnection|URLConnection|OkHttpClient|fetch|sendRequest|"
+        r"setRequestProperty|Requester|HttpClient|openConnection|\w+_CACHE|getResponseCode|"
+        r"DOWNLOADS?_ENDPOINT\w*|\w*DownloadPermission\w*|execute(?:Get|Post)Request|requestWeb\w*|WebSocket|"
+        r"send(?:Get|Post)Request|gatewayPresenceUpdate|\w*PushTokenVersion\w*|SocketTimeoutException)\b"
     ),
-    "Payloads": r"\b(?:JSONObject|JSONArray|parseFrom|parseDelimitedFrom|ByteString|CodedInputStream)\b",
+    "Payloads": r"\b(?:parseFrom|parseDelimitedFrom|ByteString|CodedInputStream|ProtoNode|\w+Proto)\b",
+    "Actions": (
+        r"\b(?:setOn(?:Long)?ClickListener|on(?:Long)?Click|perform(?:Long)?Click|"
+        r"MenuItem|PopupMenu|ImageButton|Toolbar|showContextMenu|onOptionsItemSelected)\b"
+    ),
+    "Playback": (
+        r"\b(?:VideoInformation|PlayerType|PlaybackState|MediaSession|MediaController|"
+        r"(?:get|set)(?:ForceAVC|VideoQuality\w*)|onVideoChanged|isPlaying|seekTo|setPlaybackSpeed|getVideoTime|setVideoTime|"
+        r"getVideoLength|setVideoLength|pauseVideo|playVideo|isShorts|isShortAndOpeningOrOpen)\b"
+    ),
+    "Comments": r"\b(?:\w*[Cc]omment(?:s|Id|Thread|Replies|Renderer|Section|Panel|Reply|Count)\w*|"
+                r"replyThread|liveChatRenderer)\b",
     "Feed": r"\b(?:\w*FilterGroup\w*|LithoFilter|isFiltered|RenderNext\w*|Litho|\w+Filter)\b",
     "Hooks": (
         r"\b(?:\w*Fingerprint|instructionMatches|addInstructions?|addPatchInterface|clearMatch|"
+        r"(?:findRegisterSource|findAllParameterUses)(?:OrNull)?|registersUsed|getMethodCalled|"
         r"versionCheckPatch|is_\d[\w_]*_or_greater|compatibleWith)\b"
     ),
     "Install": (
         r"\b(?:AndroidManifest|uses-permission|setPackageName|setPackage|providerAuthorities|"
-        r"isPackageNameOriginal|firstInstallTime|resourceXml)\b"
+        r"isRootInstall|isPackageNameOriginal|firstInstallTime|resourceXml)\b"
     ),
 }
 CLUES = {name: re.compile(pattern) for name, pattern in CLUES.items()}
+# Comments can describe a different renderer or route than the edited method.
+# Keep them as review prompts, including when the only mention is removed.
+PROSE = {
+    "Feed": r"\b(?:feed(?: card)?s?|(?:playlist|link|post) cards?|shelves|shelf|litho|rendernext\w*|community posts?)\b",
+    "Comments": r"\b(?:comments?|replies|live chat)\b",
+    "Actions": r"\b(?:flyouts?|menus?|toolbar|buttons?|long press)\b",
+    "Identity": r"\b(?:accounts?|signed[ -](?:in|out)|incognito|logged[ -](?:in|out)|push token)\b",
+    "Lifecycle": r"\b(?:callbacks?|recycled|detached|on resume|background thread|listeners?)\b",
+    "Playback": r"\b(?:playback|player|shorts|autoplay|seekbar|captions?|VP9|AVC)\b",
+    "Requests": r"\b(?:requests?|retries|cached?|offline|timeout|server response)\b",
+    "Payloads": r"\b(?:server (?:can )?sends?|protobuf|JSON|response body|wire format)\b",
+    "Settings": r"\b(?:preferences?|settings?|exported values)\b",
+    "Window": r"\b(?:landscape|portrait|insets?|fullscreen|padding|window|orientation)\b",
+}
+PROSE = {case: re.compile(pattern, re.I) for case, pattern in PROSE.items()}
+JSON_USE = re.compile(r"\b(?:JSONObject|JSONArray|JSONException|JsonUtils|(?:get|opt|parse)JSON(?:Object|Array))\b")
+# Keep strings intact while finding delimiters, e.g. URLs and embedded smali.
+TOKENS = re.compile(r""" "(?:\\.|[^"\\])*" | '(?:\\.|[^'\\])*' | // | /\* | <!-- """, re.X)
+GATE = re.compile(r"\bis_(\d{1,4}(?:_\d{1,4}){1,3})_or_greater\b")
 FIX = re.compile(r"^\s*fix(?:\(|!?:|\s)", re.I)
 URL = "https://github.com/MorpheApp/morphe-patches/commit/"
 
@@ -110,7 +146,8 @@ def classify(paths):
             notes.add("Trace shared or unmapped paths to consumers and narrow the matrix with evidence.")
         if p.startswith("patches/") and p.endswith(".kt"):
             cases.add("Hooks")
-        if "androidmanifest" in p or "gms" in p or "microg" in p or "packagename" in p:
+        if ("androidmanifest" in p or "gms" in p or "microg" in p or "packagename" in p
+                or "custombranding" in p or "morphe_adaptive_" in p):
             cases.add("Install")
         for name, pattern in CASES.items():
             if re.search(pattern, p):
@@ -128,29 +165,95 @@ def classify(paths):
     return sorted(apps), sorted(cases), sorted(notes)
 
 
-def changed_code(diff):
-    """Use both sides of each hunk, excluding headers, context and comment-only lines."""
-    for line in diff.splitlines():
-        if not line.startswith(("+", "-")) or line.startswith(("+++ ", "--- ")):
+def split_line(line, closing):
+    """Split a changed line into code and comments, preserving code after a block."""
+    code, comments = [], []
+    # A zero-context hunk can begin in the middle of a documentation block.
+    if not closing and line.lstrip().startswith("*"):
+        # Its opening delimiter may be outside this hunk. Never suppress the
+        # rest of a diff just because a deleted line starts with an asterisk.
+        comment, _, line = line.partition("*/")
+        comments.append(comment)
+    while line:
+        if closing:
+            comment, end, line = line.partition(closing)
+            comments.append(comment)
+            if end:
+                closing = None
             continue
-        code = line[1:].lstrip()
-        if not code or code.startswith(("//", "/*", "*", "<!--")):
-            continue
-        yield code
+        token = next((m for m in TOKENS.finditer(line) if m[0][0] in "/<"), None)
+        if token is None:
+            code.append(line)
+            break
+        code.append(line[:token.start()])
+        line = line[token.end():]
+        if token[0] == "//":
+            comments.append(line)
+            break
+        closing = "*/" if token[0] == "/*" else "-->"
+    return " ".join(code), " ".join(comments), closing
 
 
-def version_gates(diff):
-    return sorted({gate for code in changed_code(diff)
-                   for gate in re.findall(r"\bis_(\d{1,4}(?:_\d{1,4}){1,3})_or_greater\b", code)})
+def analyze_diff(diff):
+    """Scan both sides independently. Never output source text or elevate prose to code."""
+    cases, comments, gates, json_routes = set(), set(), set(), set()
+    for section in re.split(r"(?m)^diff --git .*?$", diff):
+        local = set()
+        has_json = False
+        closing = {"+": None, "-": None}
+        for line in section.splitlines():
+            if line.startswith("@@"):
+                closing = {"+": None, "-": None}
+            if line.startswith(" "):
+                # Connector exports may include context. Track delimiters only.
+                for side in closing:
+                    _, _, closing[side] = split_line(line[1:], closing[side])
+                continue
+            if not line.startswith(("+", "-")) or line.startswith(("+++ ", "--- ")):
+                continue
+            side = line[0]
+            code, prose, closing[side] = split_line(line[1:], closing[side])
+            if prose:
+                # Common prose homonyms of Future and synchronized.
+                prose = re.sub(r"\b(?:Future notes|synchronized lyrics)\b", "", prose)
+                for patterns in (CLUES, PROSE):
+                    comments.update(k for k, rx in patterns.items() if rx.search(prose))
+            if not code.strip() or code.lstrip().startswith("import "):
+                continue
+            # Exclude quoted examples and logger text from API and gate detection.
+            # Literal setting keys, manifest attributes and DEX references are meaningful.
+            tokens = TOKENS.sub(" ", code)
+            if re.search(r'["\']morphe_\w+["\']', code):
+                local.add("Settings")
+            if "uses-permission" in code or '"AndroidManifest.xml"' in code:
+                local.add("Install")
+            # A hook can name the actual callback or type only in a literal.
+            if re.search(r'(?:\bname\s*=|\.name\s*==)\s*"on\w+"|L(?:java|j\$)/(?:lang/ref|util/concurrent)/', code):
+                for case in ("Lifecycle", "Window"):
+                    if CLUES[case].search(code):
+                        local.add(case)
+            gates.update(GATE.findall(tokens))
+            local.update(k for k, rx in CLUES.items() if k not in local and rx.search(tokens))
+            if JSON_USE.search(tokens):
+                has_json = True
+                local.add("Payloads")
+            if "Lorg/json/" in code:
+                json_routes.add("Hooks")
+                local.add("Hooks")
+        if has_json:
+            # Never borrow a request or setting from a different file.
+            json_routes.update(local.intersection({"Requests", "Settings", "Identity", "Lifecycle"})
+                               or {"unresolved"})
+        cases.update(local)
+    return sorted(cases), sorted(comments - cases), sorted(gates), sorted(json_routes)
 
 
 def diff_cases(diff):
-    cases = set()
-    for code in changed_code(diff):
-        for case, pattern in CLUES.items():
-            if case not in cases and pattern.search(code):
-                cases.add(case)
-    return sorted(cases)
+    return analyze_diff(diff)[0]
+
+
+def version_gates(diff):
+    return analyze_diff(diff)[2]
 
 
 def exported_paths(lines):
@@ -274,6 +377,13 @@ def related(paths, apps, fixes, base, limit):
     return sorted(result.values(), key=lambda r: (r["match"] != "file", -score(r["subject"])))[:limit]
 
 
+def implementation_diff(base, head):
+    return git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color",
+               "--unified=0", base, head, "--", "patches/src/main", "extensions",
+               ":(exclude,glob)**/src/test/**", ":(exclude,glob)**/src/androidTest/**",
+               ":(exclude,glob)**/values-*/**")
+
+
 def plan(args):
     if args.paths_from:
         if args.head:
@@ -303,19 +413,20 @@ def plan(args):
     if not paths:
         raise ValueError("empty diff or path list, verify base and head")
     apps, cases, notes = classify(paths)
-    signals, gates = [], []
+    signals, comments, gates, routes = [], [], [], []
     if head:
         if resolve("HEAD") != head:
             notes.append("Checked-out HEAD differs from the planned SHA. Verify the actual build input.")
         if git("status", "--porcelain", "--untracked-files=normal"):
             notes.append("Uncommitted or untracked files are outside this plan. Isolate the build inputs.")
         if apps:
-            diff = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color",
-                       "--unified=0", merge, head, "--", "patches/src/main", "extensions",
-                       ":(exclude,glob)**/src/test/**", ":(exclude,glob)**/src/androidTest/**",
-                       ":(exclude,glob)**/values-*/**")
-            signals = diff_cases(diff)
-            gates = version_gates(diff)
+            diff = implementation_diff(merge, head)
+            signals, comments, gates, routes = analyze_diff(diff)
+            comments = sorted(set(comments).difference(cases))
+            if comments:
+                notes.append("Review comment-only clues against both revisions before adding tests.")
+            if routes:
+                notes.append("Trace JSON to its producer and consumer. Check local state, transport and hook anchors separately.")
             if gates and len(apps) > 1:
                 notes.append("Assign version gates to their actual app before selecting boundary versions.")
             cases = sorted(set(cases).union(signals))
@@ -347,6 +458,7 @@ def plan(args):
         notes.append("No exact-file fix found in the supplied base. Check its history and review topic matches manually.")
     return {"status": "PLAN ONLY", "base": base, "head": head, "merge_base": merge,
             "files": len(paths), "cases": cases, "diff_clues": signals if head else None,
+            "comment_clues": comments if head else None, "json_clues": routes if head else None,
             "gate_clues": [f"is_{g}_or_greater" for g in gates], "targets": versions, "notes": notes,
             "related_fixes": matches}
 

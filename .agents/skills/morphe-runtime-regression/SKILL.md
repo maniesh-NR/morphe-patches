@@ -21,6 +21,12 @@ Use [adversarial checks](../morphe-pr-preflight/references/adversarial.md) to ch
 
 For intermittent failures, use the same sequence and timing on the control and candidate. Record failures over attempts on each. A clean rerun does not erase an observed failure. Follow [debugging](../morphe-debug-patch/SKILL.md) to separate the app, the emulator and server behavior.
 
+### Replay the ambiguous route
+
+For each relevant `comment_clues` or `json_clues` entry, choose the paired tests in [the case library](references/cases.md#when-the-diff-hides-the-trigger). Confirm which renderer, input source and owner were actually active. If the exact variant is unavailable, record the fixture result and the live gap separately.
+
+Compare the initial state, first bind, completion, dismissal and next bind. Use distinguishable anonymous A and B identifiers. For events that may fire twice, count effects and identify their recipients. A final screenshot can hide an incorrect intermediate write, duplicate dispatch or background retry.
+
 ## Device evidence
 
 Use authorized devices and accounts. Preserve sign-in and existing data. Prefer a separate test profile for destructive flows. Never clear app data, remove accounts or change live history, posts, votes, subscriptions or playlists without applicable authorization. If the action would change account data, validate the non-mutating portion and record the remaining gap. Avoid collecting credentials, identifiers and tokens.

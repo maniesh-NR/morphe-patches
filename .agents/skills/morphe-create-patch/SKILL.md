@@ -18,7 +18,7 @@ python3 -B "$SKILL/scripts/trace_setting.py" morphe_hide_exit_hint --ref upstrea
 python3 -B "$SKILL/scripts/trace_setting.py" morphe_hide_exit_hint --field HIDE_EXIT_HINT
 ```
 
-Replace the example key. Omit `--ref` for the working tree including non-ignored new files. The [tracer](scripts/trace_setting.py) reports locations only. Inspect multiline declarations, shared keys, indirect registration and class-name collisions manually. An empty lookup proves neither uniqueness nor absence. Check companion arrays, title, summary, search, import and reset by hand.
+Replace the example key. Omit `--ref` for the working tree including non-ignored new files. The [tracer](scripts/trace_setting.py) reports locations only. It looks up to three lines back for Java setting constructors, including enum settings. Verify that the matched literal is the first argument. Check wrappers, duplicate fields, aliases, app-specific owners and same-named classes manually. Use `--field` for indirect declarations. Compare both revisions when a key moves. An empty lookup proves neither uniqueness nor absence. Check companion arrays, title, summary, search, import and reset by hand.
 
 ## Implement one end-to-end path
 
@@ -27,6 +27,12 @@ Replace the example key. Omit `--ref` for the working tree including non-ignored
 3. Wire the Kotlin patch, explicit dependencies, compatibility and version gates. Make UI availability agree with the actual hook. Keep the Java entry point short. Preserve original values, exceptions and side effects on every unaffected path. Check the setting before allocating, fetching, opening storage or registering listeners. Keep request and UI state scoped to current content, screen and account.
 4. Add the setting, default, availability and English resources once. Match existing naming and migration conventions. Check localizable text, accessibility labels, tap areas and RTL. For features without settings, state what selects the patch and test the omitted build. Avoid hand-editing generated release data.
 5. Run the new test, then deliberately break its core assumption in a disposable test copy. Verify that the test detects the defect and passes again on the real candidate. When mutation is impractical, use a known-bad fixture or parent build and explain the remaining limitation.
+
+## Challenge the design before expanding it
+
+- Trace one complete action in the current tree. At each step name the input, its owner, the effect, and the value returned when the patch is off. For an injected register follow the value to the exact consuming instruction across branches. A nearby register assignment can be dead. See [implementation routes](references/routes.md#trace-the-value-that-actually-arrives).
+- Distinguish a preference that persists locally, a server field that arrives on every refresh and a cached projection of either. Decide which wins on restart, reconnect and account change. Use a fixture where their values disagree. A serializer, comment or setting label alone cannot answer this.
+- Split rendering from dispatch. Give two rows identical labels and different IDs. Change one ID or reverse two same-typed arguments in a disposable test. Require the assertion to catch the wrong destination even when the visible order stays correct.
 
 ## Verify and hand off
 
