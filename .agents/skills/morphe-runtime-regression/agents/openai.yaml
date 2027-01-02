@@ -1,0 +1,4 @@
+interface:
+  display_name: "Morphe Runtime Regression"
+  short_description: "Exercise patched apps and document device evidence"
+  default_prompt: "Use $morphe-runtime-regression to test this change on Android and report observed results and gaps."

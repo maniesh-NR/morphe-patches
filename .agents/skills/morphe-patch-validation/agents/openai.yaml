@@ -1,0 +1,4 @@
+interface:
+  display_name: "Morphe Patch Validation"
+  short_description: "Verify patch hooks, builds and app compatibility"
+  default_prompt: "Use $morphe-patch-validation to check this patch and test its supported app targets."

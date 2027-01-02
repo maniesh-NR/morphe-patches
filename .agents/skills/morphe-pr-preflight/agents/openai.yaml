@@ -1,0 +1,4 @@
+interface:
+  display_name: "Morphe PR Preflight"
+  short_description: "Plan PR tests using upstream fixes and the actual diff"
+  default_prompt: "Use $morphe-pr-preflight to assess this PR against upstream dev and plan the tests needed before submission."
