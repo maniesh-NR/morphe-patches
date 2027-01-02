@@ -1,0 +1,4 @@
+interface:
+  display_name: "Morphe Patch Development"
+  short_description: "Build a Morphe patch from hook to setting and tests"
+  default_prompt: "Use $morphe-create-patch to implement a Morphe feature with an off-state control and regression tests."

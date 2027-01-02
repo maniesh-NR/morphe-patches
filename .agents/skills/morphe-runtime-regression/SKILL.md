@@ -15,6 +15,12 @@ Read the PR acceptance criteria, the [preflight plan](../morphe-pr-preflight/SKI
 4. Repeat a real A → B → A transition with distinct items. Scroll away and back to force recycling, rotate, background and resume, use Back, reopen and repeat rapidly. Check identity, focus, scroll anchor, duplicate events, playback and responsive touch targets. Capture log output for the operation, including startup and process death. Inspect crashes, ANRs, verifier errors, failed hooks, repeated exceptions and stale callbacks.
 5. Test minimum and maximum recommended app versions. Exercise API or app-version boundaries touched by the change, plus experimental device coverage when available. Prioritize pairs that share a hook, setting or cache. Record precise gaps for unavailable server variants, signed-in states, form factors or targets.
 
+## Challenge a live pass
+
+Use [adversarial checks](../morphe-pr-preflight/references/adversarial.md) to challenge the likeliest confounder. Compare A and B by their anonymous stable identity, not a recycled position or shared label. Verify a positive effect and its nearest negative control. Distinguish a hidden view from a removed action and an empty screen from an empty data set. A logged click proves invocation only. If an action is unapproved, record that its effect remains untested.
+
+For intermittent failures, use the same sequence and timing on the control and candidate. Record failures over attempts on each. A clean rerun does not erase an observed failure. Follow [debugging](../morphe-debug-patch/SKILL.md) to separate the app, the emulator and server behavior.
+
 ## Device evidence
 
 Use authorized devices and accounts. Preserve sign-in and existing data. Prefer a separate test profile for destructive flows. Never clear app data, remove accounts or change live history, posts, votes, subscriptions or playlists without applicable authorization. If the action would change account data, validate the non-mutating portion and record the remaining gap. Avoid collecting credentials, identifiers and tokens.

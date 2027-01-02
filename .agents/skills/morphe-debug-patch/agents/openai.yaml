@@ -1,0 +1,4 @@
+interface:
+  display_name: "Morphe Patch Debugging"
+  short_description: "Isolate build, patching and Android runtime failures"
+  default_prompt: "Use $morphe-debug-patch to reproduce this defect, find its cause and verify the smallest repair."

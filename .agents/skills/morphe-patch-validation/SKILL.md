@@ -11,6 +11,12 @@ Read upstream `CONTRIBUTING.md` and the current build workflow. Use the [preflig
 
 Trace each edited Kotlin patch from registration to the injected call and the Java/Kotlin extension implementation. Apply the [review checks](references/review.md) to touched paths. Check the same call with optional dependencies absent and with other patches modifying the same method. Verify every branch has a valid return type and live registers. Add a regression test that fails for the old defect and exercises the fix, including a negative control. Keep existing tests meaningful.
 
+### Challenge the hook
+
+- Write a short table of original input, setting state and expected return for every branch. Include null or empty data when allowed. Inspect the transformed method after all patches. A unique fingerprint can select the wrong method.
+- Compare the patched output for the lowest functional version with the closest unsupported version. For each supported version prove an observable effect with the feature on. Check for an expected skip only on the unsupported side. Compare both sides of any changed compatibility declaration with the base.
+- Challenge the test with an old build or a broken fixture. A check for a source string, a green task with no executed assertions or a screenshot of a toggle cannot verify dispatch. For a missing preference use [setting tracing](../morphe-create-patch/SKILL.md). Route unexpected skips or verifier failures to [debugging](../morphe-debug-patch/SKILL.md).
+
 ## Build
 
 Use the PR checkout and the Gradle wrapper with JDK 21 for the audited workflow. Compare with the current workflow. Run the corresponding commands in order. If a task is missing on an older fork, identify that difference and test the integration with the intended target in an isolated checkout.
@@ -27,7 +33,7 @@ Use the PR checkout and the Gradle wrapper with JDK 21 for the audited workflow.
 ./gradlew :patches:buildAndroid -PpatchesName="Morphe Test Build" --no-daemon
 ```
 
-Inspect test counts, failures, skipped tests, missing inputs and `NO-SOURCE`. Resolve dependency access through existing authorized configuration. Report unavailable credentials without printing them. Run Android packaging **last** because later JVM tasks can overwrite the archive without DEX. Identify the freshly built .mpp in `patches/build/libs`, inspect its DEX entries with `unzip -l` and record its SHA-256. Repackage after any further JVM work. When using CI, verify the job, SHA and downloaded artifact first.
+Check actual reports for the expected suite and failing-before/passing-after behavior. Separate cached results from fresh execution. Inspect test counts, failures, skipped tests, missing inputs and `NO-SOURCE`. Resolve dependency access through existing authorized configuration. Report unavailable credentials without printing them. Run Android packaging **last** because later JVM tasks can overwrite the archive without DEX. Identify the freshly built .mpp in `patches/build/libs`, inspect its DEX entries with `unzip -l` and record its SHA-256. Repackage after any further JVM work. When using CI, verify the job, SHA and downloaded artifact first.
 
 ## Compatibility
 

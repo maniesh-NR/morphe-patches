@@ -50,3 +50,13 @@ Use the matching sections with Baseline. Test the positive case and its nearest 
 
 - Compare Home, subreddit, comments and profile with ordinary and recycled post cards. Test modern and legacy layouts where supported. Hide one target and check neighboring posts, navigation, floating bars, system Back and returned scroll position.
 - For quick actions compare in-app and system share sheets. Cancel, deny, then grant media access on a test profile and verify exactly one intended action resumes. Exercise older layout and permission paths independently. See [permission continuation](https://github.com/MorpheApp/morphe-patches/commit/e3280840d0536eedab7b0ba3355af88722aa4fc0) and [system share sheet](https://github.com/MorpheApp/morphe-patches/commit/18b693487cf4c0e63f05d57550de4c0a51ae1c6e).
+
+## Lifecycle
+
+- Force a delayed result for A. Open B, complete B first, then release A. Close the screen before a third request completes and rotate while reopening. Check the owner and generation when applying results. Confirm listeners detach, timers stop and repeated entry does not multiply callbacks. Verify the UI thread stays responsive.
+- For preview or playback work, compare cached and fresh media, foreground and background, and a newly bound card during a retry. Include incognito if caching depends on account state. See [thumbnail scrubbing](https://github.com/MorpheApp/morphe-patches/commit/4dae8261e3af4c10d0abb5ebe818edf0c4254a67).
+
+## Payloads
+
+- Use synthetic old, new, partial, empty, unknown-field and mixed-item fixtures. For a reader, check missing optional fields and safe fallback. For a transformation, compare all unrelated fields and repeated item order before and after. Verify the disabled path preserves its input. Keep captured private responses out of the repo.
+- Replay a real supported surface. A passing parser fixture alone cannot verify renderer routing. Test presence and absence of optional identifiers or icons. See [Reddit search tabs](https://github.com/MorpheApp/morphe-patches/commit/53e140a8286ee52f4529ebcef151fd388e131461).

@@ -2,7 +2,7 @@
 """Plan tests from a Morphe PR. Read Git objects or an exported list of paths."""
 import argparse
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import subprocess
 import sys
@@ -15,11 +15,56 @@ CASES = {
     "Feed": r"feed|litho|rendernext|filter|shelf|thumbnail|postimage|posttext|community|cardlayout",
     "Comments": r"comment|repl(?:y|ies)|livechat",
     "Actions": r"flyout|menu|toolbar|navigation|actionbar|button|openchannel|markaswatched",
-    "Window": r"glass|ambient|theme|inset|layout|orientation|portrait|landscape|fullscreen|statusbar|miniplayer|navigation|overlay",
-    "Playback": r"player|playback|shorts|seek|quality|speed|queue|pip\b|pictureinpicture|subtitle|captions?|sponsorblock|audio|volume|cast",
+    "Window": (
+        r"glass|ambient|theme|inset|layout|orientation|portrait|landscape|fullscreen|statusbar|"
+        r"miniplayer|navigation|overlay"
+    ),
+    "Playback": (
+        r"player|playback|autoplay|scrub|shorts|seek|quality|speed|queue|pip\b|pictureinpicture|"
+        r"subtitle|captions?|sponsorblock|audio|volume|cast"
+    ),
     "Identity": r"account|gms|microg|auth|ghost|history|watched|privacy|incognito|whitelist|login|signin",
-    "Requests": r"download|export|network|fetch|request|webpage|client|spoof|stream|api/|cache|http|lyrics|translate|commentreader|openchannel",
+    "Payloads": r"\.proto$|protobuf|innertube|storyboard",
+    "Lifecycle": r"lifecycle|callback|listener|session|async|coroutine|executor",
+    "Requests": (
+        r"download|export|network|fetch|request|webpage|client|spoof|stream|api/|cache|http|lyrics|"
+        r"translate|commentreader|openchannel"
+    ),
 }
+# Content clues supplement filenames. Only inspect added/deleted implementation lines.
+# Never include source text from the candidate in a report.
+CLUES = {
+    "Settings": r"\b(?:Settings|\w+Setting|SharedPreferences|Preference\w*|\w+Preference|morphe_\w+)\b",
+    "Identity": (
+        r"\b(?:AuthUtils|authHookPatch|AccountManager|isSignedIn|isLoggedIn|isIncognito|isPremium|"
+        r"GmsCore(?:Support)?|MicroG(?:Support)?)\b"
+    ),
+    "Window": (
+        r"\b(?:View|ViewGroup|LayoutParams|onLayout|onDraw|setVisibility|onMeasure|setPadding|"
+        r"WindowInsets|RecyclerView|Canvas)\b"
+    ),
+    "Lifecycle": (
+        r"\b(?:on(?:Resume|Pause|Destroy|Stop|Start|DetachedFromWindow|AttachedToWindow|"
+        r"ConfigurationChanged|BindViewHolder|SaveInstanceState|ActivityResult)|WeakReference|"
+        r"removeCallbacks|postDelayed|synchronized|volatile|Thread|Future|Executor\w*|"
+        r"ConcurrentHashMap|CoroutineScope|runOn\w+Thread)\b"
+    ),
+    "Requests": (
+        r"\b(?:HttpURLConnection|URLConnection|OkHttpClient|IOException|fetch|sendRequest|"
+        r"setRequestProperty|Requester|HttpClient|openConnection|\w+_CACHE)\b"
+    ),
+    "Payloads": r"\b(?:JSONObject|JSONArray|parseFrom|parseDelimitedFrom|ByteString|CodedInputStream)\b",
+    "Feed": r"\b(?:\w*FilterGroup\w*|LithoFilter|isFiltered|RenderNext\w*|Litho|\w+Filter)\b",
+    "Hooks": (
+        r"\b(?:\w*Fingerprint|instructionMatches|addInstructions?|addPatchInterface|clearMatch|"
+        r"versionCheckPatch|is_\d[\w_]*_or_greater|compatibleWith)\b"
+    ),
+    "Install": (
+        r"\b(?:AndroidManifest|uses-permission|setPackageName|setPackage|providerAuthorities|"
+        r"isPackageNameOriginal|firstInstallTime|resourceXml)\b"
+    ),
+}
+CLUES = {name: re.compile(pattern) for name, pattern in CLUES.items()}
 FIX = re.compile(r"^\s*fix(?:\(|!?:|\s)", re.I)
 URL = "https://github.com/MorpheApp/morphe-patches/commit/"
 
@@ -45,8 +90,11 @@ def classify(paths):
             notes.add("Inspect qualified resources. Leave translations to Crowdin.")
         if p in {"patches-list.json", "patches-bundle.json"}:
             notes.add("Check generated release metadata for unintended changes.")
-        if p.startswith((".github/", "gradle/")) or p.endswith((".gradle.kts", ".gradle", ".properties")):
+        if (p in {"gradlew", "gradlew.bat", ".gitmodules"} or p.startswith((".github/", "gradle/"))
+                or p.endswith((".gradle.kts", ".gradle", ".properties"))):
             notes.add("Review build or workflow effects and rerun the affected jobs.")
+        if p.endswith((".apk", ".apkm", ".aab", ".mpp", ".keystore", ".jks", ".key")):
+            notes.add("Potential binary or private material in diff. Verify provenance and remove unintended files.")
         if not p.startswith(("extensions/", "patches/")):
             continue
         # Prefer the module over embedded package names and test fixture names.
@@ -80,14 +128,57 @@ def classify(paths):
     return sorted(apps), sorted(cases), sorted(notes)
 
 
-def matrix(source):
+def changed_code(diff):
+    """Use both sides of each hunk, excluding headers, context and comment-only lines."""
+    for line in diff.splitlines():
+        if not line.startswith(("+", "-")) or line.startswith(("+++ ", "--- ")):
+            continue
+        code = line[1:].lstrip()
+        if not code or code.startswith(("//", "/*", "*", "<!--")):
+            continue
+        yield code
+
+
+def version_gates(diff):
+    return sorted({gate for code in changed_code(diff)
+                   for gate in re.findall(r"\bis_(\d{1,4}(?:_\d{1,4}){1,3})_or_greater\b", code)})
+
+
+def diff_cases(diff):
+    cases = set()
+    for code in changed_code(diff):
+        for case, pattern in CLUES.items():
+            if case not in cases and pattern.search(code):
+                cases.add(case)
+    return sorted(cases)
+
+
+def exported_paths(lines):
+    paths = []
+    for line in lines:
+        raw = line.rstrip("\r\n").replace("\\", "/")
+        if not raw.strip():
+            continue
+        path = PurePosixPath(raw)
+        if (path.is_absolute() or ".." in path.parts or not path.name
+                or re.match("^[a-zA-Z]:", raw) or "\t" in raw or " => " in raw):
+            raise ValueError("export one repository-relative path per line, both sides of moves")
+        paths.append(str(path))
+    return list(dict.fromkeys(paths))
+
+
+def matrix(source, gates=()):
     """Extract literal AppTarget declarations, keeping opt-in legacy targets separate."""
     source = re.sub(r"//[^\n]*|/\*.*?\*/", "", source, flags=re.S)
     groups = re.split(r"\bval\s+COMPATIBILITY_\w+\s*=", source)[1:]
+    if len(groups) != len(re.findall(r"\bval\s+COMPATIBILITY_", source)):
+        raise ValueError("unsupported compatibility declaration")
     if not groups:
         raise ValueError("no compatibility declaration")
     stable, experimental, extra = [], [], []
     for i, group in enumerate(groups):
+        if i and ".including(" not in group:
+            raise ValueError("unrecognized alternative compatibility group")
         bodies = re.findall(r"\bAppTarget\s*\(([^()]*)\)", group)
         if not bodies or len(bodies) != len(re.findall(r"\bAppTarget\s*\(", group)):
             raise ValueError("unrecognized AppTarget declaration")
@@ -110,9 +201,19 @@ def matrix(source):
     def key(t):
         return tuple(map(int, t["version"].split(".")))
 
+    pairs = {}
+    candidates = sorted(stable + experimental, key=key)
+    for gate in gates:
+        split = tuple(map(int, gate.split("_")))
+        below = [t for t in candidates if key(t) < split]
+        above = [t for t in candidates if key(t) >= split]
+        pairs[f"is_{gate}_or_greater"] = {
+            "below": below[-1]["version"] if below else None,
+            "at_or_above": above[0]["version"] if above else None,
+        }
     return {"min": min(stable, key=key), "max": max(stable, key=key),
             "latest_experimental": max(experimental, key=key) if experimental else None,
-            "check_separately": extra}
+            "check_separately": extra, "boundary_versions": pairs}
 
 
 def released(changelog):
@@ -177,14 +278,18 @@ def plan(args):
     if args.paths_from:
         if args.head:
             raise ValueError("--head requires --base")
-        source = sys.stdin if args.paths_from == "-" else Path(args.paths_from).open(encoding="utf-8")
-        with source:
-            paths = [line.rstrip("\r\n") for line in source if line.strip()]
+        if args.paths_from == "-":
+            paths = exported_paths(sys.stdin)
+        else:
+            with Path(args.paths_from).open(encoding="utf-8-sig") as source:
+                paths = exported_paths(source)
         base = head = merge = None
 
         def read(path):
             return Path(path).read_text(encoding="utf-8")
     else:
+        if git("rev-parse", "--show-prefix").strip():
+            raise ValueError("run the planner from the repository root")
         base, head = resolve(args.base), resolve(args.head or "HEAD")
         try:
             merge = git("merge-base", base, head).strip()
@@ -198,10 +303,29 @@ def plan(args):
     if not paths:
         raise ValueError("empty diff or path list, verify base and head")
     apps, cases, notes = classify(paths)
+    signals, gates = [], []
+    if head:
+        if resolve("HEAD") != head:
+            notes.append("Checked-out HEAD differs from the planned SHA. Verify the actual build input.")
+        if git("status", "--porcelain", "--untracked-files=normal"):
+            notes.append("Uncommitted or untracked files are outside this plan. Isolate the build inputs.")
+        if apps:
+            diff = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color",
+                       "--unified=0", merge, head, "--", "patches/src/main", "extensions",
+                       ":(exclude,glob)**/src/test/**", ":(exclude,glob)**/src/androidTest/**",
+                       ":(exclude,glob)**/values-*/**")
+            signals = diff_cases(diff)
+            gates = version_gates(diff)
+            if gates and len(apps) > 1:
+                notes.append("Assign version gates to their actual app before selecting boundary versions.")
+            cases = sorted(set(cases).union(signals))
     versions = {}
     for app in apps:
+        target_path = CONSTANTS.format(app)
+        if target_path in paths:
+            notes.append(f"{app} compatibility changed. Compare old and new targets, SDKs and version gates.")
         try:
-            versions[app] = matrix(read(CONSTANTS.format(app)))
+            versions[app] = matrix(read(target_path), gates if len(apps) == 1 else ())
         except (OSError, ValueError) as error:
             versions[app] = None
             notes.append(f"{app} targets unknown. Inspect Constants.kt manually ({error}).")
@@ -213,7 +337,7 @@ def plan(args):
     if not fixes:
         notes.append("No release index. Consult references/history.md and upstream history.")
     if base is None:
-        notes.append("Path list only. Confirm SHAs and read target files from the PR checkout.")
+        notes.append("Path list only. No changed-line checks. Verify SHAs, completeness and target files in the PR checkout.")
     elif git("rev-parse", "--is-shallow-repository").strip() == "true":
         notes.append("Shallow repository. Fetch full history before relying on file matches.")
     if base and merge != base:
@@ -222,7 +346,8 @@ def plan(args):
     if base and apps and args.limit and not any(row["match"] == "file" for row in matches):
         notes.append("No exact-file fix found in the supplied base. Check its history and review topic matches manually.")
     return {"status": "PLAN ONLY", "base": base, "head": head, "merge_base": merge,
-            "files": len(paths), "cases": cases, "targets": versions, "notes": notes,
+            "files": len(paths), "cases": cases, "diff_clues": signals if head else None,
+            "gate_clues": [f"is_{g}_or_greater" for g in gates], "targets": versions, "notes": notes,
             "related_fixes": matches}
 
 
