@@ -37,6 +37,61 @@ public final class PipStashPatch {
         boolean patch_setVideoTrackDisabled(boolean disabled);
     }
 
+    public interface CustomTrackControl {
+        boolean patch_setCustomVideoSuppressed(boolean suppressed);
+    }
+
+    // The custom selector runs on the playback thread, not the activity thread.
+    // Scope the flag to the particular selector and never retain a released player.
+    private static final SelectorState customSelectors = new SelectorState();
+
+    public static boolean setCustomVideoSuppressed(Object selector, boolean suppressed) {
+        return customSelectors.set(selector, suppressed);
+    }
+
+    public static boolean isCustomVideoSuppressed(Object selector) {
+        return customSelectors.isSuppressed(selector);
+    }
+
+    public static void filterCustomVideoSelections(Object selector, int[] types,
+                                                   Object[] configs, Object[] selections) {
+        if (!customSelectors.isSuppressed(selector)) return;
+        int count = clearVideoSelections(types, configs, selections);
+        if (count > 0) Logger.printDebug(() -> "PiP custom video selections suppressed: " + count);
+    }
+
+    static int clearVideoSelections(int[] types, Object[] configs, Object[] selections) {
+        if (types.length != configs.length || types.length != selections.length) return 0;
+        int count = 0;
+        for (int i = 0; i < types.length; i++) {
+            if (types[i] != 2) continue; // Media3 C.TRACK_TYPE_VIDEO.
+            if (selections[i] != null) count++;
+            configs[i] = null;
+            selections[i] = null;
+        }
+        return count;
+    }
+
+    static final class SelectorState {
+        private WeakReference<Object> owner = new WeakReference<>(null);
+
+        synchronized boolean set(Object selector, boolean suppressed) {
+            if (selector == null) return false;
+            if (suppressed) {
+                if (owner.get() == selector) return false;
+                owner = new WeakReference<>(selector);
+                return true;
+            }
+            if (owner.get() != selector) return false;
+            owner.clear();
+            return true;
+        }
+
+        synchronized boolean isSuppressed(Object selector) {
+            return selector != null && owner.get() == selector;
+        }
+    }
+
     private static final TrackState<VideoOutput> tracks = new TrackState<>((player, disabled) -> {
         if (!(player instanceof VideoTrackControl control)) return false;
         try {

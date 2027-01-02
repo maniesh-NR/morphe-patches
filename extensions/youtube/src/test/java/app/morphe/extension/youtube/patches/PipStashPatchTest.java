@@ -142,4 +142,38 @@ public class PipStashPatchTest {
         track.restore();
         assertEquals(List.of(true), changes);
     }
+    @Test
+    public void customSelectorFlagIsScopedByIdentityAndRestored() {
+        var state = new PipStashPatch.SelectorState();
+        Object first = new String("selector");
+        Object other = new String("selector");
+        assertEquals(false, state.set(first, false));
+        assertEquals(true, state.set(first, true));
+        assertEquals(true, state.isSuppressed(first));
+        assertEquals(false, state.isSuppressed(other));
+        assertEquals(false, state.set(first, true));
+        assertEquals(false, state.set(other, false));
+        assertEquals(true, state.set(first, false));
+        assertEquals(false, state.isSuppressed(first));
+        assertEquals(true, state.set(other, true));
+        assertEquals(false, state.isSuppressed(first));
+        assertEquals(true, state.isSuppressed(other));
+    }
+    @Test
+    public void customSelectionFiltersOnlyVideoRendererEntries() {
+        int[] types = {1, 2, 3, 2, 6};
+        Object[] configs = {"a", "v1", "t", "v2", "m"};
+        Object[] selections = configs.clone();
+        assertEquals(0, PipStashPatch.clearVideoSelections(new int[]{2}, configs, selections));
+        assertSame("v1", selections[1]);
+        assertEquals(2, PipStashPatch.clearVideoSelections(types, configs, selections));
+        assertSame("a", selections[0]);
+        assertSame("t", configs[2]);
+        assertSame("m", selections[4]);
+        assertNull(configs[1]);
+        assertNull(configs[3]);
+        assertNull(selections[1]);
+        assertNull(selections[3]);
+        assertEquals(0, PipStashPatch.clearVideoSelections(types, configs, selections));
+    }
 }

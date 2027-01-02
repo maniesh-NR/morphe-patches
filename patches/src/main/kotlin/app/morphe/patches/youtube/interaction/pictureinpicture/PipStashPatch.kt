@@ -7,6 +7,7 @@
 
 package app.morphe.patches.youtube.interaction.pictureinpicture
 
+import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.classDefByOrNull
@@ -22,6 +23,8 @@ import app.morphe.patches.youtube.misc.fix.pipchatbar.PipModeChangedFingerprint
 import app.morphe.patches.youtube.misc.settings.PreferenceScreen
 import app.morphe.patches.youtube.misc.settings.settingsPatch
 import app.morphe.patches.youtube.shared.Constants.COMPATIBILITY_YOUTUBE
+import com.android.tools.smali.dexlib2.AccessFlags
+import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
@@ -30,6 +33,7 @@ import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 private const val EXTENSION_CLASS = "Lapp/morphe/extension/youtube/patches/PipStashPatch;"
 private const val OUTPUT = $$"Lapp/morphe/extension/youtube/patches/PipStashPatch$VideoOutput;"
 private const val TRACK_CONTROL = $$"Lapp/morphe/extension/youtube/patches/PipStashPatch$VideoTrackControl;"
+private const val CUSTOM_CONTROL = $$"Lapp/morphe/extension/youtube/patches/PipStashPatch$CustomTrackControl;"
 private const val UI_STATE = "Landroid/app/PictureInPictureUiState;"
 
 @Suppress("unused")
@@ -163,6 +167,8 @@ private fun MutableClass.addTrackControl() {
         it.definingClass == type && it.parameters().isEmpty() && it.returnType == "V"
     } ?: throw PatchException("Could not resolve Media3 application-thread assertion")
 
+    addCustomTrackControl(selector.type, parametersType, setParameters)
+
     addPatchInterface(
         TRACK_CONTROL,
         "patch_setVideoTrackDisabled",
@@ -172,7 +178,7 @@ private fun MutableClass.addTrackControl() {
             if-eqz v0, :unchanged
             invoke-virtual { v0 }, $supported
             move-result v1
-            if-eqz v1, :unchanged
+            if-eqz v1, :custom
 
             invoke-virtual { v0 }, $getParameters
             move-result-object v1
@@ -191,9 +197,144 @@ private fun MutableClass.addTrackControl() {
             const/4 v0, 0x1
             return v0
 
+            :custom
+            instance-of v1, v0, $CUSTOM_CONTROL
+            if-eqz v1, :unchanged
+            check-cast v0, $CUSTOM_CONTROL
+            invoke-interface { v0, p1 }, $CUSTOM_CONTROL->patch_setCustomVideoSuppressed(Z)Z
+            move-result v0
+            return v0
+
             :unchanged
             const/4 v0, 0x0
             return v0
+        """
+    )
+}
+
+
+/**
+ * YouTube's own selector does not expose Media3 parameter editing. Its native
+ * invalidate method re-runs track selection on the playback thread. Wrap the
+ * selection routine (rather than changing any renderer's internal state), and
+ * remove only video entries from the fresh selection result.
+ */
+private fun addCustomTrackControl(selectorType: String, parametersType: String, genericSetter: MethodReference) {
+    val base = classDefByOrNull(selectorType)
+        ?: throw PatchException("Missing track selector class")
+    val selection = base.methods.singleOrNull {
+        AccessFlags.ABSTRACT.isSet(it.accessFlags) && it.parameterTypes.size == 4 &&
+                it.parameterTypes[0].toString().startsWith("[L") && it.returnType.startsWith("L")
+    } ?: throw PatchException("Missing track selection contract")
+    val args = selection.parameterTypes.map(CharSequence::toString)
+    val resultType = selection.returnType
+    val rendererType = args[0].substring(1)
+
+    fun Method.matchesSelection() = name == selection.name &&
+            parameterTypes.map(CharSequence::toString) == args && returnType == resultType
+    // Media3's final invalidation method signals the playback thread. Older
+    // builds pass no parameters; newer builds pass nullable parameters.
+    val invalidate = base.methods.singleOrNull {
+        AccessFlags.FINAL.isSet(it.accessFlags) && it.returnType == "V" &&
+                it.name != genericSetter.name &&
+                (it.parameterTypes.isEmpty() || it.parameterTypes.map(CharSequence::toString) == listOf(parametersType)) &&
+                it.implementation?.instructions?.any { ins ->
+                    (ins as? ReferenceInstruction)?.reference is MethodReference
+                } == true
+    } ?: throw PatchException("Could not resolve custom track invalidation")
+    val invalidateCall = if (invalidate.parameterTypes.isEmpty()) {
+        "invoke-virtual { p0 }, $invalidate"
+    } else {
+        "const/4 v1, 0x0\ninvoke-virtual { p0, v1 }, $invalidate"
+    }
+    val custom = Fingerprint(custom = { method, clazz ->
+        clazz.superclass == selectorType && !AccessFlags.ABSTRACT.isSet(clazz.accessFlags) &&
+                method.matchesSelection()
+    }).classDef
+    val native = custom.methods.single { it.matchesSelection() }
+
+    // The default selection path builds a renderer-type array directly from
+    // this interface method; it is independent of the customized selector.
+    val standard = Fingerprint(custom = { method, clazz ->
+        clazz.superclass == selectorType && clazz.type != custom.type && method.matchesSelection()
+    }).method
+    val standardCode = standard.implementation!!.instructions.toList()
+    val trackType = standardCode.mapIndexedNotNull { index, instruction ->
+        val ref = (instruction as? ReferenceInstruction)?.reference as? MethodReference ?: return@mapIndexedNotNull null
+        if (ref.definingClass == rendererType && ref.parameterTypes.isEmpty() && ref.returnType == "I" &&
+            standardCode.getOrNull(index - 1)?.opcode == Opcode.AGET_OBJECT &&
+            standardCode.getOrNull(index + 1)?.opcode == Opcode.MOVE_RESULT &&
+            standardCode.getOrNull(index + 2)?.opcode == Opcode.APUT) ref else null
+    }.firstOrNull() ?: throw PatchException("Missing renderer track type mapping")
+
+    // The result constructor accepts config[] and selection[] in that order.
+    // The result class may be merged and its fields erased to Object by R8.
+    val result = classDefByOrNull(resultType) ?: throw PatchException("Missing track selection result")
+    val ctor = result.methods.singleOrNull {
+        it.name == "<init>" && it.parameterTypes.size == 4 &&
+                it.parameterTypes.take(2).all { p -> p.toString().startsWith("[L") }
+    } ?: throw PatchException("Missing track selection result constructor")
+    val arrayFields = ctor.implementation!!.instructions
+        .filter { it.opcode == Opcode.IPUT_OBJECT }
+        .mapNotNull { (it as? ReferenceInstruction)?.reference as? FieldReference }
+        .filter { it.definingClass == resultType }
+        .take(2)
+    if (arrayFields.size != 2 || arrayFields[0] == arrayFields[1] ||
+        arrayFields.any { it.type != "Ljava/lang/Object;" && !it.type.startsWith("[L") })
+        throw PatchException("Missing track selection arrays")
+
+    custom.addPatchInterface(
+        CUSTOM_CONTROL, "patch_setCustomVideoSuppressed",
+        """
+            invoke-static { p0, p1 }, $EXTENSION_CLASS->setCustomVideoSuppressed(Ljava/lang/Object;Z)Z
+            move-result v0
+            if-eqz v0, :done
+            $invalidateCall
+            const/4 v0, 0x1
+            :done
+            return v0
+        """
+    )
+
+    // Preserve the exact native call and its metadata. Each native invocation
+    // constructs a fresh result; no previously returned arrays are modified.
+    val originalName = native.name
+    val alias = "patch_pipNativeSelection"
+    val signature = args.joinToString("")
+    custom.methods.remove(native)
+    native.setName(alias)
+    custom.methods.add(native)
+    custom.addMethod(
+        name = originalName,
+        returnType = resultType,
+        parameters = args,
+        accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
+        smali = """
+            invoke-virtual/range { p0 .. p4 }, ${custom.type}->$alias($signature)$resultType
+            move-result-object v0
+            invoke-static { p0 }, $EXTENSION_CLASS->isCustomVideoSuppressed(Ljava/lang/Object;)Z
+            move-result v1
+            if-eqz v1, :done
+            if-eqz v0, :done
+            iget-object v1, v0, ${arrayFields[0]}
+            check-cast v1, [Ljava/lang/Object;
+            iget-object v2, v0, ${arrayFields[1]}
+            check-cast v2, [Ljava/lang/Object;
+            array-length v3, p1
+            new-array v4, v3, [I
+            const/4 v5, 0x0
+            :loop
+            if-ge v5, v3, :filter
+            aget-object v6, p1, v5
+            invoke-interface { v6 }, $trackType
+            move-result v6
+            aput v6, v4, v5
+            add-int/lit8 v5, v5, 0x1
+            goto :loop
+            :filter
+            invoke-static { p0, v4, v1, v2 }, $EXTENSION_CLASS->filterCustomVideoSelections(Ljava/lang/Object;[I[Ljava/lang/Object;[Ljava/lang/Object;)V
+            :done
+            return-object v0
         """
     )
 }
