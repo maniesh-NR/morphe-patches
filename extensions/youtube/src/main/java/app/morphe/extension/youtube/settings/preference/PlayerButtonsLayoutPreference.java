@@ -336,7 +336,7 @@ public final class PlayerButtonsLayoutPreference extends SettingsPreviewPreferen
                 case FULLSCREEN_VIDEO_SCALE -> "morphe_fullscreen_video_scale_button_title";
                 case PLAYBACK_SPEED -> "morphe_playback_speed_dialog_button_title";
                 case VIDEO_QUALITY -> "morphe_video_quality_dialog_button_title";
-                default -> button.setting.key + "_title";
+                default -> button.setting().key + "_title";
             }));
             view.setFocusable(true);
             view.setAccessibilityDelegate(new MoveActionsDelegate(button));
